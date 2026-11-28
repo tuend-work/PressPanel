@@ -675,8 +675,6 @@ async def _fetch_wp_instance_authorized(instance_id: int, current_user: dict) ->
 async def get_wordpress_detail(instance_id: int, current_user: dict = Depends(get_current_user)):
     """Lấy thông tin chi tiết đầy đủ của 1 website WordPress (Site Weight, Security, Defines, Optimize)"""
     inst = await _fetch_wp_instance_authorized(instance_id, current_user)
-    if inst.get("is_locked"):
-        raise HTTPException(status_code=400, detail="Website đang bật Lockdown. Hãy mở khóa (Unlocked) trước khi cài đặt/cập nhật Plugin.")
 
 
 
@@ -1069,8 +1067,6 @@ async def update_wp_instance_url(
 ):
     """Cập nhật URL của instance (sửa WP_HOME/WP_SITEURL trong wp-config.php, DB wp_options & wp_instances)"""
     inst = await _fetch_wp_instance_authorized(instance_id, current_user)
-    if inst.get("is_locked"):
-        raise HTTPException(status_code=400, detail="Website đang bật Lockdown. Hãy mở khóa (Unlocked) trước khi cài đặt/cập nhật Plugin.")
     clean_url = (req.site_url or "").strip().rstrip("/")
     if not clean_url.startswith(("http://", "https://")):
         raise HTTPException(status_code=400, detail="URL phải bắt đầu bằng http:// hoặc https://")
@@ -1203,8 +1199,6 @@ async def get_magic_login_user_sso(instance_id: int, user_id: int, current_user:
 async def list_plugins(instance_id: int, current_user: dict = Depends(get_current_user)):
     """Lấy danh sách Plugin đã cài đặt trực tiếp từ file headers và active_plugins trong database"""
     inst = await _fetch_wp_instance_authorized(instance_id, current_user)
-    if inst.get("is_locked"):
-        raise HTTPException(status_code=400, detail="Website đang bật Lockdown. Hãy mở khóa (Unlocked) trước khi cài đặt/cập nhật Plugin.")
 
     docroot = inst["document_root"] or resolve_target_dir(inst["owner_username"], inst["domain_name"])
     plugins_dir = os.path.join(docroot, "wp-content", "plugins")
@@ -1364,8 +1358,6 @@ async def delete_plugin(instance_id: int, req: WPPluginReinstallRequest, current
 async def list_themes(instance_id: int, current_user: dict = Depends(get_current_user)):
     """Lấy danh sách Giao diện (Themes) đã cài đặt và trạng thái Active"""
     inst = await _fetch_wp_instance_authorized(instance_id, current_user)
-    if inst.get("is_locked"):
-        raise HTTPException(status_code=400, detail="Website đang bật Lockdown. Hãy mở khóa (Unlocked) trước khi cài đặt/cập nhật Plugin.")
 
     docroot = inst["document_root"] or resolve_target_dir(inst["owner_username"], inst["domain_name"])
     themes_dir = os.path.join(docroot, "wp-content", "themes")
@@ -1463,8 +1455,6 @@ async def reinstall_theme_clean(instance_id: int, req: WPThemeActionRequest, cur
 async def list_wp_users(instance_id: int, current_user: dict = Depends(get_current_user)):
     """Lấy danh sách người dùng WordPress trực tiếp từ MariaDB không nạp WP Core"""
     inst = await _fetch_wp_instance_authorized(instance_id, current_user)
-    if inst.get("is_locked"):
-        raise HTTPException(status_code=400, detail="Website đang bật Lockdown. Hãy mở khóa (Unlocked) trước khi cài đặt/cập nhật Plugin.")
 
     docroot = inst["document_root"] or resolve_target_dir(inst["owner_username"], inst["domain_name"])
     cfg = parse_wp_config_file(docroot)
@@ -1517,8 +1507,6 @@ async def create_wp_user(instance_id: int, req: WPUserCreateRequest, current_use
         raise HTTPException(status_code=400, detail="Mật khẩu phải có ít nhất 6 ký tự")
 
     inst = await _fetch_wp_instance_authorized(instance_id, current_user)
-    if inst.get("is_locked"):
-        raise HTTPException(status_code=400, detail="Website đang bật Lockdown. Hãy mở khóa (Unlocked) trước khi cài đặt/cập nhật Plugin.")
 
     docroot = inst["document_root"] or resolve_target_dir(inst["owner_username"], inst["domain_name"])
     cfg = parse_wp_config_file(docroot)
@@ -1556,8 +1544,6 @@ async def create_wp_user(instance_id: int, req: WPUserCreateRequest, current_use
 async def modify_wp_user(instance_id: int, req: WPUserModifyRequest, current_user: dict = Depends(get_current_user)):
     """Chỉnh sửa thông tin người dùng (Email, Password, Role) trực tiếp trong MariaDB"""
     inst = await _fetch_wp_instance_authorized(instance_id, current_user)
-    if inst.get("is_locked"):
-        raise HTTPException(status_code=400, detail="Website đang bật Lockdown. Hãy mở khóa (Unlocked) trước khi cài đặt/cập nhật Plugin.")
 
     docroot = inst["document_root"] or resolve_target_dir(inst["owner_username"], inst["domain_name"])
     cfg = parse_wp_config_file(docroot)
@@ -1597,8 +1583,6 @@ async def modify_wp_user(instance_id: int, req: WPUserModifyRequest, current_use
 async def toggle_lockdown(instance_id: int, current_user: dict = Depends(get_current_user)):
     """Bật / Tắt chế độ WordPress Lockdown (chattr +i/-i và chmod khoá file core/config)"""
     inst = await _fetch_wp_instance_authorized(instance_id, current_user)
-    if inst.get("is_locked"):
-        raise HTTPException(status_code=400, detail="Website đang bật Lockdown. Hãy mở khóa (Unlocked) trước khi cài đặt/cập nhật Plugin.")
     db = await get_db_connection()
 
     is_currently_locked = inst["is_locked"]
@@ -1624,8 +1608,6 @@ async def toggle_lockdown(instance_id: int, current_user: dict = Depends(get_cur
 async def fix_permissions(instance_id: int, current_user: dict = Depends(get_current_user)):
     """Khôi phục phân quyền chuẩn Linux (755 dir, 644 file, 600 wp-config.php)"""
     inst = await _fetch_wp_instance_authorized(instance_id, current_user)
-    if inst.get("is_locked"):
-        raise HTTPException(status_code=400, detail="Website đang bật Lockdown. Hãy mở khóa (Unlocked) trước khi cài đặt/cập nhật Plugin.")
 
     res = await run_gatekeeper("wp", "fixperms", inst["owner_username"], _wp_domain_arg(inst))
     if res.get("status") == "error":
@@ -1637,8 +1619,6 @@ async def fix_permissions(instance_id: int, current_user: dict = Depends(get_cur
 async def save_wp_define(instance_id: int, req: WPDefineSaveRequest, current_user: dict = Depends(get_current_user)):
     """Cập nhật giá trị WP Define trong wp-config.php an toàn"""
     inst = await _fetch_wp_instance_authorized(instance_id, current_user)
-    if inst.get("is_locked"):
-        raise HTTPException(status_code=400, detail="Website đang bật Lockdown. Hãy mở khóa (Unlocked) trước khi cài đặt/cập nhật Plugin.")
 
     enable_str = "1" if req.enable else "0"
     res = await run_gatekeeper(
@@ -1654,8 +1634,6 @@ async def save_wp_define(instance_id: int, req: WPDefineSaveRequest, current_use
 async def toggle_wpc_optimize(instance_id: int, req: WPCOptimizeToggleRequest, current_user: dict = Depends(get_current_user)):
     """Bật / Tắt từng module trong bộ WPC Optimize MU-Plugins"""
     inst = await _fetch_wp_instance_authorized(instance_id, current_user)
-    if inst.get("is_locked"):
-        raise HTTPException(status_code=400, detail="Website đang bật Lockdown. Hãy mở khóa (Unlocked) trước khi cài đặt/cập nhật Plugin.")
 
     file_name = req.file_name.strip()
     if not file_name.startswith("wpc-optimize-") or not file_name.endswith(".php"):
@@ -1675,8 +1653,6 @@ async def toggle_wpc_optimize(instance_id: int, req: WPCOptimizeToggleRequest, c
 async def cleanup_database(instance_id: int, current_user: dict = Depends(get_current_user)):
     """Dọn dẹp rác cơ sở dữ liệu: Revisions, Auto-drafts, Spam comments, Transients và Tối ưu bảng"""
     inst = await _fetch_wp_instance_authorized(instance_id, current_user)
-    if inst.get("is_locked"):
-        raise HTTPException(status_code=400, detail="Website đang bật Lockdown. Hãy mở khóa (Unlocked) trước khi cài đặt/cập nhật Plugin.")
 
     res = await run_gatekeeper("wp", "db_cleanup", inst["owner_username"], _wp_domain_arg(inst))
     if res.get("status") == "error":
@@ -1697,8 +1673,6 @@ async def get_php_error_logs(
 ):
     """Đọc và lọc log lỗi PHP / debug.log của website theo thời gian và mức độ lỗi"""
     inst = await _fetch_wp_instance_authorized(instance_id, current_user)
-    if inst.get("is_locked"):
-        raise HTTPException(status_code=400, detail="Website đang bật Lockdown. Hãy mở khóa (Unlocked) trước khi cài đặt/cập nhật Plugin.")
 
     docroot = inst["document_root"] or resolve_target_dir(inst["owner_username"], inst["domain_name"])
     log_candidates = [
