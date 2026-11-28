@@ -543,6 +543,12 @@ EOF_SCHEMA
         if [ -d "$TARGET_DIR/wp-includes" ]; then
             chattr -R +i "$TARGET_DIR/wp-includes" 2>/dev/null || true
         fi
+        if [ -d "$TARGET_DIR/wp-content/plugins" ]; then
+            chattr -R +i "$TARGET_DIR/wp-content/plugins" 2>/dev/null || true
+        fi
+        if [ -d "$TARGET_DIR/wp-content/themes" ]; then
+            chattr -R +i "$TARGET_DIR/wp-content/themes" 2>/dev/null || true
+        fi
         echo "[+] Da khoa WordPress Lockdown thanh cong!"
         exit 0
         ;;
@@ -560,6 +566,14 @@ EOF_SCHEMA
         if [ -d "$TARGET_DIR/wp-includes" ]; then
             chattr -R -i "$TARGET_DIR/wp-includes" 2>/dev/null || true
             chmod -R 755 "$TARGET_DIR/wp-includes" 2>/dev/null || true
+        fi
+        if [ -d "$TARGET_DIR/wp-content/plugins" ]; then
+            chattr -R -i "$TARGET_DIR/wp-content/plugins" 2>/dev/null || true
+            chmod -R 755 "$TARGET_DIR/wp-content/plugins" 2>/dev/null || true
+        fi
+        if [ -d "$TARGET_DIR/wp-content/themes" ]; then
+            chattr -R -i "$TARGET_DIR/wp-content/themes" 2>/dev/null || true
+            chmod -R 755 "$TARGET_DIR/wp-content/themes" 2>/dev/null || true
         fi
         echo "[+] Da mo khoa WordPress Lockdown thanh cong!"
         exit 0
