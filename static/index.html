@@ -8018,6 +8018,57 @@ if ($host ~* ^www\\.(.*)$) {
                     }
                 };
 
+                const openEditWpUrlModal = async (inst) => {
+                    const defaultUrl = inst.site_url || ('https://' + inst.domain_name + (inst.document_root && inst.document_root.includes('/public_html/') ? '/' + inst.document_root.split('/public_html/')[1] : ''));
+                    const { value: formValues } = await Swal.fire({
+                        title: 'Sửa URL WordPress Instance',
+                        html: `
+                            <div class="text-left space-y-3 text-xs">
+                                <div class="text-slate-400 font-mono truncate">Path: ${inst.document_root || ''}</div>
+                                <div>
+                                    <label class="block font-semibold text-slate-300 mb-1">URL Mới (WP_HOME / WP_SITEURL)</label>
+                                    <input id="swal_wp_url" type="url" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white font-mono" value="${defaultUrl}" placeholder="https://example.com/blog">
+                                </div>
+                                <label class="flex items-center gap-2 text-slate-300 cursor-pointer">
+                                    <input id="swal_wp_cfg" type="checkbox" checked class="accent-blue-500">
+                                    <span>Ghi define('WP_HOME') & define('WP_SITEURL') vào wp-config.php</span>
+                                </label>
+                            </div>
+                        `,
+                        background: '#0f172a',
+                        color: '#e2e8f0',
+                        showCancelButton: true,
+                        confirmButtonText: 'Lưu URL',
+                        cancelButtonText: 'Hủy',
+                        preConfirm: () => {
+                            const u = document.getElementById('swal_wp_url').value.trim();
+                            const cfg = document.getElementById('swal_wp_cfg').checked;
+                            if (!u || !/^https?:\/\//i.test(u)) {
+                                Swal.showValidationMessage('URL phải bắt đầu bằng http:// hoặc https://');
+                                return false;
+                            }
+                            return { site_url: u, write_wp_config: cfg };
+                        }
+                    });
+                    if (!formValues) return;
+                    try {
+                        const res = await fetch(`/api/v1/wp/${inst.id}/update-url`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token.value}` },
+                            body: JSON.stringify(formValues)
+                        });
+                        const data = await res.json();
+                        if (res.ok) {
+                            showAlert(data.message || 'Đã cập nhật URL thành công!');
+                            await fetchWpInstances();
+                        } else {
+                            showAlert('Lỗi: ' + (data.detail || 'Không thể cập nhật URL'));
+                        }
+                    } catch (e) {
+                        showAlert('Lỗi kết nối: ' + e.message);
+                    }
+                };
+
                 const scanWpInstances = async () => {
                     scanningWp.value = true;
                     try {
@@ -10698,7 +10749,7 @@ if ($host ~* ^www\\.(.*)$) {
                     purgeCfCache, toggleCfDevMode, fetchCfZoneSettings, toggleCfUnderAttack, saveCfZoneSettings,
                     wpPluginStoreTab, wpThemeStoreTab, wpStoreSearch, wpPopularPlugins, wpPopularThemes, wpPremiumStore,
                     loadingWpStore, installingStoreSlug, fetchWpStorePopular, fetchWpStorePremium, switchWpStoreTab, installStoreItem,
-                    fetchWpInstances, scanWpInstances, selectWpInstance, backToWpList, openDomainWp, fetchWpDetail, magicLoginWp, magicLoginWpUser,
+                    fetchWpInstances, scanWpInstances, openEditWpUrlModal, selectWpInstance, backToWpList, openDomainWp, fetchWpDetail, magicLoginWp, magicLoginWpUser,
                     toggleWpLockdown, fixWpPermissions, cleanupWpDb, handleSaveDefine, toggleWpOptimize,
                     openWpPluginsTab, fetchWpPlugins, toggleWpPlugin, reinstallWpPlugin, deleteWpPlugin,
                     openWpThemesTab, fetchWpThemes, activateWpTheme, reinstallWpTheme,

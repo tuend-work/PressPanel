@@ -101,16 +101,30 @@ def parse_wp_config_file(docroot: str) -> Dict[str, Any]:
         "db_password": "",
         "db_host": "localhost",
         "table_prefix": "wp_",
+        "site_url": "",
         "defines": {}
     }
-    if not os.path.isfile(config_path):
+    content = ""
+    if os.path.isfile(config_path):
+        res["exists"] = True
+        try:
+            with open(config_path, "r", encoding="utf-8", errors="ignore") as f:
+                content = f.read()
+        except Exception:
+            pass
+    elif platform.system() == "Linux":
+        try:
+            proc = subprocess.run(["sudo", "cat", config_path], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False)
+            if proc.returncode == 0 and proc.stdout:
+                res["exists"] = True
+                content = proc.stdout
+        except Exception:
+            pass
+
+    if not res["exists"]:
         return res
 
-    res["exists"] = True
     try:
-        with open(config_path, "r", encoding="utf-8", errors="ignore") as f:
-            content = f.read()
-
         # Trích xuất constants define('KEY', 'VAL')
         matches = re.findall(r"define\s*\(\s*['\"]([^'\"]+)['\"]\s*,\s*([^)]+)\)\s*;", content)
         for key, val in matches:
@@ -123,6 +137,8 @@ def parse_wp_config_file(docroot: str) -> Dict[str, Any]:
                 res["db_password"] = val_clean
             elif key == "DB_HOST":
                 res["db_host"] = val_clean
+            elif key in ("WP_HOME", "WP_SITEURL") and val_clean.startswith("http"):
+                res["site_url"] = val_clean.rstrip("/")
             else:
                 res["defines"][key] = val_clean
 
@@ -329,6 +345,7 @@ async def ensure_wp_instances_table(db):
             ("site_size_mb", "REAL DEFAULT 0"),
             ("db_size_mb", "REAL DEFAULT 0"),
             ("uploads_size_mb", "REAL DEFAULT 0"),
+            ("site_url", "TEXT"),
             ("last_scanned_at", "DATETIME DEFAULT CURRENT_TIMESTAMP")
         ]
         for col_name, col_type in needed_cols:
@@ -482,18 +499,48 @@ async def list_wordpress_instances(current_user: dict = Depends(get_current_user
     finally:
         await db.close()
 
+def _discover_wp_folders(base_docroot: str) -> List[str]:
+    """Quét tìm tất cả thư mục chứa wp-config.php trong docroot (tối đa 3 cấp)"""
+    found: List[str] = []
+    skip_dirs = {"wp-content", "wp-admin", "wp-includes", "node_modules", ".git", "vendor", "cache"}
+    base_norm = os.path.normpath(base_docroot)
+    if os.path.isdir(base_norm):
+        for root_dir, dirs, files in os.walk(base_norm):
+            rel = os.path.relpath(root_dir, base_norm)
+            depth = 0 if rel == "." else len(rel.split(os.sep))
+            dirs[:] = [d for d in dirs if d not in skip_dirs and not d.startswith(".")]
+            if depth >= 3:
+                dirs[:] = []
+            if "wp-config.php" in files:
+                found.append(root_dir)
+    if not found and platform.system() == "Linux":
+        try:
+            proc = subprocess.run(
+                ["sudo", "find", base_norm, "-maxdepth", "3", "-name", "wp-config.php"],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False
+            )
+            if proc.returncode == 0:
+                for line in proc.stdout.splitlines():
+                    p = line.strip()
+                    if p.endswith("/wp-config.php"):
+                        found.append(os.path.dirname(p))
+        except Exception:
+            pass
+    return sorted(set(found))
+
+
 @router.post("/scan")
 async def scan_wordpress_instances(current_user: dict = Depends(get_current_user)):
-    """Tự động quét các thư mục domain trên máy chủ để phát hiện và đăng ký các site WordPress"""
+    """Tự động quét toàn bộ thư mục chứa wp-config.php trên hosting để đăng ký các site WordPress"""
     db = await get_db_connection()
     await ensure_wp_instances_table(db)
     if current_user["role"] == "admin":
-        cursor = await db.execute("SELECT id, domain_name, user_id, document_root FROM domains WHERE COALESCE(is_system, 0) = 0")
+        cursor = await db.execute("SELECT id, domain_name, user_id, document_root, ssl_enabled FROM domains WHERE COALESCE(is_system, 0) = 0")
     elif current_user.get("web_domain_id"):
-        cursor = await db.execute("SELECT id, domain_name, user_id, document_root FROM domains WHERE id = ?", (current_user["web_domain_id"],))
+        cursor = await db.execute("SELECT id, domain_name, user_id, document_root, ssl_enabled FROM domains WHERE id = ?", (current_user["web_domain_id"],))
     else:
         cursor = await db.execute("""
-            SELECT d.id, d.domain_name, d.user_id, d.document_root
+            SELECT d.id, d.domain_name, d.user_id, d.document_root, d.ssl_enabled
             FROM domains d
             JOIN users u ON d.user_id = u.id
             WHERE (d.user_id = ? OR u.parent_id = ?) AND COALESCE(d.is_system, 0) = 0
@@ -506,6 +553,7 @@ async def scan_wordpress_instances(current_user: dict = Depends(get_current_user
         dom_id = d["id"]
         dom_name = d["domain_name"]
         u_id = d["user_id"]
+        scheme = "https" if d["ssl_enabled"] else "http"
 
         cur_u = await db.execute("SELECT username FROM users WHERE id = ?", (u_id,))
         user_row = await cur_u.fetchone()
@@ -513,16 +561,30 @@ async def scan_wordpress_instances(current_user: dict = Depends(get_current_user
             continue
         uname = user_row["username"]
 
-        docroot = resolve_target_dir(uname, dom_name, d["document_root"])
-        cfg = parse_wp_config_file(docroot)
-        if cfg["exists"]:
-            # Kiểm tra xem instance đã được lưu trong DB chưa
-            chk = await db.execute("SELECT id FROM wp_instances WHERE domain_id = ?", (dom_id,))
+        base_docroot = resolve_target_dir(uname, dom_name, d["document_root"]).rstrip("/")
+        wp_dirs = _discover_wp_folders(base_docroot)
+
+        for wp_dir in wp_dirs:
+            cfg = parse_wp_config_file(wp_dir)
+            if not cfg["exists"]:
+                continue
+
+            rel_sub = ""
+            if wp_dir.rstrip("/") != base_docroot and wp_dir.startswith(base_docroot + "/"):
+                rel_sub = wp_dir[len(base_docroot) + 1:].strip("/")
+
+            computed_url = cfg.get("site_url") or (f"{scheme}://{dom_name}/{rel_sub}" if rel_sub else f"{scheme}://{dom_name}")
+            default_title = f"{dom_name} ({rel_sub})" if rel_sub else dom_name
+
+            # Khớp theo (domain_id, document_root) để không ghi đè các subfolder khác
+            chk = await db.execute(
+                "SELECT id FROM wp_instances WHERE domain_id = ? AND document_root = ?",
+                (dom_id, wp_dir)
+            )
             exists_inst = await chk.fetchone()
 
-            # Lấy thông tin phiên bản từ version.php
             wp_version = "6.7"
-            v_file = os.path.join(docroot, "wp-includes", "version.php")
+            v_file = os.path.join(wp_dir, "wp-includes", "version.php")
             if os.path.isfile(v_file):
                 try:
                     with open(v_file, "r", encoding="utf-8", errors="ignore") as vf:
@@ -537,19 +599,21 @@ async def scan_wordpress_instances(current_user: dict = Depends(get_current_user
                 await db.execute("""
                     INSERT INTO wp_instances (
                         domain_id, user_id, site_title, admin_user, admin_email,
-                        wp_version, db_name, db_user, db_prefix, document_root
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        wp_version, db_name, db_user, db_prefix, document_root, site_url
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, (
-                    dom_id, u_id, dom_name, "admin", f"admin@{dom_name}",
-                    wp_version, cfg["db_name"], cfg["db_user"], cfg["table_prefix"], docroot
+                    dom_id, u_id, default_title, "admin", f"admin@{dom_name}",
+                    wp_version, cfg["db_name"], cfg["db_user"], cfg["table_prefix"], wp_dir, computed_url
                 ))
                 discovered += 1
             else:
                 await db.execute("""
                     UPDATE wp_instances SET
-                        wp_version = ?, db_name = ?, db_user = ?, db_prefix = ?, document_root = ?
-                    WHERE domain_id = ?
-                """, (wp_version, cfg["db_name"], cfg["db_user"], cfg["table_prefix"], docroot, dom_id))
+                        wp_version = ?, db_name = ?, db_user = ?, db_prefix = ?,
+                        site_url = COALESCE(NULLIF(site_url, ''), ?)
+                    WHERE id = ?
+                """, (wp_version, cfg["db_name"], cfg["db_user"], cfg["table_prefix"], computed_url, exists_inst["id"]))
+                discovered += 1
 
     await db.commit()
     await db.close()
@@ -561,7 +625,7 @@ async def _fetch_wp_instance_authorized(instance_id: int, current_user: dict) ->
     db = await get_db_connection()
     try:
         cursor = await db.execute("""
-            SELECT w.*, d.domain_name, d.document_root, d.user_id as domain_user_id,
+            SELECT w.*, d.domain_name, d.document_root as domain_docroot, d.user_id as domain_user_id,
                    u.username as owner_username, u.parent_id as owner_parent_id
             FROM wp_instances w
             JOIN domains d ON w.domain_id = d.id
@@ -973,6 +1037,77 @@ async def clone_wordpress(req: WPCloneRequest, current_user: dict = Depends(get_
     if req.is_staging:
         msg = f"Môi trường thử nghiệm Staging ({dest_domain}) đã sẵn sàng và được bảo vệ chống Google Bot index!"
     return {"status": "ok", "message": msg}
+
+class WpUpdateUrlRequest(BaseModel):
+    site_url: str
+    write_wp_config: bool = True
+
+
+@router.post("/{instance_id}/update-url")
+async def update_wp_instance_url(
+    instance_id: int,
+    req: WpUpdateUrlRequest,
+    current_user: dict = Depends(get_current_user)
+):
+    """Cập nhật URL của instance (sửa WP_HOME/WP_SITEURL trong wp-config.php, DB wp_options & wp_instances)"""
+    inst = await _fetch_wp_instance_authorized(instance_id, current_user)
+    clean_url = (req.site_url or "").strip().rstrip("/")
+    if not clean_url.startswith(("http://", "https://")):
+        raise HTTPException(status_code=400, detail="URL phải bắt đầu bằng http:// hoặc https://")
+
+    docroot = inst.get("document_root") or inst.get("domain_docroot") or ""
+    cfg_path = os.path.join(docroot, "wp-config.php")
+    linux_user = extract_linux_user(docroot, inst["domain_name"], inst["owner_username"])
+
+    # 1. Cập nhật define('WP_HOME', ...) và define('WP_SITEURL', ...) trong wp-config.php
+    content = ""
+    if os.path.isfile(cfg_path):
+        try:
+            with open(cfg_path, "r", encoding="utf-8", errors="ignore") as f:
+                content = f.read()
+        except Exception:
+            pass
+    if not content and platform.system() == "Linux":
+        proc = subprocess.run(["sudo", "cat", cfg_path], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False)
+        if proc.returncode == 0:
+            content = proc.stdout
+
+    if content:
+        # Xóa định nghĩa cũ nếu có
+        content = re.sub(r"^\s*define\s*\(\s*['\"]WP_HOME['\"].*?;\s*\r?\n?", "", content, flags=re.MULTILINE)
+        content = re.sub(r"^\s*define\s*\(\s*['\"]WP_SITEURL['\"].*?;\s*\r?\n?", "", content, flags=re.MULTILINE)
+        if req.write_wp_config:
+            defines_block = f"define( 'WP_HOME', '{clean_url}' );\ndefine( 'WP_SITEURL', '{clean_url}' );\n"
+            marker = "/* That's all, stop editing!"
+            if marker in content:
+                content = content.replace(marker, defines_block + "\n" + marker, 1)
+            else:
+                content = content.rstrip() + "\n" + defines_block
+        try:
+            with open(cfg_path, "w", encoding="utf-8") as f:
+                f.write(content)
+        except Exception:
+            subprocess.run(["sudo", "tee", cfg_path], input=content, text=True, stdout=subprocess.DEVNULL, check=False)
+        subprocess.run(["sudo", "chown", f"{linux_user}:{linux_user}", cfg_path], check=False)
+
+    # 2. Cập nhật siteurl và home trong bảng {prefix}options của MySQL
+    db_name = inst.get("db_name") or ""
+    db_prefix = inst.get("db_prefix") or "wp_"
+    if db_name and re.match(r"^[a-zA-Z0-9_]+$", db_name) and re.match(r"^[a-zA-Z0-9_]+$", db_prefix):
+        safe_url = clean_url.replace("'", "''")
+        sql = f"UPDATE `{db_name}`.`{db_prefix}options` SET option_value='{safe_url}' WHERE option_name IN ('siteurl', 'home');"
+        mysql_cmd = ["sudo", "mysql", "-e", sql]
+        subprocess.run(mysql_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+
+    # 3. Lưu site_url vào wp_instances
+    db = await get_db_connection()
+    await ensure_wp_instances_table(db)
+    await db.execute("UPDATE wp_instances SET site_url = ? WHERE id = ?", (clean_url, instance_id))
+    await db.commit()
+    await db.close()
+
+    return {"status": "ok", "site_url": clean_url, "message": f"Đã cập nhật URL thành {clean_url} thành công!"}
+
 
 @router.get("/{instance_id}/sso")
 async def get_magic_login_sso(instance_id: int, current_user: dict = Depends(get_current_user)):
