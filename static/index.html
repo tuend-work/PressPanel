@@ -2088,6 +2088,7 @@ geo $limit_rate {
                             showAlert(data.message || `Đã chuyển đổi thành công sang ${wsName}!`);
                             await fetchAppsList();
                             await fetchDomains();
+                            await fetchWpInstances();
                             if (typeof fetchSystemStatus === 'function') {
                                 await fetchSystemStatus();
                             }
@@ -3583,6 +3584,7 @@ geo $limit_rate {
                             if (currentTab.value === 'domain_editor') closeDomainEditor();
                             showAlert(data.message || `Đã đổi tên miền sang ${cleanName} thành công!`);
                             await fetchDomains();
+                            await fetchWpInstances();
                             refreshLucideIcons();
                         } else {
                             showAlert('Lỗi đổi tên miền: ' + (data.detail || 'Thao tác thất bại'));
@@ -4662,6 +4664,7 @@ geo $limit_rate {
                                 showToast(data.message || 'Cài đặt SSL thành công!', 'success');
                                 domain.ssl_enabled = true;
                                 await fetchDomains();
+                            await fetchWpInstances();
                                 await openSslModal(domain);
                                 sslTab.value = 'current';
                             }
@@ -4749,6 +4752,7 @@ geo $limit_rate {
                             showToast(data.message || 'Đã tắt SSL!', 'success');
                             domain.ssl_enabled = false;
                             await fetchDomains();
+                            await fetchWpInstances();
                             await openSslModal(domain);
                         } else {
                             showAlert(data.detail || 'Không thể tắt SSL', 'error');
