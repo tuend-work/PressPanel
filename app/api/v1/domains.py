@@ -1551,6 +1551,17 @@ async def get_domain_php_ini(
             pass
     elif active_ws == "ols":
         vh_conf = f"/usr/local/lsws/conf/vhosts/{clean_domain}/vhconf.conf"
+    if req.php_disable_functions is not None:
+        sec_dir = f"/etc/php/{php_ver}/fpm/users/{isolated_user}/conf.d"
+        sec_ini = f"{sec_dir}/99-presspanel-security.ini"
+        sec_content = f"; PressPanel PHP Security\ndisable_functions = {req.php_disable_functions.strip()}\n"
+        try:
+            os.makedirs(sec_dir, exist_ok=True)
+            with open(sec_ini, "w", encoding="utf-8") as sf:
+                sf.write(sec_content)
+        except Exception:
+            subprocess.run(["sudo", "mkdir", "-p", sec_dir], check=False)
+            subprocess.run(["sudo", "tee", sec_ini], input=sec_content, text=True, stdout=subprocess.DEVNULL, check=False)
         content = read_file_privileged(vh_conf)
         if content:
             m_block = re.search(r"phpIniOverride\s*\{([^}]+)\}", content)
@@ -2772,6 +2783,7 @@ class DomainLsapiSettingsUpdate(BaseModel):
     proc_soft_limit: Optional[int] = 200
     proc_hard_limit: Optional[int] = 300
     env_custom: Optional[str] = ""
+    php_disable_functions: Optional[str] = "exec,passthru,shell_exec,system,proc_open,popen,parse_ini_file,show_source"
     notes: Optional[str] = ""
     raw_config: Optional[str] = None
 
@@ -3466,8 +3478,19 @@ async def get_domain_lsapi_service(
         "mem_hard_limit": "1024M",
         "proc_soft_limit": 50,
         "proc_hard_limit": 100,
-        "env_custom": ""
+        "env_custom": "",
+        "php_disable_functions": "exec,passthru,shell_exec,system,proc_open,popen,parse_ini_file,show_source"
     }
+    sec_ini = f"/etc/php/{php_ver}/fpm/users/{isolated_user}/conf.d/99-presspanel-security.ini"
+    if os.path.isfile(sec_ini):
+        try:
+            with open(sec_ini, "r", encoding="utf-8", errors="ignore") as sf:
+                for sline in sf:
+                    if sline.strip().startswith("disable_functions"):
+                        settings["php_disable_functions"] = sline.split("=", 1)[1].strip()
+                        break
+        except Exception:
+            pass
     raw_config = ""
 
     content = read_file_privileged(conf_path)
@@ -5089,6 +5112,17 @@ async def save_domain_rewrite_rules(domain_id: int, req: RewriteRulesRequest, cu
     if ws == "ols":
         # Đảm bảo autoLoadHtaccess 1 trong vhconf.conf và khởi động lại LSPHP Pool + OLS
         vh_conf = f"/usr/local/lsws/conf/vhosts/{clean_domain}/vhconf.conf"
+    if req.php_disable_functions is not None:
+        sec_dir = f"/etc/php/{php_ver}/fpm/users/{isolated_user}/conf.d"
+        sec_ini = f"{sec_dir}/99-presspanel-security.ini"
+        sec_content = f"; PressPanel PHP Security\ndisable_functions = {req.php_disable_functions.strip()}\n"
+        try:
+            os.makedirs(sec_dir, exist_ok=True)
+            with open(sec_ini, "w", encoding="utf-8") as sf:
+                sf.write(sec_content)
+        except Exception:
+            subprocess.run(["sudo", "mkdir", "-p", sec_dir], check=False)
+            subprocess.run(["sudo", "tee", sec_ini], input=sec_content, text=True, stdout=subprocess.DEVNULL, check=False)
         if os.path.exists(vh_conf):
             try:
                 with open(vh_conf, "r", encoding="utf-8", errors="ignore") as vf:
