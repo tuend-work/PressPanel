@@ -344,6 +344,8 @@ async def _ensure_domain_resource_columns(db):
         for col_name in ("cpu_pct", "mem_mb", "disk_mb", "io_weight", "pids_max", "io_mbps", "iops_limit", "inode_limit", "max_databases"):
             if col_name not in cols:
                 await db.execute(f"ALTER TABLE domains ADD COLUMN {col_name} INTEGER DEFAULT NULL")
+        if "php_disable_functions" not in cols:
+            await db.execute("ALTER TABLE domains ADD COLUMN php_disable_functions TEXT DEFAULT NULL")
         await db.commit()
     except Exception:
         pass
@@ -3468,18 +3470,8 @@ async def get_domain_lsapi_service(
         "proc_soft_limit": 50,
         "proc_hard_limit": 100,
         "env_custom": "",
-        "php_disable_functions": "exec,passthru,shell_exec,system,proc_open,popen,parse_ini_file,show_source"
+        "php_disable_functions": domain["php_disable_functions"] if ("php_disable_functions" in domain.keys() and domain["php_disable_functions"] is not None) else "exec,passthru,shell_exec,system,proc_open,popen,parse_ini_file,show_source"
     }
-    sec_ini = f"/etc/php/{php_ver}/fpm/users/{isolated_user}/conf.d/99-presspanel-security.ini"
-    if os.path.isfile(sec_ini):
-        try:
-            with open(sec_ini, "r", encoding="utf-8", errors="ignore") as sf:
-                for sline in sf:
-                    if sline.strip().startswith("disable_functions"):
-                        settings["php_disable_functions"] = sline.split("=", 1)[1].strip()
-                        break
-        except Exception:
-            pass
     raw_config = ""
 
     content = read_file_privileged(conf_path)
@@ -3623,6 +3615,23 @@ async def save_domain_lsapi_service(
     sock_path = f"/tmp/lshttpd/lsphp_{isolated_user}.sock"
 
     content = read_file_privileged(conf_path)
+    if req.php_disable_functions is not None:
+        clean_df = req.php_disable_functions.strip().replace('"', '')
+        db_w = await get_db_connection()
+        await _ensure_domain_resource_columns(db_w)
+        await db_w.execute("UPDATE domains SET php_disable_functions = ? WHERE id = ?", (clean_df, domain_id))
+        await db_w.commit()
+        await db_w.close()
+
+        df_line = f'  php_admin_value disable_functions "{clean_df}"'
+        if re.search(r"phpIniOverride\s*\{", content):
+            def _update_pio(m):
+                blk = m.group(1)
+                blk = re.sub(r"^\s*php_admin_value\s+disable_functions\b[^\n]*\n?", "", blk, flags=re.MULTILINE)
+                return f"phpIniOverride  {{\n{df_line}\n{blk.lstrip(chr(10))}}}"
+            content = re.sub(r"phpIniOverride\s*\{([^}]*)\}", _update_pio, content, count=1)
+        else:
+            content = content.rstrip() + f"\n\nphpIniOverride  {{\n{df_line}\n}}\n"
     if not content:
         # Nếu chưa có file vhost, lấy từ template chuẩn của OpenLiteSpeed
         tpl_path = f"{PRESSPANEL_BASE}/templates/vhost_ols/default.tpl"
