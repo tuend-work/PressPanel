@@ -344,11 +344,39 @@ async def _ensure_domain_resource_columns(db):
         for col_name in ("cpu_pct", "mem_mb", "disk_mb", "io_weight", "pids_max", "io_mbps", "iops_limit", "inode_limit", "max_databases"):
             if col_name not in cols:
                 await db.execute(f"ALTER TABLE domains ADD COLUMN {col_name} INTEGER DEFAULT NULL")
-        if "php_disable_functions" not in cols:
-            await db.execute("ALTER TABLE domains ADD COLUMN php_disable_functions TEXT DEFAULT NULL")
+        for txt_col in ("php_disable_functions", "php_ini_json", "runtime_config_json"):
+            if txt_col not in cols:
+                await db.execute(f"ALTER TABLE domains ADD COLUMN {txt_col} TEXT DEFAULT NULL")
         await db.commit()
     except Exception:
         pass
+
+async def _save_domain_json_col(domain_id: int, col: str, payload: dict):
+    """Lưu toàn bộ cấu hình PHP/Runtime của domain vào SQLite DB làm nguồn chuẩn duy nhất."""
+    if col not in ("php_ini_json", "runtime_config_json"):
+        return
+    try:
+        db_w = await get_db_connection()
+        await _ensure_domain_resource_columns(db_w)
+        await db_w.execute(f"UPDATE domains SET {col} = ? WHERE id = ?", (json.dumps(payload, ensure_ascii=False), domain_id))
+        await db_w.commit()
+        await db_w.close()
+    except Exception:
+        pass
+
+
+def _merge_domain_json_col(domain_row, col: str, target: dict):
+    """Nạp cấu hình đã lưu từ DB (nếu có) vào dict cấu hình."""
+    try:
+        if col in domain_row.keys() and domain_row[col]:
+            saved = json.loads(domain_row[col])
+            if isinstance(saved, dict):
+                for k, v in saved.items():
+                    if k in target and v is not None:
+                        target[k] = v
+    except Exception:
+        pass
+
 
 @router.get("/")
 async def list_domains(current_user: dict = Depends(get_current_user)):
@@ -1745,6 +1773,8 @@ async def save_domain_php_ini(
             )
         except Exception:
             pass
+
+    await _save_domain_json_col(domain_id, "php_ini_json", req.dict())
 
     return {
         "status": "success",
@@ -3220,6 +3250,17 @@ pm.max_requests = {max_req}"""
         except Exception:
             pass
 
+    await _save_domain_json_col(domain_id, "runtime_config_json", req.dict())
+    if req.php_disable_functions is not None:
+        try:
+            db_df = await get_db_connection()
+            await _ensure_domain_resource_columns(db_df)
+            await db_df.execute("UPDATE domains SET php_disable_functions = ? WHERE id = ?", (req.php_disable_functions.strip(), domain_id))
+            await db_df.commit()
+            await db_df.close()
+        except Exception:
+            pass
+
     return {
         "status": "success",
         "message": f"Đã lưu cấu hình và tự động khởi động lại dịch vụ {service_name} thành công!"
@@ -3753,6 +3794,8 @@ async def save_domain_lsapi_service(
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Không thể cập nhật cấu hình LSAPI: {str(e)}")
+
+    await _save_domain_json_col(domain_id, "runtime_config_json", req.dict())
 
     return {
         "status": "success",
