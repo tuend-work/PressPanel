@@ -1277,7 +1277,7 @@ async def reinstall_plugin_clean(instance_id: int, req: WPPluginReinstallRequest
     return {
         "status": "ok",
         "slug": slug,
-        "message": f"Đã tải ZIP sạch và cài đặt lại Plugin [{slug}] thành công! Toàn bộ file mã độc cũ đã được làm sạch."
+        "message": f"Đã cài đặt Plugin [{slug}] thành công!"
     }
 
 @router.post("/{instance_id}/plugins/install")
