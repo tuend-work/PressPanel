@@ -1551,17 +1551,6 @@ async def get_domain_php_ini(
             pass
     elif active_ws == "ols":
         vh_conf = f"/usr/local/lsws/conf/vhosts/{clean_domain}/vhconf.conf"
-    if req.php_disable_functions is not None:
-        sec_dir = f"/etc/php/{php_ver}/fpm/users/{isolated_user}/conf.d"
-        sec_ini = f"{sec_dir}/99-presspanel-security.ini"
-        sec_content = f"; PressPanel PHP Security\ndisable_functions = {req.php_disable_functions.strip()}\n"
-        try:
-            os.makedirs(sec_dir, exist_ok=True)
-            with open(sec_ini, "w", encoding="utf-8") as sf:
-                sf.write(sec_content)
-        except Exception:
-            subprocess.run(["sudo", "mkdir", "-p", sec_dir], check=False)
-            subprocess.run(["sudo", "tee", sec_ini], input=sec_content, text=True, stdout=subprocess.DEVNULL, check=False)
         content = read_file_privileged(vh_conf)
         if content:
             m_block = re.search(r"phpIniOverride\s*\{([^}]+)\}", content)
