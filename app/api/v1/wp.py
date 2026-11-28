@@ -1266,7 +1266,7 @@ async def reinstall_plugin_clean(instance_id: int, req: WPPluginReinstallRequest
     inst = await _fetch_wp_instance_authorized(instance_id, current_user)
 
     uname = inst["owner_username"]
-    domain = inst["domain_name"]
+    domain = _wp_domain_arg(inst)
     slug = req.slug.strip()
     zip_url = req.zip_url.strip() if req.zip_url else f"https://downloads.wordpress.org/plugin/{slug}.zip"
 
@@ -1335,7 +1335,7 @@ async def delete_plugin(instance_id: int, req: WPPluginReinstallRequest, current
     inst = await _fetch_wp_instance_authorized(instance_id, current_user)
 
     uname = inst["owner_username"]
-    domain = inst["domain_name"]
+    domain = _wp_domain_arg(inst)
     slug = req.slug.strip()
 
     res = await run_gatekeeper("wp", "delete_item", uname, domain, "plugin", slug)
@@ -1427,7 +1427,7 @@ async def reinstall_theme_clean(instance_id: int, req: WPThemeActionRequest, cur
     inst = await _fetch_wp_instance_authorized(instance_id, current_user)
 
     uname = inst["owner_username"]
-    domain = inst["domain_name"]
+    domain = _wp_domain_arg(inst)
     slug = req.slug.strip()
     zip_url = req.zip_url.strip() if req.zip_url else f"https://downloads.wordpress.org/theme/{slug}.zip"
 
