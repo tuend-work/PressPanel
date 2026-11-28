@@ -615,6 +615,22 @@ async def scan_wordpress_instances(current_user: dict = Depends(get_current_user
                 """, (wp_version, cfg["db_name"], cfg["db_user"], cfg["table_prefix"], computed_url, exists_inst["id"]))
                 discovered += 1
 
+        # Dọn các bản ghi trùng (cùng domain_id + document_root) hoặc thư mục không còn wp-config.php
+        if wp_dirs:
+            placeholders = ",".join("?" for _ in wp_dirs)
+            await db.execute(
+                f"DELETE FROM wp_instances WHERE domain_id = ? AND (document_root IS NULL OR document_root NOT IN ({placeholders}))",
+                (dom_id, *wp_dirs)
+            )
+            await db.execute("""
+                DELETE FROM wp_instances
+                WHERE domain_id = ? AND id NOT IN (
+                    SELECT MIN(id) FROM wp_instances WHERE domain_id = ? GROUP BY domain_id, document_root
+                )
+            """, (dom_id, dom_id))
+        else:
+            await db.execute("DELETE FROM wp_instances WHERE domain_id = ?", (dom_id,))
+
     await db.commit()
     await db.close()
 
