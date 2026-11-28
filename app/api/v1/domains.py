@@ -1471,8 +1471,9 @@ async def get_domain_php_ini(
 ):
     """Đọc cấu hình php.ini (.user.ini) cho website chỉ định"""
     db = await get_db_connection()
+    await _ensure_domain_resource_columns(db)
     cursor = await db.execute("""
-        SELECT d.id, d.domain_name, d.webserver, d.php_version, d.user_id, u.username as owner_username, u.parent_id
+        SELECT d.id, d.domain_name, d.webserver, d.php_version, d.user_id, d.php_ini_json, d.runtime_config_json, d.php_disable_functions, u.username as owner_username, u.parent_id
         FROM domains d
         JOIN users u ON d.user_id = u.id
         WHERE d.id = ?
@@ -1599,6 +1600,16 @@ async def get_domain_php_ini(
                         else:
                             custom_lines.append(f"{k} = {v}")
 
+    _merge_domain_json_col(domain, "php_ini_json", directives)
+    custom_directives_val = "\n".join(custom_lines)
+    try:
+        if "php_ini_json" in domain.keys() and domain["php_ini_json"]:
+            _saved_ini = json.loads(domain["php_ini_json"])
+            if isinstance(_saved_ini, dict) and _saved_ini.get("custom_directives") is not None:
+                custom_directives_val = _saved_ini["custom_directives"]
+    except Exception:
+        pass
+
     return {
         "domain_id": domain_id,
         "domain_name": clean_domain,
@@ -1607,7 +1618,7 @@ async def get_domain_php_ini(
         "user_ini_path": ini_path,
         "file_exists": os.path.exists(ini_path),
         "directives": directives,
-        "custom_directives": "\n".join(custom_lines)
+        "custom_directives": custom_directives_val
     }
 
 @router.post("/{domain_id}/php-ini")
@@ -1618,8 +1629,9 @@ async def save_domain_php_ini(
 ):
     """Lưu và áp dụng cấu hình php.ini (.user.ini) cho website"""
     db = await get_db_connection()
+    await _ensure_domain_resource_columns(db)
     cursor = await db.execute("""
-        SELECT d.id, d.domain_name, d.webserver, d.php_version, d.user_id, u.username as owner_username, u.parent_id
+        SELECT d.id, d.domain_name, d.webserver, d.php_version, d.user_id, d.php_ini_json, d.runtime_config_json, d.php_disable_functions, u.username as owner_username, u.parent_id
         FROM domains d
         JOIN users u ON d.user_id = u.id
         WHERE d.id = ?
@@ -2818,8 +2830,9 @@ async def get_domain_fpm_service(
 ):
     """Lấy thông tin và trạng thái PHP-FPM Service độc lập của website (Nginx)"""
     db = await get_db_connection()
+    await _ensure_domain_resource_columns(db)
     cursor = await db.execute("""
-        SELECT d.id, d.domain_name, d.webserver, d.php_version, d.user_id, u.username as owner_username, u.parent_id
+        SELECT d.id, d.domain_name, d.webserver, d.php_version, d.user_id, d.php_ini_json, d.runtime_config_json, d.php_disable_functions, u.username as owner_username, u.parent_id
         FROM domains d
         JOIN users u ON d.user_id = u.id
         WHERE d.id = ?
@@ -3025,6 +3038,10 @@ async def get_domain_fpm_service(
             "EXT_CONFIG": ""
         }
         raw_config = render_fpm_pool_config(default_params)
+
+    _merge_domain_json_col(domain, "runtime_config_json", settings)
+    if "php_disable_functions" in domain.keys() and domain["php_disable_functions"] is not None:
+        settings["php_disable_functions"] = domain["php_disable_functions"]
 
     return {
         "status": "success",
@@ -3434,8 +3451,9 @@ async def get_domain_lsapi_service(
 ):
     """Lấy thông tin và cấu hình LSAPI Process Manager (OpenLiteSpeed) của website"""
     db = await get_db_connection()
+    await _ensure_domain_resource_columns(db)
     cursor = await db.execute("""
-        SELECT d.id, d.domain_name, d.webserver, d.php_version, d.user_id, u.username as owner_username, u.parent_id
+        SELECT d.id, d.domain_name, d.webserver, d.php_version, d.user_id, d.php_ini_json, d.runtime_config_json, d.php_disable_functions, u.username as owner_username, u.parent_id
         FROM domains d
         JOIN users u ON d.user_id = u.id
         WHERE d.id = ?
@@ -3606,6 +3624,10 @@ async def get_domain_lsapi_service(
             m_ph = re.search(r"procHardLimit\s+(\d+)", raw_config)
             if m_ph:
                 settings["proc_hard_limit"] = int(m_ph.group(1))
+
+    _merge_domain_json_col(domain, "runtime_config_json", settings)
+    if "php_disable_functions" in domain.keys() and domain["php_disable_functions"] is not None:
+        settings["php_disable_functions"] = domain["php_disable_functions"]
 
     return {
         "status": "success",
@@ -5153,17 +5175,6 @@ async def save_domain_rewrite_rules(domain_id: int, req: RewriteRulesRequest, cu
     if ws == "ols":
         # Đảm bảo autoLoadHtaccess 1 trong vhconf.conf và khởi động lại LSPHP Pool + OLS
         vh_conf = f"/usr/local/lsws/conf/vhosts/{clean_domain}/vhconf.conf"
-    if req.php_disable_functions is not None:
-        sec_dir = f"/etc/php/{php_ver}/fpm/users/{isolated_user}/conf.d"
-        sec_ini = f"{sec_dir}/99-presspanel-security.ini"
-        sec_content = f"; PressPanel PHP Security\ndisable_functions = {req.php_disable_functions.strip()}\n"
-        try:
-            os.makedirs(sec_dir, exist_ok=True)
-            with open(sec_ini, "w", encoding="utf-8") as sf:
-                sf.write(sec_content)
-        except Exception:
-            subprocess.run(["sudo", "mkdir", "-p", sec_dir], check=False)
-            subprocess.run(["sudo", "tee", sec_ini], input=sec_content, text=True, stdout=subprocess.DEVNULL, check=False)
         if os.path.exists(vh_conf):
             try:
                 with open(vh_conf, "r", encoding="utf-8", errors="ignore") as vf:
