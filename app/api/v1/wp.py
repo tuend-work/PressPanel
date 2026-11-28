@@ -1125,6 +1125,16 @@ async def update_wp_instance_url(
     return {"status": "ok", "site_url": clean_url, "message": f"Đã cập nhật URL thành {clean_url} thành công!"}
 
 
+def _wp_domain_arg(inst: dict) -> str:
+    wp_docroot = (inst.get("document_root") or "").rstrip("/")
+    dom_docroot = (inst.get("domain_docroot") or "").rstrip("/")
+    if wp_docroot and dom_docroot and wp_docroot.startswith(dom_docroot + "/"):
+        sub = wp_docroot[len(dom_docroot) + 1:].strip("/")
+        if sub:
+            return f"{inst['domain_name']}/{sub}"
+    return inst["domain_name"]
+
+
 @router.get("/{instance_id}/sso")
 async def get_magic_login_sso(instance_id: int, current_user: dict = Depends(get_current_user)):
     """Tạo liên kết Magic Login Single-Use (tự huỷ sau 60s) cho Administrator mặc định"""
@@ -1163,9 +1173,10 @@ async def get_magic_login_user_sso(instance_id: int, user_id: int, current_user:
     if wp_docroot and dom_docroot and wp_docroot.startswith(dom_docroot + "/"):
         sub_path = wp_docroot[len(dom_docroot) + 1:].strip("/")
 
+    domain_arg = f"{row['domain_name']}/{sub_path}" if sub_path else row["domain_name"]
     token = secrets.token_hex(16)
-    # Gọi C gatekeeper: wp sso_create <linux_user> <domain> <target_user_id> <token> <admin_user> [subfolder]
-    res = await run_gatekeeper("wp", "sso_create", linux_user, row["domain_name"], str(user_id), token, row["admin_user"] or "admin", sub_path)
+    # Gọi C gatekeeper: wp sso_create <linux_user> <domain[/sub_path]> <target_user_id> <token> <admin_user>
+    res = await run_gatekeeper("wp", "sso_create", linux_user, domain_arg, str(user_id), token, row["admin_user"] or "admin")
     if res.get("status") == "error":
         raise HTTPException(status_code=400, detail=res.get("message", "Tạo liên kết Magic Login thất bại"))
 
@@ -1568,7 +1579,7 @@ async def toggle_lockdown(instance_id: int, current_user: dict = Depends(get_cur
     new_locked = 0 if is_currently_locked else 1
     action = "lock" if new_locked else "unlock"
 
-    res = await run_gatekeeper("wp", action, inst["owner_username"], inst["domain_name"])
+    res = await run_gatekeeper("wp", action, inst["owner_username"], _wp_domain_arg(inst))
     if res.get("status") == "error":
         await db.close()
         raise HTTPException(status_code=400, detail=res.get("message", "Thay đổi trạng thái Lockdown thất bại"))
@@ -1588,7 +1599,7 @@ async def fix_permissions(instance_id: int, current_user: dict = Depends(get_cur
     """Khôi phục phân quyền chuẩn Linux (755 dir, 644 file, 600 wp-config.php)"""
     inst = await _fetch_wp_instance_authorized(instance_id, current_user)
 
-    res = await run_gatekeeper("wp", "fixperms", inst["owner_username"], inst["domain_name"])
+    res = await run_gatekeeper("wp", "fixperms", inst["owner_username"], _wp_domain_arg(inst))
     if res.get("status") == "error":
         raise HTTPException(status_code=400, detail=res.get("message", "Phân quyền thất bại"))
 
@@ -1633,7 +1644,7 @@ async def cleanup_database(instance_id: int, current_user: dict = Depends(get_cu
     """Dọn dẹp rác cơ sở dữ liệu: Revisions, Auto-drafts, Spam comments, Transients và Tối ưu bảng"""
     inst = await _fetch_wp_instance_authorized(instance_id, current_user)
 
-    res = await run_gatekeeper("wp", "db_cleanup", inst["owner_username"], inst["domain_name"])
+    res = await run_gatekeeper("wp", "db_cleanup", inst["owner_username"], _wp_domain_arg(inst))
     if res.get("status") == "error":
         raise HTTPException(status_code=400, detail=res.get("message", "Dọn dẹp database thất bại"))
 

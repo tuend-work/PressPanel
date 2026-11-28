@@ -18,6 +18,20 @@ static int is_safe_num_string(const char *str) {
     return 1;
 }
 
+static int is_safe_domain_or_subpath(const char *str) {
+    if (!str || !*str) return 0;
+    if (strstr(str, "..") || str[0] == '/') return 0;
+    size_t len = strlen(str);
+    if (len > 255) return 0;
+    for (size_t i = 0; i < len; i++) {
+        char c = str[i];
+        if (!isalnum((unsigned char)c) && c != '.' && c != '_' && c != '-' && c != '/') {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 int main(int argc, char *argv[]) {
     init_security_env();
 
@@ -30,7 +44,7 @@ int main(int argc, char *argv[]) {
     const char *username = argv[2];
     const char *domain = argv[3];
 
-    if (!is_safe_id(username) || !is_safe_token(domain)) {
+    if (!is_safe_id(username) || !is_safe_domain_or_subpath(domain)) {
         send_json_error("wp", "Username hoac Domain khong hop le");
         return 1;
     }

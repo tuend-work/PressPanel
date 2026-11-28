@@ -65,7 +65,14 @@ find_php_bin() {
 
 ACTION="${1:-}"
 USERNAME="${2:-}"
-DOMAIN="${3:-}"
+DOMAIN_ARG="${3:-}"
+DOMAIN="${DOMAIN_ARG%%/*}"
+SUB_PATH=""
+if [[ "$DOMAIN_ARG" == */* ]]; then
+    SUB_PATH="${DOMAIN_ARG#*/}"
+    SUB_PATH="${SUB_PATH#/}"
+    SUB_PATH="${SUB_PATH%/}"
+fi
 
 # Xác định document root chính xác của website
 TARGET_DIR="/home/$USERNAME/domains/$DOMAIN/public_html"
@@ -81,6 +88,9 @@ if [ ! -d "$TARGET_DIR" ] && [ -d "/home/$USERNAME/httpdocs/$DOMAIN" ]; then
 fi
 if [ ! -d "$TARGET_DIR" ] && [ -d "/home/$USERNAME/public_html" ]; then
     TARGET_DIR="/home/$USERNAME/public_html"
+fi
+if [ -n "$SUB_PATH" ] && [ -d "$TARGET_DIR/$SUB_PATH" ]; then
+    TARGET_DIR="$TARGET_DIR/$SUB_PATH"
 fi
 
 get_wp_config_val() {
