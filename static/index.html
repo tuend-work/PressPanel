@@ -7505,7 +7505,20 @@ if ($host ~* ^www\\.(.*)$) {
                 const mysqlUsersList = ref([]);
                 const loadingMysqlUsers = ref(false);
                 const showCreateMysqlUserModal = ref(false);
-                const mysqlUserForm = ref({ domain_id: '', username: '', password: '', host: 'localhost', db_name: '' });
+                const allMysqlPrivilegesList = [
+                    'SELECT', 'INSERT', 'UPDATE', 'DELETE', 'CREATE', 'DROP', 'ALTER', 'INDEX',
+                    'CREATE TEMPORARY TABLES', 'LOCK TABLES', 'REFERENCES', 'CREATE VIEW', 'SHOW VIEW',
+                    'CREATE ROUTINE', 'ALTER ROUTINE', 'EXECUTE', 'EVENT', 'TRIGGER'
+                ];
+                const mysqlUserForm = ref({ domain_id: '', username: '', password: '', host: 'localhost', db_name: '', lock_db: false, privileges: [...allMysqlPrivilegesList] });
+                const showDbPrivilegesModal = ref(false);
+                const loadingDbPrivs = ref(false);
+                const dbPrivForm = ref({ db_id: 0, db_name: '', db_obj: null, users: [], selected_user_key: '', new_host: 'localhost', privileges: [] });
+                const applyMysqlPrivPreset = (formObj, mode) => {
+                    if (mode === 'all') formObj.privileges = [...allMysqlPrivilegesList];
+                    else if (mode === 'readonly') formObj.privileges = ['SELECT', 'SHOW VIEW'];
+                    else formObj.privileges = [];
+                };
                 const syncingMysqlDbs = ref(false);
                 const lastSyncMysqlResult = ref(null);
 
@@ -7548,18 +7561,20 @@ if ($host ~* ^www\\.(.*)$) {
                     }
                 };
 
-                const openCreateMysqlUserModal = () => {
-                    const defaultDomId = isWebUser.value
-                        ? currentUser.value.web_domain_id
-                        : ((domains.value || []).length > 0 ? domains.value[0].id : '');
+                const openCreateMysqlUserModal = (dbObj = null) => {
+                    const defaultDomId = (dbObj && dbObj.domain_id)
+                        ? dbObj.domain_id
+                        : (isWebUser.value ? currentUser.value.web_domain_id : ((domains.value || []).length > 0 ? domains.value[0].id : ''));
                     mysqlUserForm.value = {
                         domain_id: defaultDomId,
                         username: '',
                         password: '',
                         host: 'localhost',
-                        db_name: ''
+                        db_name: (dbObj && dbObj.db_name) ? dbObj.db_name : '',
+                        lock_db: !!(dbObj && dbObj.db_name),
+                        privileges: [...allMysqlPrivilegesList]
                     };
-                    onMysqlUserDomainChange();
+                    if (!dbObj || !dbObj.db_name) onMysqlUserDomainChange();
                     showCreateMysqlUserModal.value = true;
                 };
 
@@ -7576,11 +7591,13 @@ if ($host ~* ^www\\.(.*)$) {
                             password: mysqlUserForm.value.password,
                             host: mysqlUserForm.value.host,
                             db_name: mysqlUserForm.value.db_name,
-                            domain_id: mysqlUserForm.value.domain_id ? parseInt(mysqlUserForm.value.domain_id) : null
+                            domain_id: mysqlUserForm.value.domain_id ? parseInt(mysqlUserForm.value.domain_id) : null,
+                            privileges: mysqlUserForm.value.privileges || []
                         });
                         if (res && res.status === 'ok') {
                             showAlert(res.message);
                             showCreateMysqlUserModal.value = false;
+                            await fetchDatabasesList();
                             await fetchMysqlUsers();
                         }
                     } catch (e) {
@@ -7604,17 +7621,60 @@ if ($host ~* ^www\\.(.*)$) {
                     }
                     copyToClipboard(db.db_password);
                 };
-                const handleDbPermission = async (db) => {
-                    const perm = prompt(`Nhập quyền truy cập Host cho ${db.db_user} (${db.db_name}):\n- Nhập localhost (chỉ nội bộ máy chủ)\n- Nhập % (cho phép mọi IP)\n- Hoặc nhập địa chỉ IP cụ thể:`, db.location === 'Everyone (%)' ? '%' : 'localhost');
-                    if (perm === null) return;
+                const loadDbUserPrivileges = async () => {
+                    const key = dbPrivForm.value.selected_user_key;
+                    if (!key || !dbPrivForm.value.db_id) return;
+                    const [uname, uhost] = key.split('@');
+                    dbPrivForm.value.new_host = uhost || 'localhost';
+                    loadingDbPrivs.value = true;
                     try {
-                        const res = await api(`/databases/${db.id}/permission`, 'POST', { permission: perm.trim() || 'localhost' });
+                        const res = await api(`/databases/${dbPrivForm.value.db_id}/privileges?username=${encodeURIComponent(uname)}&host=${encodeURIComponent(uhost || 'localhost')}`);
+                        if (res && res.status === 'ok') {
+                            dbPrivForm.value.privileges = res.privileges || [];
+                        }
+                    } catch (e) {
+                        console.error('Lỗi tải quyền DB:', e);
+                    } finally {
+                        loadingDbPrivs.value = false;
+                    }
+                };
+
+                const handleDbPermission = async (db) => {
+                    const uList = (db.users && db.users.length > 0) ? db.users : (db.db_user ? [{ username: targetUser, host: 'localhost' }] : []);
+                    if (uList.length === 0) {
+                        openCreateMysqlUserModal(db);
+                        return;
+                    }
+                    dbPrivForm.value = {
+                        db_id: db.id,
+                        db_name: db.db_name,
+                        db_obj: db,
+                        users: uList,
+                        selected_user_key: `${uList[0].username}@${uList[0].host || 'localhost'}`,
+                        new_host: uList[0].host || 'localhost',
+                        privileges: []
+                    };
+                    showDbPrivilegesModal.value = true;
+                    await loadDbUserPrivileges();
+                };
+
+                const submitDbPrivileges = async () => {
+                    const [uname, uhost] = (dbPrivForm.value.selected_user_key || '').split('@');
+                    if (!uname) return;
+                    try {
+                        const res = await api(`/databases/${dbPrivForm.value.db_id}/privileges`, 'POST', {
+                            username: uname,
+                            host: uhost || 'localhost',
+                            new_host: dbPrivForm.value.new_host || 'localhost',
+                            privileges: dbPrivForm.value.privileges || []
+                        });
                         if (res && res.status === 'ok') {
                             showAlert(res.message);
+                            showDbPrivilegesModal.value = false;
                             await fetchDatabasesList();
                         }
                     } catch (e) {
-                        showAlert('Lỗi cập nhật Permission: ' + (e.message || e));
+                        showAlert('Lỗi lưu quyền: ' + (e.message || e));
                     }
                 };
                 const handleDbTools = async (db) => {
@@ -7627,7 +7687,18 @@ if ($host ~* ^www\\.(.*)$) {
                     }
                 };
                 const handleChangeDbPassword = async (db) => {
-                    const newPw = prompt(`Nhập mật khẩu mới cho user ${db.db_user} (${db.db_name}):`, '');
+                    const uList = (db.users && db.users.length > 0) ? db.users : (db.db_user ? [{ username: db.db_user, host: 'localhost' }] : []);
+                    if (uList.length === 0) {
+                        openCreateMysqlUserModal(db);
+                        return;
+                    }
+                    let targetUser = uList[0].username;
+                    if (uList.length > 1) {
+                        const pick = prompt(`Database ${db.db_name} có ${uList.length} user (${uList.map(x => x.username).join(', ')}). Nhập tên user muốn đổi mật khẩu:`, targetUser);
+                        if (!pick) return;
+                        targetUser = pick.trim();
+                    }
+                    const newPw = prompt(`Nhập mật khẩu mới cho user ${targetUser} (${db.db_name}):`, '');
                     if (!newPw) return;
                     try {
                         const res = await api('/databases/mysql-users/password', 'POST', {
@@ -11470,6 +11541,7 @@ if ($host ~* ^www\\.(.*)$) {
                     selectedDbIds, isAllDbsSelected, toggleSelectAllDbs, filteredDatabases, fetchDatabasesList,
                     mysqlSubTab, mysqlUsersList, loadingMysqlUsers, showCreateMysqlUserModal, mysqlUserForm,
                     mysqlUserPrefix, filteredMysqlDbsForUserModal, onMysqlUserDomainChange, syncingMysqlDbs, lastSyncMysqlResult,
+                    allMysqlPrivilegesList, showDbPrivilegesModal, loadingDbPrivs, dbPrivForm, applyMysqlPrivPreset, loadDbUserPrivileges, submitDbPrivileges,
                     revealedDbIds, toggleRevealDbPassword, copyDbPassword, handleDbPermission, handleDbTools, handleChangeDbPassword,
                     syncMysqlFromServer, fetchMysqlUsers, openCreateMysqlUserModal, submitCreateMysqlUser, changeMysqlUserPassword, deleteMysqlUser,
                     showAddDbModal, creatingDb, newDb, openAddDbModal, handleCreateDatabase, handleDeleteDatabase, handleBackupDatabase,

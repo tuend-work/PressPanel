@@ -571,7 +571,7 @@ async def create_website_backup(
                         meta_info = db_user_map.get(db_name, {})
                         db_manifest.append({
                             "name": db_name,
-                            "db_user": meta_info.get("db_user") or f"usr_{db_name[:12]}",
+                            "db_user": meta_info.get("db_user") or "",
                             "charset": meta_info.get("charset") or "utf8mb4_unicode_ci",
                             "file": f"databases/{db_name}.sql.gz",
                             "size_bytes": os.path.getsize(dump_gz),
@@ -1055,9 +1055,9 @@ async def restore_website_backup(
                         )
                         if r_imp.returncode == 0:
                             restored_dbs.append(db_name)
-                            # Đồng bộ lại vào bảng databases của SQLite để hiển thị trong menu Databases
+                            # Đồng bộ lại vào bảng databases của SQLite để hiển thị trong menu Databases (không tự bịa user ảo)
                             meta_item = db_meta_map.get(db_name, {})
-                            db_user = meta_item.get("db_user") or f"usr_{db_name[:12]}"
+                            db_user = meta_item.get("db_user") or ""
                             charset = meta_item.get("charset") or "utf8mb4_unicode_ci"
                             c_chk = await db.execute("SELECT id, domain_id FROM databases WHERE db_name = ?", (db_name,))
                             chk_row = await c_chk.fetchone()

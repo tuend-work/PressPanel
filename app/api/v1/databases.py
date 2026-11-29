@@ -110,17 +110,48 @@ async def list_databases(db_type: str = "all", current_user: dict = Depends(get_
                 ORDER BY db.created_at DESC
             """, (current_user["id"],))
 
+        # Lấy danh sách DB Users thực tế từ mysql.db & mysql.user để map chính xác cho từng DB
+        real_users_set = set()
+        db_users_map: Dict[str, List[Dict[str, str]]] = {}
+        try:
+            r_u = subprocess.run(["sudo", "mysql", "-N", "-B", "-e", "SELECT DISTINCT User FROM mysql.user;"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=10)
+            if r_u.returncode == 0:
+                real_users_set = {l.strip() for l in r_u.stdout.splitlines() if l.strip()}
+            r_mdb = subprocess.run(["sudo", "mysql", "-N", "-B", "-e", "SELECT Db, User, Host FROM mysql.db;"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=10)
+            if r_mdb.returncode == 0:
+                sys_u = {"root", "mariadb.sys", "mysql", "debian-sys-maint", "phpmyadmin"}
+                for l in r_mdb.stdout.splitlines():
+                    pts = l.split("\t")
+                    if len(pts) >= 3:
+                        dn_m = pts[0].strip().replace("\\_", "_")
+                        un_m = pts[1].strip()
+                        uh_m = pts[2].strip()
+                        if un_m and un_m not in sys_u:
+                            lst = db_users_map.setdefault(dn_m, [])
+                            if not any(x["username"] == un_m and x["host"] == uh_m for x in lst):
+                                lst.append({"username": un_m, "host": uh_m})
+        except Exception:
+            pass
+
         rows = await cursor.fetchall()
         items = []
         for r in rows:
             d = dict(r)
             d_type = d.get("db_type") or "mysql"
             if db_type == "all" or db_type == d_type:
+                raw_u = (d.get("db_user") or "").strip()
+                if real_users_set and raw_u.startswith("usr_") and raw_u not in real_users_set:
+                    raw_u = ""
+                u_objs = db_users_map.get(d["db_name"], [])
+                if raw_u and (not real_users_set or raw_u in real_users_set) and not any(x["username"] == raw_u for x in u_objs):
+                    u_objs = [{"username": raw_u, "host": "localhost"}] + u_objs
+                primary_u = u_objs[0]["username"] if u_objs else raw_u
                 items.append({
                     "id": d["id"],
                     "user_id": d["user_id"],
                     "db_name": d["db_name"],
-                    "db_user": d["db_user"],
+                    "db_user": primary_u,
+                    "users": u_objs,
                     "db_password": d.get("db_password") or "",
                     "location": d.get("db_host") or "Localhost",
                     "db_type": d_type,
@@ -181,7 +212,7 @@ async def sync_all_databases(current_user: dict = Depends(get_current_user)):
                     INSERT INTO databases (user_id, db_name, db_user, db_type, domain_id, charset, description, backup_enabled)
                     VALUES (?, ?, ?, 'mysql', ?, 'utf8mb4_unicode_ci', ?, 0)
                     """,
-                    (owner_uid, found_db, found_usr or f"usr_{found_db[:12]}", dom_id, f"Đồng bộ từ MySQL ({dom_name})"),
+                    (owner_uid, found_db, found_usr or "", dom_id, f"Đồng bộ từ MySQL ({dom_name})"),
                 )
                 synced_dbs.append(found_db)
             elif not row["domain_id"]:
@@ -1253,6 +1284,23 @@ class MysqlUserCreateReq(BaseModel):
     host: str = "localhost"
     db_name: Optional[str] = ""
     domain_id: Optional[int] = None
+    privileges: Optional[List[str]] = None
+
+
+ALLOWED_MYSQL_PRIVS = {
+    "SELECT", "INSERT", "UPDATE", "DELETE", "CREATE", "DROP", "ALTER", "INDEX",
+    "CREATE TEMPORARY TABLES", "LOCK TABLES", "REFERENCES", "CREATE VIEW", "SHOW VIEW",
+    "CREATE ROUTINE", "ALTER ROUTINE", "EXECUTE", "EVENT", "TRIGGER"
+}
+
+
+def _sanitize_privs(privs: Optional[List[str]]) -> str:
+    if not privs:
+        return "ALL PRIVILEGES"
+    cleaned = [p.strip().upper() for p in privs if p and p.strip().upper() in ALLOWED_MYSQL_PRIVS]
+    if not cleaned or len(cleaned) >= len(ALLOWED_MYSQL_PRIVS):
+        return "ALL PRIVILEGES"
+    return ", ".join(cleaned)
 
 
 class MysqlUserPasswordReq(BaseModel):
@@ -1367,16 +1415,31 @@ async def create_mysql_user(req: MysqlUserCreateReq, current_user: dict = Depend
     finally:
         await db.close()
 
-    esc_pw = pw.replace("'", "\\'")
+    esc_pw = pw.replace("\\", "\\\\").replace("'", "\\'")
+    priv_sql = _sanitize_privs(req.privileges)
     sql = f"CREATE USER IF NOT EXISTS '{uname}'@'{uhost}' IDENTIFIED BY '{esc_pw}';"
     if target_db and re.match(r"^[a-zA-Z0-9_]+$", target_db):
-        sql += f" GRANT ALL PRIVILEGES ON `{target_db}`.* TO '{uname}'@'{uhost}';"
+        sql += f" GRANT {priv_sql} ON `{target_db}`.* TO '{uname}'@'{uhost}';"
     sql += " FLUSH PRIVILEGES;"
 
     res = subprocess.run(["sudo", "mysql", "-e", sql], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=20)
     if res.returncode != 0:
         raise HTTPException(status_code=500, detail=f"Lỗi tạo MySQL User: {res.stderr.strip()}")
-    return {"status": "ok", "message": f"Đã tạo MySQL User '{uname}'@'{uhost}' thành công!"}
+
+    # Nếu DB chưa có primary db_user thì gán luôn user + password mới tạo vào bảng databases
+    if target_db:
+        db_upd = await get_db_connection()
+        try:
+            await _ensure_db_extra_cols(db_upd)
+            await db_upd.execute(
+                "UPDATE databases SET db_user = ?, db_password = ? WHERE db_name = ? AND (db_user IS NULL OR db_user = '' OR db_user LIKE 'usr_%')",
+                (uname, pw, target_db),
+            )
+            await db_upd.commit()
+        finally:
+            await db_upd.close()
+
+    return {"status": "ok", "username": uname, "message": f"Đã tạo MySQL User '{uname}'@'{uhost}' thành công!"}
 
 
 @router.post("/mysql-users/password")
@@ -1484,6 +1547,104 @@ async def update_db_permission(db_id: int, req: DbPermissionReq, current_user: d
         return {"status": "ok", "location": loc_label, "message": f"Đã cập nhật quyền truy cập '{loc_label}' cho {dname}!"}
     finally:
         await db.close()
+
+
+class DbPrivilegesReq(BaseModel):
+    username: str
+    host: str = "localhost"
+    new_host: Optional[str] = None
+    privileges: List[str]
+
+
+@router.get("/{db_id}/privileges")
+async def get_db_user_privileges(
+    db_id: int,
+    username: str,
+    host: str = "localhost",
+    current_user: dict = Depends(get_current_user),
+):
+    """Đọc danh sách quyền chi tiết của 1 User đối với Database."""
+    uname = (username or "").strip()
+    uhost = (host or "localhost").strip()
+    if not re.match(r"^[a-zA-Z0-9_.-]+$", uname):
+        raise HTTPException(status_code=400, detail="Tên user không hợp lệ!")
+    db = await get_db_connection()
+    try:
+        is_admin, allowed_dbs, _ = await _get_allowed_db_scope(db, current_user)
+        cur = await db.execute("SELECT db_name FROM databases WHERE id = ?", (db_id,))
+        row = await cur.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Không tìm thấy database!")
+        if not is_admin and row["db_name"] not in (allowed_dbs or set()):
+            raise HTTPException(status_code=403, detail="Bạn không có quyền xem quyền database này!")
+        dname = row["db_name"]
+    finally:
+        await db.close()
+
+    granted: List[str] = []
+    try:
+        r = subprocess.run(
+            ["sudo", "mysql", "-N", "-B", "-e", f"SHOW GRANTS FOR '{uname}'@'{uhost}';"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=10,
+        )
+        if r.returncode == 0:
+            for line in r.stdout.splitlines():
+                up = line.upper()
+                if f"ON `{dname.upper()}`.*" in up or f"ON `{dname.upper().replace('_', '\\_')}`.*" in up or "ON *.*" in up:
+                    if "GRANT ALL PRIVILEGES" in up:
+                        granted = sorted(ALLOWED_MYSQL_PRIVS)
+                        break
+                    m = re.search(r"GRANT\s+(.+?)\s+ON\s+", up)
+                    if m:
+                        for p in m.group(1).split(","):
+                            ps = p.strip()
+                            if ps in ALLOWED_MYSQL_PRIVS and ps not in granted:
+                                granted.append(ps)
+    except Exception:
+        pass
+
+    return {"status": "ok", "database": dname, "username": uname, "host": uhost, "privileges": granted, "all_privileges": sorted(ALLOWED_MYSQL_PRIVS)}
+
+
+@router.post("/{db_id}/privileges")
+async def update_db_user_privileges(db_id: int, req: DbPrivilegesReq, current_user: dict = Depends(get_current_user)):
+    """Cập nhật chi tiết các quyền của User với Database (có thể đổi Host)."""
+    uname = (req.username or "").strip()
+    uhost = (req.host or "localhost").strip()
+    target_host = (req.new_host or uhost).strip()
+    if not re.match(r"^[a-zA-Z0-9_.-]+$", uname) or uname.lower() in ("root", "mysql", "mariadb.sys"):
+        raise HTTPException(status_code=400, detail="Tên user không hợp lệ!")
+    if not re.match(r"^[a-zA-Z0-9.%_-]+$", target_host):
+        raise HTTPException(status_code=400, detail="Host không hợp lệ!")
+
+    db = await get_db_connection()
+    await _ensure_db_extra_cols(db)
+    try:
+        is_admin, allowed_dbs, _ = await _get_allowed_db_scope(db, current_user)
+        cur = await db.execute("SELECT db_name, COALESCE(db_password, '') as db_password FROM databases WHERE id = ?", (db_id,))
+        row = await cur.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Không tìm thấy database!")
+        if not is_admin and row["db_name"] not in (allowed_dbs or set()):
+            raise HTTPException(status_code=403, detail="Bạn không có quyền chỉnh sửa quyền database này!")
+        dname = row["db_name"]
+        saved_pw = row["db_password"] or ""
+    finally:
+        await db.close()
+
+    priv_sql = _sanitize_privs(req.privileges)
+    sql_cmds = [f"REVOKE ALL PRIVILEGES ON `{dname}`.* FROM '{uname}'@'{uhost}';"]
+    if target_host != uhost and saved_pw:
+        esc_pw = saved_pw.replace("\\", "\\\\").replace("'", "\\'")
+        sql_cmds.append(f"CREATE USER IF NOT EXISTS '{uname}'@'{target_host}' IDENTIFIED BY '{esc_pw}';")
+    if req.privileges:
+        sql_cmds.append(f"GRANT {priv_sql} ON `{dname}`.* TO '{uname}'@'{target_host}';")
+    sql_cmds.append("FLUSH PRIVILEGES;")
+
+    res = subprocess.run(["sudo", "mysql", "-e", " ".join(sql_cmds)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=20)
+    if res.returncode != 0:
+        raise HTTPException(status_code=500, detail=f"Lỗi cập nhật quyền: {res.stderr.strip()}")
+    return {"status": "ok", "message": f"Đã cập nhật quyền cho '{uname}'@'{target_host}' trên {dname}!"}
 
 
 @router.post("/{db_id}/optimize")
