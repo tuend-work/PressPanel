@@ -236,7 +236,7 @@ class GoogleDriveProvider(BaseBackupProvider):
                 headers=self._auth_headers(),
             )
             return folder_id
-        return self._find_or_create_folder("PressPanel")
+        return "root"
 
     def test_connection(self) -> Dict[str, Any]:
         _, about, _ = self._http_json(

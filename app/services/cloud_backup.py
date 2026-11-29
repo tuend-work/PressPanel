@@ -387,7 +387,7 @@ async def create_website_backup(
 
         now_dt = datetime.datetime.now()
         timestamp = now_dt.strftime("%Y%m%d_%H%M%S")
-        ts_folder = now_dt.strftime("%Y-%m-%d-%H-%M-%S")
+        ts_folder = now_dt.strftime("%Y-%m-%d")
         host_ip_dir = _get_host_ip_folder()
         rel_subfolder = f"{host_ip_dir}/{ts_folder}"
 
@@ -423,14 +423,14 @@ async def create_website_backup(
         tag = "full" if actual_type == "full" else f"inc{inc_index}"
         backup_filename = f"backup_{domain_name}_{tag}_{timestamp}.tar.gz"
         if created_by_role != "admin":
-            # Người dùng tạo backup cục bộ lưu trong /home/{isolated_user}/backups/PressPanel/{hostname-ip}/{yyyy-mm-dd-hh-mm-ss}/
+            # Người dùng tạo backup cục bộ lưu trong /home/{isolated_user}/backups/{hostname}-{ip}/{yyyy-mm-dd}/
             user_bk_root = f"/home/{isolated_user}/backups"
-            local_archive_dir = os.path.join(user_bk_root, "PressPanel", host_ip_dir, ts_folder)
+            local_archive_dir = os.path.join(user_bk_root, host_ip_dir, ts_folder)
             subprocess.run(["sudo", "mkdir", "-p", local_archive_dir], check=False)
             subprocess.run(["sudo", "chown", "-R", f"{isolated_user}:{isolated_user}", user_bk_root], check=False)
             subprocess.run(["sudo", "chmod", "750", user_bk_root], check=False)
         else:
-            local_archive_dir = os.path.join(BACKUP_LOCAL_DIR, "PressPanel", host_ip_dir, ts_folder)
+            local_archive_dir = os.path.join(BACKUP_LOCAL_DIR, host_ip_dir, ts_folder)
             os.makedirs(local_archive_dir, exist_ok=True)
         local_archive = os.path.join(local_archive_dir, backup_filename)
 
