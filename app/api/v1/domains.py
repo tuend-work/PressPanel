@@ -3015,7 +3015,7 @@ async def get_domain_fpm_service(
             "PM_DIRECTIVES": (
                 "pm = ondemand\npm.max_children = 10\npm.process_idle_timeout = 60s\npm.max_requests = 200"
                 if isolated_user in ("phpmyadmin", "roundcube", "webmail")
-                else f"pm = dynamic\npm.max_children = {os.cpu_count() or 2}\npm.start_servers = 1\npm.min_spare_servers = 1\npm.max_spare_servers = 1\npm.process_idle_timeout = 60s\npm.max_requests = 200"
+                else "pm = dynamic\npm.max_children = 10\npm.start_servers = 1\npm.min_spare_servers = 1\npm.max_spare_servers = 1\npm.process_idle_timeout = 60s\npm.max_requests = 200"
             ),
             "REQUEST_TERMINATE_TIMEOUT": "0s",
             "REQUEST_SLOWLOG_TIMEOUT": "0s",
@@ -3350,7 +3350,7 @@ listen.group = {sock_group}
 listen.mode = 0666
 
 pm = dynamic
-pm.max_children = {os.cpu_count() or 2}
+pm.max_children = 10
 pm.start_servers = 1
 pm.min_spare_servers = 1
 pm.max_spare_servers = 1

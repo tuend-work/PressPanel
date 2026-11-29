@@ -120,14 +120,12 @@ setup_ols_vhost_php() {
     [ ! -f "$ols_tpl" ] && ols_tpl="$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)/templates/vhost_ols/extprocessor.tpl"
 
     echo "" >> "$vh_conf"
-    local cpu_cnt
-    cpu_cnt=$(nproc 2>/dev/null || echo 2)
-    [ -z "$cpu_cnt" ] || [ "$cpu_cnt" -lt 1 ] 2>/dev/null && cpu_cnt=2
+    local lsapi_children=10
     if [ -f "$ols_tpl" ]; then
-        local env_str="  env                     PHP_LSAPI_CHILDREN=${cpu_cnt}\n  env                     LSAPI_AVOID_FORK=0\n  env                     PHP_LSAPI_MAX_REQUESTS=200\n  env                     PHP_INI_SCAN_DIR=/etc/php/${php_ver}/fpm/users/${username}/conf.d"
+        local env_str="  env                     PHP_LSAPI_CHILDREN=${lsapi_children}\n  env                     LSAPI_AVOID_FORK=0\n  env                     PHP_LSAPI_MAX_REQUESTS=200\n  env                     PHP_INI_SCAN_DIR=/etc/php/${php_ver}/fpm/users/${username}/conf.d"
         sed \
             -e "s|{{USERNAME}}|$username|g" \
-            -e "s|{{MAX_CONNS}}|${cpu_cnt}|g" \
+            -e "s|{{MAX_CONNS}}|${lsapi_children}|g" \
             -e "s|{{ENV_BLOCK}}|$env_str|g" \
             -e "s|{{INIT_TIMEOUT}}|60|g" \
             -e "s|{{RETRY_TIMEOUT}}|0|g" \
@@ -155,8 +153,8 @@ setup_ols_vhost_php() {
 extprocessor lsphp_${username} {
   type                    lsapi
   address                 uds://tmp/lshttpd/lsphp_${username}.sock
-  maxConns                ${cpu_cnt}
-  env                     PHP_LSAPI_CHILDREN=${cpu_cnt}
+  maxConns                ${lsapi_children}
+  env                     PHP_LSAPI_CHILDREN=${lsapi_children}
   env                     LSAPI_AVOID_FORK=0
   env                     PHP_LSAPI_MAX_REQUESTS=200
   env                     PHP_INI_SCAN_DIR=/etc/php/${php_ver}/fpm/users/${username}/conf.d
