@@ -53,7 +53,10 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
             try:
                 d_cur = await db2.execute("""
                     SELECT d.domain_name, d.document_root, d.package_id,
-                           p.name as package_name, p.cpu_pct, p.mem_mb, p.disk_mb
+                           p.name as package_name,
+                           COALESCE(d.cpu_pct, p.cpu_pct) as cpu_pct,
+                           COALESCE(d.mem_mb, p.mem_mb) as mem_mb,
+                           COALESCE(d.disk_mb, p.disk_mb) as disk_mb
                     FROM domains d
                     LEFT JOIN packages p ON d.package_id = p.id
                     WHERE d.id = ?

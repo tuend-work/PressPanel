@@ -256,7 +256,7 @@ async def system_status(current_user: dict = Depends(get_current_user)):
     # ==========================================
     # NẾU LÀ HOSTING USER / WEB USER: SHOW TÀI NGUYÊN CỦA CHÍNH MÌNH
     # ==========================================
-    if role in ("user", "reseller"):
+    if role in ("user", "reseller", "application") or current_user.get("web_domain_id"):
         stats["is_user_scope"] = True
         stats["user_info"] = {
             "username": username,
@@ -423,9 +423,8 @@ async def system_status(current_user: dict = Depends(get_current_user)):
 
         # RAM thực tế = MAX giữa Cgroup (gồm Page Cache) và tổng RSS từ bảng tiến trình
         mem_used_bytes = max(cgroup_mem_bytes, real_rss_bytes)
-        server_ram_mb = max(256, int(stats["ram"]["total_gb"] * 1024))
         raw_mem_mb = int(current_user.get("mem_mb") or 0)
-        user_mem_allocated_mb = server_ram_mb if (raw_mem_mb <= 0 or raw_mem_mb > server_ram_mb) else raw_mem_mb
+        user_mem_allocated_mb = raw_mem_mb if raw_mem_mb > 0 else 1024
         user_mem_used_mb = round(mem_used_bytes / (1024 * 1024), 1)
         user_mem_pct = round(min(100.0, (user_mem_used_mb / user_mem_allocated_mb) * 100), 1) if user_mem_allocated_mb > 0 else 0
 
@@ -440,9 +439,8 @@ async def system_status(current_user: dict = Depends(get_current_user)):
         # ----------------------------------------------------
         # 3. CPU THỰC TẾ CỦA USER (ĐO CHÍNH XÁC KHỚP VỚI HTOP / PROCESS TABLE)
         # ----------------------------------------------------
-        server_cpu_max = max(100, int((stats.get("cpu_cores") or 1) * 100))
         raw_cpu_pct = int(current_user.get("cpu_pct") or 0)
-        user_cpu_limit_pct = server_cpu_max if (raw_cpu_pct <= 0 or raw_cpu_pct > server_cpu_max) else raw_cpu_pct
+        user_cpu_limit_pct = raw_cpu_pct if raw_cpu_pct > 0 else 100
         # Giá trị CPU đang dùng thực tế (tổng %cpu của các tiến trình user)
         user_cpu_cur = round(real_cpu_pct, 1)
 
@@ -457,9 +455,8 @@ async def system_status(current_user: dict = Depends(get_current_user)):
         # ----------------------------------------------------
         # 4. DISK QUOTA THỰC TẾ
         # ----------------------------------------------------
-        server_disk_mb = max(1024, int(stats["disk"]["total_gb"] * 1024))
         raw_disk_mb = int(current_user.get("disk_mb") or 0)
-        user_disk_allocated_mb = server_disk_mb if (raw_disk_mb <= 0 or raw_disk_mb > server_disk_mb) else raw_disk_mb
+        user_disk_allocated_mb = raw_disk_mb if raw_disk_mb > 0 else 5120
         total_disk_bytes = 0
         scanned_dirs = set()
         for u in query_users:
@@ -504,7 +501,7 @@ async def system_status(current_user: dict = Depends(get_current_user)):
 
     try:
         db = await get_db_connection()
-        if role in ("user", "reseller"):
+        if role in ("user", "reseller", "application") or current_user.get("web_domain_id"):
             cursor = await db.execute("SELECT status, count(*) FROM domains WHERE user_id = ? GROUP BY status", (user_id,))
             rows = await cursor.fetchall()
             for r in rows:
@@ -787,7 +784,15 @@ async def get_resource_monitor(
 
     elif target_scope == "user" or (user_role != "admin" and not selected_domain):
         effective_uid = target_user_id or current_uid
-        u_info_cur = await db_conn.execute("SELECT id, username, cpu_pct, mem_mb, disk_mb FROM users WHERE id = ?", (effective_uid,))
+        u_info_cur = await db_conn.execute("""
+            SELECT u.id, u.username,
+                   COALESCE(u.cpu_pct, p.cpu_pct, 100) as cpu_pct,
+                   COALESCE(u.mem_mb, p.mem_mb, 1024) as mem_mb,
+                   COALESCE(u.disk_mb, p.disk_mb, 5120) as disk_mb
+            FROM users u
+            LEFT JOIN packages p ON u.package_id = p.id
+            WHERE u.id = ?
+        """, (effective_uid,))
         u_row = await u_info_cur.fetchone()
         if u_row:
             cpu_limit_pct = int(u_row["cpu_pct"] or 100)
@@ -930,26 +935,23 @@ async def get_resource_monitor(
         base_disk_gb = round(stats["disk"]["used_gb"], 2)
     else:
         # Đối với User hoặc Website Scope:
-        # Cap giới hạn gói theo phần cứng thực tế của VPS (tránh gói Unlimited lưu 1600% / 32GB hiển thị vượt máy chủ)
-        server_max_cpu = max(100, cpu_cores * 100)
+        # Hiển thị đúng mức trần đã cấp trong gói/tài khoản (ẩn thông số phần cứng thực của máy chủ)
         raw_cpu_lim = int(cpu_limit_pct or 0)
-        max_cpu_pct = server_max_cpu if (raw_cpu_lim <= 0 or raw_cpu_lim > server_max_cpu) else raw_cpu_lim
+        max_cpu_pct = raw_cpu_lim if raw_cpu_lim > 0 else 100
         # base_cpu lấy trực tiếp từ mức tiêu thụ thực tế đo từ bảng tiến trình của website/user
         base_cpu = round(min(float(max_cpu_pct), max(0.0, real_user_cpu_pct)), 1)
 
         # RAM tính theo MB thực tế (RSS hoặc CGroup memory)
-        server_total_ram_mb = max(256, int(stats["ram"]["total_gb"] * 1024))
         raw_ram_lim = int(mem_limit_mb or 0)
-        total_ram_mb = server_total_ram_mb if (raw_ram_lim <= 0 or raw_ram_lim > server_total_ram_mb) else raw_ram_lim
+        total_ram_mb = raw_ram_lim if raw_ram_lim > 0 else 1024
         mem_used_bytes = max(cgroup_mem_bytes, real_user_rss_bytes)
         base_ram_mb = int(min(total_ram_mb, round(mem_used_bytes / (1024 * 1024), 1)))
         if base_ram_mb == 0 and os.name == "nt":
             base_ram_mb = 64
 
         # DISK tính theo GB thực tế (từ du -sm)
-        server_total_disk_mb = max(1024, int(stats["disk"]["total_gb"] * 1024))
         raw_disk_lim = int(disk_limit_mb or 0)
-        eff_disk_mb = server_total_disk_mb if (raw_disk_lim <= 0 or raw_disk_lim > server_total_disk_mb) else raw_disk_lim
+        eff_disk_mb = raw_disk_lim if raw_disk_lim > 0 else 5120
         total_disk_gb = round(eff_disk_mb / 1024.0, 1)
         base_disk_gb = round(min(total_disk_gb, max(0.01, real_disk_mb / 1024.0)), 2)
         if base_disk_gb <= 0.01 and os.name == "nt":
