@@ -382,32 +382,34 @@ EOF
             [ ! -d "$WPC_BASE" ] && [ -d "/opt/presspanel" ] && WPC_BASE="/opt/presspanel"
             [ ! -d "$WPC_BASE" ] && WPC_BASE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
-            # Tạo Systemd Service PHP-FPM riêng cho user pma
-            if [ -f "$WPC_BASE/scripts/php_fpm_service.sh" ]; then
-                bash "$WPC_BASE/scripts/php_fpm_service.sh" create pma "$ACTIVE_PHP" 2>/dev/null || true
-            fi
+            # Tạo Systemd Service PHP-FPM riêng cho user pma (bỏ qua nếu FAST_SYNC=1 và socket đã hoạt động)
+            if [ "${FAST_SYNC:-0}" != "1" ] || [ ! -S "/run/php/php${ACTIVE_PHP}-fpm-pma.sock" ]; then
+                if [ -f "$WPC_BASE/scripts/php_fpm_service.sh" ]; then
+                    bash "$WPC_BASE/scripts/php_fpm_service.sh" create pma "$ACTIVE_PHP" 2>/dev/null || true
+                fi
 
-            # Đảm bảo conf.d riêng của pma có đầy đủ 10-mysqlnd.ini và 20-mysqli.ini
-            PMA_CONF_D="/etc/php/${ACTIVE_PHP}/fpm/users/pma/conf.d"
-            mkdir -p "$PMA_CONF_D" 2>/dev/null || true
-            rm -f "$PMA_CONF_D/mysqli.ini" "$PMA_CONF_D/mysqlnd.ini" "$PMA_CONF_D/pdo_mysql.ini" 2>/dev/null || true
-            if [ -d "/etc/php/${ACTIVE_PHP}/fpm/conf.d" ]; then
-                for inifile in "/etc/php/${ACTIVE_PHP}/fpm/conf.d"/*.ini; do
-                    [ -f "$inifile" ] || continue
-                    ln -sf "$inifile" "$PMA_CONF_D/$(basename "$inifile")" 2>/dev/null || true
+                # Đảm bảo conf.d riêng của pma có đầy đủ 10-mysqlnd.ini và 20-mysqli.ini
+                PMA_CONF_D="/etc/php/${ACTIVE_PHP}/fpm/users/pma/conf.d"
+                mkdir -p "$PMA_CONF_D" 2>/dev/null || true
+                rm -f "$PMA_CONF_D/mysqli.ini" "$PMA_CONF_D/mysqlnd.ini" "$PMA_CONF_D/pdo_mysql.ini" 2>/dev/null || true
+                if [ -d "/etc/php/${ACTIVE_PHP}/fpm/conf.d" ]; then
+                    for inifile in "/etc/php/${ACTIVE_PHP}/fpm/conf.d"/*.ini; do
+                        [ -f "$inifile" ] || continue
+                        ln -sf "$inifile" "$PMA_CONF_D/$(basename "$inifile")" 2>/dev/null || true
+                    done
+                fi
+                for mdir in "/etc/php/${ACTIVE_PHP}/fpm/conf.d" "/etc/php/${ACTIVE_PHP}/mods-available" "/etc/php/${ACTIVE_PHP}/cli/conf.d"; do
+                    [ -f "$mdir/mysqlnd.ini" ] && ln -sf "$mdir/mysqlnd.ini" "$PMA_CONF_D/10-mysqlnd.ini" 2>/dev/null || true
+                    [ -f "$mdir/10-mysqlnd.ini" ] && ln -sf "$mdir/10-mysqlnd.ini" "$PMA_CONF_D/10-mysqlnd.ini" 2>/dev/null || true
+                    [ -f "$mdir/mysqli.ini" ] && ln -sf "$mdir/mysqli.ini" "$PMA_CONF_D/20-mysqli.ini" 2>/dev/null || true
+                    [ -f "$mdir/20-mysqli.ini" ] && ln -sf "$mdir/20-mysqli.ini" "$PMA_CONF_D/20-mysqli.ini" 2>/dev/null || true
+                    [ -f "$mdir/pdo_mysql.ini" ] && ln -sf "$mdir/pdo_mysql.ini" "$PMA_CONF_D/20-pdo_mysql.ini" 2>/dev/null || true
+                    [ -f "$mdir/20-pdo_mysql.ini" ] && ln -sf "$mdir/20-pdo_mysql.ini" "$PMA_CONF_D/20-pdo_mysql.ini" 2>/dev/null || true
+                    [ -f "$mdir/mbstring.ini" ] && ln -sf "$mdir/mbstring.ini" "$PMA_CONF_D/20-mbstring.ini" 2>/dev/null || true
                 done
+                systemctl restart "presspanel-php${ACTIVE_PHP}-fpm@pma" 2>/dev/null || true
+                systemctl restart "wpc-php${ACTIVE_PHP}-fpm@pma" 2>/dev/null || true
             fi
-            for mdir in "/etc/php/${ACTIVE_PHP}/fpm/conf.d" "/etc/php/${ACTIVE_PHP}/mods-available" "/etc/php/${ACTIVE_PHP}/cli/conf.d"; do
-                [ -f "$mdir/mysqlnd.ini" ] && ln -sf "$mdir/mysqlnd.ini" "$PMA_CONF_D/10-mysqlnd.ini" 2>/dev/null || true
-                [ -f "$mdir/10-mysqlnd.ini" ] && ln -sf "$mdir/10-mysqlnd.ini" "$PMA_CONF_D/10-mysqlnd.ini" 2>/dev/null || true
-                [ -f "$mdir/mysqli.ini" ] && ln -sf "$mdir/mysqli.ini" "$PMA_CONF_D/20-mysqli.ini" 2>/dev/null || true
-                [ -f "$mdir/20-mysqli.ini" ] && ln -sf "$mdir/20-mysqli.ini" "$PMA_CONF_D/20-mysqli.ini" 2>/dev/null || true
-                [ -f "$mdir/pdo_mysql.ini" ] && ln -sf "$mdir/pdo_mysql.ini" "$PMA_CONF_D/20-pdo_mysql.ini" 2>/dev/null || true
-                [ -f "$mdir/20-pdo_mysql.ini" ] && ln -sf "$mdir/20-pdo_mysql.ini" "$PMA_CONF_D/20-pdo_mysql.ini" 2>/dev/null || true
-                [ -f "$mdir/mbstring.ini" ] && ln -sf "$mdir/mbstring.ini" "$PMA_CONF_D/20-mbstring.ini" 2>/dev/null || true
-            done
-            systemctl restart "presspanel-php${ACTIVE_PHP}-fpm@pma" 2>/dev/null || true
-            systemctl restart "wpc-php${ACTIVE_PHP}-fpm@pma" 2>/dev/null || true
 
             PMA_FPM_SOCK="/run/php/php${ACTIVE_PHP}-fpm-pma.sock"
             if [ ! -S "$PMA_FPM_SOCK" ]; then
@@ -460,13 +462,15 @@ EOF
             # Xóa symlink thừa trong sites-enabled vì Nginx đã tự nạp từ /etc/nginx/conf.d
             rm -f "/etc/nginx/sites-enabled/00_phpmyadmin.conf" 2>/dev/null || true
 
-            # Khởi động lại Nginx để bind cổng mới 888
-            if nginx -t 2>/dev/null; then
-                systemctl restart nginx 2>/dev/null || systemctl reload nginx 2>/dev/null || nginx -s reload 2>/dev/null || true
-                echo "[+] Nginx đã nạp cấu hình phpMyAdmin (Port $PMA_PORT) thành công!"
-            else
-                echo "[-] Cảnh báo: Nginx kiểm tra cấu hình thất bại:"
-                nginx -t || true
+            # Khởi động lại Nginx để bind cổng mới 888 (bỏ qua nếu FAST_SYNC=1 vì caller sẽ reload 1 lần)
+            if [ "${FAST_SYNC:-0}" != "1" ]; then
+                if nginx -t 2>/dev/null; then
+                    systemctl restart nginx 2>/dev/null || systemctl reload nginx 2>/dev/null || nginx -s reload 2>/dev/null || true
+                    echo "[+] Nginx đã nạp cấu hình phpMyAdmin (Port $PMA_PORT) thành công!"
+                else
+                    echo "[-] Cảnh báo: Nginx kiểm tra cấu hình thất bại:"
+                    nginx -t || true
+                fi
             fi
 
         elif [ -d "/usr/local/lsws" ] && [ -f "$OLS_MAIN_CONF" ]; then
@@ -602,11 +606,11 @@ EOF
             echo "[+] OpenLiteSpeed đã nạp cấu hình phpMyAdmin (Port $PMA_PORT, LSPHP: $OLS_LSPHP) thành công!"
         fi
 
-        # 9. Gắn tiến trình pma vào Cgroups v2
-        if [ -f "/opt/presspanel/scripts/cgroup_attach.sh" ]; then
-            /bin/bash /opt/presspanel/scripts/cgroup_attach.sh once 2>/dev/null || true
-        elif [ -f "/opt/presspanel/scripts/cgroup_attach.sh" ]; then
-            /bin/bash /opt/presspanel/scripts/cgroup_attach.sh once 2>/dev/null || true
+        # 9. Gắn tiến trình pma vào Cgroups v2 (bỏ qua khi FAST_SYNC=1)
+        if [ "${FAST_SYNC:-0}" != "1" ]; then
+            if [ -f "/opt/presspanel/scripts/cgroup_attach.sh" ]; then
+                /bin/bash /opt/presspanel/scripts/cgroup_attach.sh once 2>/dev/null || true
+            fi
         fi
 
         # 10. Đăng ký thông tin Website App hệ thống vào cơ sở dữ liệu panel.db (nếu có python)
@@ -646,14 +650,16 @@ if db_path:
 PY_REGISTER
         fi
 
-        # 11. Kiểm tra trạng thái HTTP cổng 888
-        sleep 1
-        HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 http://127.0.0.1:888/ 2>/dev/null || echo "000")
-        echo "[+] Kiểm tra phản hồi HTTP cổng 888: Mã $HTTP_CODE"
-        if [ "$HTTP_CODE" = "403" ]; then
-            echo "[-] CẢNH BÁO: Vẫn nhận mã 403! Nhật ký lỗi Webserver:"
-            [ -f "/usr/local/lsws/logs/error.log" ] && tail -n 15 /usr/local/lsws/logs/error.log 2>/dev/null || true
-            [ -f "/var/log/nginx/error.log" ] && tail -n 15 /var/log/nginx/error.log 2>/dev/null || true
+        # 11. Kiểm tra trạng thái HTTP cổng 888 (bỏ qua khi FAST_SYNC=1 vì caller sẽ restart Nginx sau)
+        if [ "${FAST_SYNC:-0}" != "1" ]; then
+            sleep 1
+            HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 http://127.0.0.1:888/ 2>/dev/null || echo "000")
+            echo "[+] Kiểm tra phản hồi HTTP cổng 888: Mã $HTTP_CODE"
+            if [ "$HTTP_CODE" = "403" ]; then
+                echo "[-] CẢNH BÁO: Vẫn nhận mã 403! Nhật ký lỗi Webserver:"
+                [ -f "/usr/local/lsws/logs/error.log" ] && tail -n 15 /usr/local/lsws/logs/error.log 2>/dev/null || true
+                [ -f "/var/log/nginx/error.log" ] && tail -n 15 /var/log/nginx/error.log 2>/dev/null || true
+            fi
         fi
 
         echo "[+] Cài đặt và cấu hình phpMyAdmin thành công cho Website User 'pma' tại $TARGET_DIR (Port $PMA_PORT)!"

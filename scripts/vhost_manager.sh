@@ -1737,49 +1737,51 @@ EOF_VHSSL
             done
 
             systemctl enable openresty 2>/dev/null || systemctl enable nginx 2>/dev/null || true
-            for pver in 5.6 7.0 7.1 7.2 7.3 7.4 8.0 8.1 8.2 8.3 8.4 8.5; do
-                if [ -x "/usr/sbin/php-fpm${pver}" ] || systemctl list-unit-files "php${pver}-fpm.service" &>/dev/null; then
-                    systemctl enable "php${pver}-fpm" 2>/dev/null || true
-                    systemctl restart "php${pver}-fpm" 2>/dev/null || true
-                fi
-            done
-            # Tự động khởi động lại toàn bộ pool PHP-FPM độc lập của từng website
-            for u_conf in /etc/php/*/fpm/users/*.conf; do
-                [ -f "$u_conf" ] || continue
-                u_name=$(basename "$u_conf" .conf)
-                p_ver=$(echo "$u_conf" | awk -F'/' '{print $(NF-3)}')
-                if [ -n "$p_ver" ] && [ -n "$u_name" ]; then
-                    systemctl enable "presspanel-php${p_ver}-fpm@${u_name}.service" "wpc-php${p_ver}-fpm@${u_name}.service" 2>/dev/null || true
-                    systemctl restart "presspanel-php${p_ver}-fpm@${u_name}.service" "wpc-php${p_ver}-fpm@${u_name}.service" 2>/dev/null || true
-                    # Đảm bảo symlink fallback nếu pool riêng chưa kịp sinh socket
-                    if [ ! -S "/run/php/php${p_ver}-fpm-${u_name}.sock" ] && [ -S "/run/php/php${p_ver}-fpm.sock" ]; then
-                        ln -sf "/run/php/php${p_ver}-fpm.sock" "/run/php/php${p_ver}-fpm-${u_name}.sock" 2>/dev/null || true
+            if [ "${SKIP_RELOAD:-0}" != "1" ]; then
+                for pver in 5.6 7.0 7.1 7.2 7.3 7.4 8.0 8.1 8.2 8.3 8.4 8.5; do
+                    if [ -x "/usr/sbin/php-fpm${pver}" ] || systemctl list-unit-files "php${pver}-fpm.service" &>/dev/null; then
+                        systemctl enable "php${pver}-fpm" 2>/dev/null || true
+                        systemctl restart "php${pver}-fpm" 2>/dev/null || true
                     fi
-                fi
-            done
+                done
+                # Tự động khởi động lại toàn bộ pool PHP-FPM độc lập của từng website
+                for u_conf in /etc/php/*/fpm/users/*.conf; do
+                    [ -f "$u_conf" ] || continue
+                    u_name=$(basename "$u_conf" .conf)
+                    p_ver=$(echo "$u_conf" | awk -F'/' '{print $(NF-3)}')
+                    if [ -n "$p_ver" ] && [ -n "$u_name" ]; then
+                        systemctl enable "presspanel-php${p_ver}-fpm@${u_name}.service" "wpc-php${p_ver}-fpm@${u_name}.service" 2>/dev/null || true
+                        systemctl restart "presspanel-php${p_ver}-fpm@${u_name}.service" "wpc-php${p_ver}-fpm@${u_name}.service" 2>/dev/null || true
+                        # Đảm bảo symlink fallback nếu pool riêng chưa kịp sinh socket
+                        if [ ! -S "/run/php/php${p_ver}-fpm-${u_name}.sock" ] && [ -S "/run/php/php${p_ver}-fpm.sock" ]; then
+                            ln -sf "/run/php/php${p_ver}-fpm.sock" "/run/php/php${p_ver}-fpm-${u_name}.sock" 2>/dev/null || true
+                        fi
+                    fi
+                done
 
-            # Kiểm tra tính tương thích cấu hình Nginx (QUIC, HTTP3, HTTP2)
-            HAS_HTTP3=0
-            if nginx -V 2>&1 | grep -q -- "with-http_v3_module"; then
-                HAS_HTTP3=1
+                # Kiểm tra tính tương thích cấu hình Nginx (QUIC, HTTP3, HTTP2)
+                HAS_HTTP3=0
+                if nginx -V 2>&1 | grep -q -- "with-http_v3_module"; then
+                    HAS_HTTP3=1
+                fi
+                for n_conf in /etc/nginx/conf.d/*.conf; do
+                    [ -f "$n_conf" ] || continue
+                    if [ "$HAS_HTTP3" -eq 0 ] || ! nginx -t 2>/dev/null; then
+                        sed -i '/quic;/d' "$n_conf" 2>/dev/null || true
+                        sed -i '/quic/d' "$n_conf" 2>/dev/null || true
+                        sed -i '/http3/d' "$n_conf" 2>/dev/null || true
+                        sed -i '/Alt-Svc/d' "$n_conf" 2>/dev/null || true
+                        sed -i '/QUIC-Status/d' "$n_conf" 2>/dev/null || true
+                    fi
+                    if ! nginx -t 2>/dev/null; then
+                        sed -i '/http2[[:space:]]\+on;/d' "$n_conf" 2>/dev/null || true
+                        sed -i 's/listen 443 ssl;/listen 443 ssl http2;/g' "$n_conf" 2>/dev/null || true
+                        sed -i 's/listen \[::\]:443 ssl;/listen [::]:443 ssl http2;/g' "$n_conf" 2>/dev/null || true
+                    fi
+                done
+
+                (systemctl reload openresty 2>/dev/null || systemctl reload nginx 2>/dev/null || systemctl restart openresty 2>/dev/null || systemctl restart nginx 2>/dev/null || true)
             fi
-            for n_conf in /etc/nginx/conf.d/*.conf; do
-                [ -f "$n_conf" ] || continue
-                if [ "$HAS_HTTP3" -eq 0 ] || ! nginx -t 2>/dev/null; then
-                    sed -i '/quic;/d' "$n_conf" 2>/dev/null || true
-                    sed -i '/quic/d' "$n_conf" 2>/dev/null || true
-                    sed -i '/http3/d' "$n_conf" 2>/dev/null || true
-                    sed -i '/Alt-Svc/d' "$n_conf" 2>/dev/null || true
-                    sed -i '/QUIC-Status/d' "$n_conf" 2>/dev/null || true
-                fi
-                if ! nginx -t 2>/dev/null; then
-                    sed -i '/http2[[:space:]]\+on;/d' "$n_conf" 2>/dev/null || true
-                    sed -i 's/listen 443 ssl;/listen 443 ssl http2;/g' "$n_conf" 2>/dev/null || true
-                    sed -i 's/listen \[::\]:443 ssl;/listen [::]:443 ssl http2;/g' "$n_conf" 2>/dev/null || true
-                fi
-            done
-
-            (systemctl reload openresty 2>/dev/null || systemctl reload nginx 2>/dev/null || systemctl restart openresty 2>/dev/null || systemctl restart nginx 2>/dev/null || true)
         fi
         exit 0
         ;;

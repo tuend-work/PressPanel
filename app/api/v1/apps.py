@@ -2172,14 +2172,12 @@ async def rewrite_webserver_config(
             except Exception:
                 pass
 
-        # 2.5. Chạy rewrite-all trên gatekeeper vhost để xử lý cấu hình gốc (listeners, đổi 8088 -> 80)
+        # 2.5. Chạy rewrite-all để xử lý cấu hình gốc (listeners, đổi 8088 -> 80)
         try:
-            if os.path.isfile(gatekeeper_vhost):
-                proc_rw = subprocess.run([gatekeeper_vhost, "rewrite-all", ws], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-                if proc_rw.returncode != 0 and os.path.isfile(script_vhost):
-                    subprocess.run(["sudo", script_vhost, "rewrite-all", "all", "all", ws], check=False)
-            elif os.path.isfile(script_vhost):
-                subprocess.run(["sudo", script_vhost, "rewrite-all", "all", "all", ws], check=False)
+            if os.path.isfile(script_vhost):
+                subprocess.run(["sudo", "env", "SKIP_RELOAD=1", script_vhost, "rewrite-all", "all", "all", ws], check=False)
+            elif os.path.isfile(gatekeeper_vhost):
+                subprocess.run([gatekeeper_vhost, "rewrite-all", ws], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         except Exception as rwe:
             backup_notes.append(f"Lưu ý rewrite gốc: {str(rwe)}")
 
@@ -2194,18 +2192,18 @@ async def rewrite_webserver_config(
 
                 success = False
                 err_msg = ""
-                # Ưu tiên gatekeeper
-                if os.path.isfile(gatekeeper_vhost):
-                    proc = subprocess.run([gatekeeper_vhost, "add", u_name, d_name, ws, php_ver, hosting_u],
+                # Ưu tiên gọi trực tiếp script với SKIP_RELOAD=1 để không test/reload Nginx trên từng domain
+                if os.path.isfile(script_vhost):
+                    proc = subprocess.run(["sudo", "env", "SKIP_RELOAD=1", script_vhost, "add", u_name, d_name, ws, php_ver, hosting_u],
                                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
                     if proc.returncode == 0:
                         success = True
                     else:
                         err_msg = proc.stderr or proc.stdout
 
-                # Fallback trực tiếp sudo script
-                if not success and os.path.isfile(script_vhost):
-                    proc = subprocess.run(["sudo", "env", "SKIP_RELOAD=1", script_vhost, "add", u_name, d_name, ws, php_ver, hosting_u],
+                # Fallback qua gatekeeper nếu cần
+                if not success and os.path.isfile(gatekeeper_vhost):
+                    proc = subprocess.run([gatekeeper_vhost, "add", u_name, d_name, ws, php_ver, hosting_u],
                                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
                     if proc.returncode == 0:
                         success = True
@@ -2230,7 +2228,7 @@ async def rewrite_webserver_config(
             or os.path.isfile("/etc/nginx/conf.d/00_phpmyadmin.conf")
         ):
             try:
-                subprocess.run(["sudo", "env", "SKIP_APT=1", "bash", pma_script, "install", "latest", ws], timeout=120, check=False)
+                subprocess.run(["sudo", "env", "SKIP_APT=1", "FAST_SYNC=1", "bash", pma_script, "install", "latest", ws], timeout=120, check=False)
             except Exception as pma_e:
                 backup_notes.append(f"Lưu ý đồng bộ phpMyAdmin ({ws}): {str(pma_e)}")
 
