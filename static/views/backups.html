@@ -580,11 +580,40 @@
                                         <input type="password" v-model="destForm.client_secret" placeholder="GOCSPX-..."
                                             class="w-full px-3 py-2 rounded-lg bg-[#0e1118] border border-[#222a3a] text-slate-200 text-xs font-mono focus:outline-none focus:border-blue-500">
                                     </div>
+
+                                    <!-- Lấy nhanh Refresh Token kiểu aaPanel -->
+                                    <div class="p-3 rounded-lg bg-sky-950/25 border border-sky-500/30 space-y-2.5">
+                                        <div class="flex items-center justify-between gap-2">
+                                            <span class="font-bold text-sky-300">⚡ Lấy nhanh Refresh Token (kiểu aaPanel)</span>
+                                            <button type="button" @click="generateGdriveAuthUrl"
+                                                class="px-2.5 py-1 rounded-md bg-sky-600 hover:bg-sky-500 text-white font-semibold transition">
+                                                🔗 Mở Link Đăng Nhập Google
+                                            </button>
+                                        </div>
+                                        <div v-if="gdriveAuthUrl" class="text-[10.5px] text-slate-300 space-y-1">
+                                            <div class="text-slate-400">Nếu trình duyệt không tự mở, hãy copy link sau:</div>
+                                            <input type="text" :value="gdriveAuthUrl" readonly @click="$event.target.select()"
+                                                class="w-full px-2 py-1 rounded bg-[#0a0d13] border border-[#222a3a] text-sky-300 font-mono text-[10px]">
+                                        </div>
+                                        <div class="text-[10.5px] text-slate-400 leading-relaxed">
+                                            1. Tạo OAuth Client loại <b>Desktop app</b> trên Google Cloud Console (bật Google Drive API).<br>
+                                            2. Nhập Client ID &amp; Secret ở trên rồi bấm <b>Mở Link Đăng Nhập Google</b> → bấm <b>Allow</b>.<br>
+                                            3. Trình duyệt chuyển về <code>http://localhost/?code=...</code> → copy <b>toàn bộ URL trên thanh địa chỉ</b> dán vào ô dưới đây:
+                                        </div>
+                                        <div class="flex gap-2">
+                                            <input type="text" v-model="gdriveAuthCodeInput" placeholder="Dán URL http://localhost/?code=4/0A... hoặc mã code"
+                                                class="flex-1 px-2.5 py-1.5 rounded-lg bg-[#0e1118] border border-[#222a3a] text-slate-200 text-[11px] font-mono focus:outline-none focus:border-sky-500">
+                                            <button type="button" @click="exchangeGdriveAuthCode" :disabled="exchangingGdriveCode"
+                                                class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold whitespace-nowrap transition disabled:opacity-60">
+                                                {{ exchangingGdriveCode ? 'Đang đổi...' : 'Lấy Token' }}
+                                            </button>
+                                        </div>
+                                    </div>
+
                                     <div>
                                         <label class="text-slate-300 font-medium block mb-1">OAuth2 Refresh Token:</label>
-                                        <input type="password" v-model="destForm.refresh_token" placeholder="1//0g..."
+                                        <input type="password" v-model="destForm.refresh_token" placeholder="1//0g... (tự điền sau khi bấm Lấy Token)"
                                             class="w-full px-3 py-2 rounded-lg bg-[#0e1118] border border-[#222a3a] text-slate-200 text-xs font-mono focus:outline-none focus:border-blue-500">
-                                        <p class="text-[10.5px] text-slate-500 mt-1">Lấy nhanh qua Google OAuth 2.0 Playground với scope <code>https://www.googleapis.com/auth/drive</code>.</p>
                                     </div>
                                 </template>
 

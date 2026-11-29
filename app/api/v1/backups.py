@@ -63,6 +63,18 @@ class DestinationCreateReq(BaseModel):
     keep_local: Optional[bool] = True
 
 
+class GdriveAuthUrlReq(BaseModel):
+    client_id: str
+    redirect_uri: Optional[str] = "http://localhost"
+
+
+class GdriveExchangeCodeReq(BaseModel):
+    client_id: str
+    client_secret: str
+    code_or_url: str
+    redirect_uri: Optional[str] = "http://localhost"
+
+
 class ScheduleCreateReq(BaseModel):
     name: str
     target_type: str = "all"  # 'all' | 'website'
@@ -474,6 +486,95 @@ def _build_dest_config(req: DestinationCreateReq) -> Dict[str, Any]:
             "folder_id": (req.folder_id or "").strip(),
             "keep_local": bool(req.keep_local),
         }
+
+
+@router.post("/destinations/gdrive/auth-url")
+async def gdrive_build_auth_url(req: GdriveAuthUrlReq, current_user: dict = Depends(get_current_user)):
+    """Tạo đường dẫn đăng nhập Google OAuth2 (giống aaPanel) để lấy Authorization Code."""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Chỉ Quản trị viên mới có quyền cấu hình Google Drive!")
+    import urllib.parse
+    cid = (req.client_id or "").strip()
+    if not cid:
+        raise HTTPException(status_code=400, detail="Vui lòng nhập Client ID trước!")
+    redir = (req.redirect_uri or "http://localhost").strip()
+    params = urllib.parse.urlencode({
+        "client_id": cid,
+        "redirect_uri": redir,
+        "response_type": "code",
+        "scope": "https://www.googleapis.com/auth/drive",
+        "access_type": "offline",
+        "prompt": "consent",
+    })
+    return {"status": "ok", "auth_url": f"https://accounts.google.com/o/oauth2/v2/auth?{params}", "redirect_uri": redir}
+
+
+@router.post("/destinations/gdrive/exchange-code")
+async def gdrive_exchange_code(req: GdriveExchangeCodeReq, current_user: dict = Depends(get_current_user)):
+    """Đổi Authorization Code (hoặc URL callback) lấy Refresh Token vĩnh viễn."""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Chỉ Quản trị viên mới có quyền cấu hình Google Drive!")
+    import urllib.parse
+    import urllib.request
+    import urllib.error
+
+    cid = (req.client_id or "").strip()
+    csec = (req.client_secret or "").strip()
+    raw = (req.code_or_url or "").strip()
+    redir = (req.redirect_uri or "http://localhost").strip()
+    if not cid or not csec or not raw:
+        raise HTTPException(status_code=400, detail="Vui lòng nhập đầy đủ Client ID, Client Secret và Code/URL!")
+
+    code = raw
+    if "code=" in raw:
+        try:
+            parsed = urllib.parse.urlparse(raw)
+            qs = urllib.parse.parse_qs(parsed.query)
+            if qs.get("code"):
+                code = qs["code"][0]
+            else:
+                # Trường hợp dán query string không có scheme
+                qs2 = urllib.parse.parse_qs(raw.lstrip("?"))
+                if qs2.get("code"):
+                    code = qs2["code"][0]
+        except Exception:
+            pass
+    code = urllib.parse.unquote(code).strip()
+
+    form = urllib.parse.urlencode({
+        "code": code,
+        "client_id": cid,
+        "client_secret": csec,
+        "redirect_uri": redir,
+        "grant_type": "authorization_code",
+    }).encode("utf-8")
+
+    http_req = urllib.request.Request(
+        "https://oauth2.googleapis.com/token",
+        data=form,
+        method="POST",
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    try:
+        with urllib.request.urlopen(http_req, timeout=30) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="ignore")
+        raise HTTPException(status_code=400, detail=f"Google từ chối đổi Code ({e.code}): {err_body}")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Lỗi kết nối Google OAuth2: {e}")
+
+    refresh_token = body.get("refresh_token")
+    if not refresh_token:
+        raise HTTPException(
+            status_code=400,
+            detail="Google không trả về refresh_token. Hãy thử tạo lại link ủy quyền và bấm 'Allow' lần nữa!",
+        )
+    return {
+        "status": "ok",
+        "refresh_token": refresh_token,
+        "message": "Đã lấy Refresh Token thành công! Bạn có thể bấm Kiểm Tra Kết Nối và Lưu ngay.",
+    }
 
 
 @router.post("/destinations/test-raw")
