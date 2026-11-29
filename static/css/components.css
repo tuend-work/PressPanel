@@ -560,3 +560,7 @@ html.light main .ui-btn-danger,
 html.light main .bg-primary {
     color: #ffffff !important;
 }
+
+.animate-spin {
+    animation: none !important;
+}
