@@ -498,12 +498,44 @@
                                                 <span>Dọn sạch file thừa không có trong bản backup trước khi giải nén (Clean Restore)</span>
                                             </label>
 
-                                            <div v-if="restoreForm.files_mode === 'selected'" class="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-36 overflow-y-auto bg-[#0a0d13] p-2 rounded border border-[#1e2636]">
-                                                <label v-for="entry in (restoreManifest?.components?.files?.top_entries || [])" :key="entry.name"
-                                                    class="flex items-center gap-1.5 text-[11px] text-slate-300 hover:text-white cursor-pointer truncate">
-                                                    <input type="checkbox" :value="entry.name" v-model="restoreForm.selected_paths" class="accent-blue-500">
-                                                    <span>{{ entry.is_dir ? '📂' : '📄' }} {{ entry.name }}</span>
-                                                </label>
+                                            <div v-if="restoreForm.files_mode === 'selected'" class="space-y-2">
+                                                <!-- Breadcrumb điều hướng thư mục cấp sâu -->
+                                                <div class="flex flex-wrap items-center gap-1.5 bg-[#0a0d13] px-2.5 py-1.5 rounded border border-[#1e2636] text-[11px]">
+                                                    <button type="button" @click="browseBackupFiles('')" class="text-sky-400 hover:underline font-semibold">🏠 /</button>
+                                                    <template v-for="(seg, idx) in restoreBrowseSegments" :key="seg.path">
+                                                        <span class="text-slate-600">/</span>
+                                                        <button type="button" @click="browseBackupFiles(seg.path)" class="text-sky-300 hover:underline font-mono">{{ seg.name }}</button>
+                                                    </template>
+                                                    <span v-if="loadingRestoreFiles" class="ml-auto text-amber-400 animate-pulse">Đang tải...</span>
+                                                </div>
+
+                                                <!-- Danh sách thư mục / tệp ở cấp hiện tại -->
+                                                <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-1.5 max-h-48 overflow-y-auto bg-[#0a0d13] p-2 rounded border border-[#1e2636]">
+                                                    <div v-for="entry in restoreBrowseEntries" :key="entry.path"
+                                                        class="flex items-center justify-between gap-1.5 px-1.5 py-1 rounded hover:bg-[#131924] text-[11px] text-slate-300">
+                                                        <label class="flex items-center gap-1.5 cursor-pointer truncate flex-1">
+                                                            <input type="checkbox" :value="entry.path" v-model="restoreForm.selected_paths" class="accent-blue-500">
+                                                            <span v-if="!entry.is_dir" class="truncate">📄 {{ entry.name }}</span>
+                                                            <span v-else class="truncate text-amber-300 font-medium">📁 {{ entry.name }}</span>
+                                                        </label>
+                                                        <button v-if="entry.is_dir" type="button" @click="browseBackupFiles(entry.path)"
+                                                            class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-sky-600/30 text-sky-300 text-[10px] shrink-0" title="Mở thư mục này">
+                                                            Mở →
+                                                        </button>
+                                                    </div>
+                                                    <div v-if="!loadingRestoreFiles && restoreBrowseEntries.length === 0" class="col-span-full py-3 text-center text-slate-500 text-[11px]">
+                                                        Thư mục trống
+                                                    </div>
+                                                </div>
+
+                                                <!-- Các đường dẫn đã chọn -->
+                                                <div v-if="restoreForm.selected_paths.length > 0" class="flex flex-wrap gap-1.5 pt-1">
+                                                    <span v-for="sp in restoreForm.selected_paths" :key="sp"
+                                                        class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-600/20 border border-blue-500/40 text-blue-300 font-mono text-[10.5px]">
+                                                        <span>/{{ sp }}</span>
+                                                        <button type="button" @click="removeSelectedRestorePath(sp)" class="text-rose-400 hover:text-rose-200 font-bold">✕</button>
+                                                    </span>
+                                                </div>
                                             </div>
                                         </div>
                                     </div>

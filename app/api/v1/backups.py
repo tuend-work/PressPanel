@@ -340,6 +340,106 @@ async def get_backup_manifest(backup_id: int, current_user: dict = Depends(get_c
         await db.close()
 
 
+@router.get("/{backup_id}/browse-files")
+async def browse_backup_files(
+    backup_id: int,
+    path: str = Query(""),
+    current_user: dict = Depends(get_current_user),
+):
+    """Duyệt cây thư mục / tệp tin cấp sâu bên trong bản sao lưu để Granular Restore."""
+    import tarfile
+    import subprocess
+    subpath = (path or "").strip().replace("\\", "/").strip("/")
+    if ".." in subpath.split("/"):
+        raise HTTPException(status_code=400, detail="Đường dẫn không hợp lệ!")
+
+    db = await get_db_connection()
+    await ensure_backup_schema(db)
+    try:
+        cur = await db.execute(
+            """
+            SELECT b.*, d.domain_name, d.user_id as domain_owner_id
+            FROM backups b
+            JOIN domains d ON b.domain_id = d.id
+            WHERE b.id = ?
+            """,
+            (backup_id,),
+        )
+        b = await cur.fetchone()
+        if not b:
+            raise HTTPException(status_code=404, detail="Không tìm thấy bản sao lưu!")
+        _check_domain_access(current_user, b["domain_id"], b["domain_owner_id"])
+        b_dict = dict(b)
+
+        # Nếu ở thư mục gốc và manifest đã có sẵn top_entries -> trả nhanh
+        if not subpath and b_dict.get("manifest_json"):
+            try:
+                mf = json.loads(b_dict["manifest_json"])
+                top = mf.get("components", {}).get("files", {}).get("top_entries") or []
+                if top:
+                    entries = [
+                        {
+                            "name": e["name"],
+                            "path": e["name"],
+                            "is_dir": bool(e.get("is_dir")),
+                            "size_bytes": 0,
+                        }
+                        for e in top
+                    ]
+                    return {"status": "ok", "path": "", "entries": entries}
+            except Exception:
+                pass
+
+        # Cache tạm files.tar.gz cho mục đích duyệt để tránh giải nén lại nhiều lần
+        cache_dir = os.path.join(tempfile.gettempdir(), f"pp_browse_{backup_id}")
+        os.makedirs(cache_dir, exist_ok=True)
+        files_tar = os.path.join(cache_dir, "files.tar.gz")
+
+        if not os.path.exists(files_tar):
+            arch_path = await _ensure_archive_available(db, b_dict, cache_dir)
+            subprocess.run(["tar", "-xf", arch_path, "-C", cache_dir, "files.tar.gz"], check=False)
+
+        target_tar = files_tar if os.path.exists(files_tar) else (b_dict.get("file_path") or "")
+        if not target_tar or not os.path.exists(target_tar):
+            return {"status": "ok", "path": subpath, "entries": []}
+
+        prefix = f"{subpath}/" if subpath else ""
+        seen: Dict[str, Dict[str, Any]] = {}
+        with tarfile.open(target_tar, "r:gz") as tf:
+            for m in tf.getmembers():
+                mname = m.name.lstrip("./").rstrip("/")
+                if not mname or mname == ".":
+                    continue
+                if prefix:
+                    if not mname.startswith(prefix):
+                        continue
+                    rel = mname[len(prefix):]
+                else:
+                    rel = mname
+                if not rel:
+                    continue
+                parts = rel.split("/", 1)
+                child_name = parts[0]
+                if not child_name or child_name in (".", ".."):
+                    continue
+                child_path = f"{prefix}{child_name}"
+                is_dir = (len(parts) > 1) or m.isdir()
+                if child_name not in seen:
+                    seen[child_name] = {
+                        "name": child_name,
+                        "path": child_path,
+                        "is_dir": is_dir,
+                        "size_bytes": 0 if is_dir else int(m.size or 0),
+                    }
+                elif is_dir:
+                    seen[child_name]["is_dir"] = True
+
+        entries = sorted(seen.values(), key=lambda x: (not x["is_dir"], x["name"].lower()))
+        return {"status": "ok", "path": subpath, "entries": entries[:300]}
+    finally:
+        await db.close()
+
+
 @router.post("/create")
 async def create_backup(req: BackupCreateReq, current_user: dict = Depends(get_current_user)):
     """Tạo bản sao lưu Website chạy nền qua Task (Full hoặc Lũy tiến / Incremental)."""

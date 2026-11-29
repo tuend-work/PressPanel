@@ -10731,6 +10731,39 @@ if ($host ~* ^www\\.(.*)$) {
                 const restoreTargetBackup = ref(null);
                 const restoreManifest = ref(null);
                 const restoreChainSteps = ref([]);
+                const restoreBrowsePath = ref('');
+                const restoreBrowseEntries = ref([]);
+                const loadingRestoreFiles = ref(false);
+
+                const restoreBrowseSegments = computed(() => {
+                    const p = (restoreBrowsePath.value || '').trim();
+                    if (!p) return [];
+                    const parts = p.split('/').filter(Boolean);
+                    return parts.map((name, i) => ({
+                        name,
+                        path: parts.slice(0, i + 1).join('/')
+                    }));
+                });
+
+                const browseBackupFiles = async (subpath = '') => {
+                    if (!restoreTargetBackup.value) return;
+                    restoreBrowsePath.value = subpath || '';
+                    loadingRestoreFiles.value = true;
+                    try {
+                        const res = await api('/backups/' + restoreTargetBackup.value.id + '/browse-files?path=' + encodeURIComponent(restoreBrowsePath.value));
+                        if (res && res.status === 'ok') {
+                            restoreBrowseEntries.value = res.entries || [];
+                        }
+                    } catch (e) {
+                        showAlert('Không thể duyệt thư mục trong bản sao lưu: ' + (e.message || e));
+                    } finally {
+                        loadingRestoreFiles.value = false;
+                    }
+                };
+
+                const removeSelectedRestorePath = (sp) => {
+                    restoreForm.value.selected_paths = (restoreForm.value.selected_paths || []).filter(p => p !== sp);
+                };
                 const restoreForm = ref({
                     package_config: true,
                     domain_config: true,
@@ -10758,6 +10791,13 @@ if ($host ~* ^www\\.(.*)$) {
                             const dbs = (res.manifest?.components?.databases || []).map(d => d.name);
                             const hasCrons = !!res.manifest?.components?.crons?.available;
                             const isAdm = currentUser.value?.role === 'admin';
+                            restoreBrowsePath.value = '';
+                            restoreBrowseEntries.value = (res.manifest?.components?.files?.top_entries || []).map(e => ({
+                                name: e.name,
+                                path: e.name,
+                                is_dir: !!e.is_dir,
+                                size_bytes: 0
+                            }));
                             restoreForm.value = {
                                 package_config: isAdm,
                                 domain_config: isAdm,
@@ -11312,7 +11352,8 @@ if ($host ~* ^www\\.(.*)$) {
                     editBackupNote, toggleBackupLock, restoreSelectedBackupItems,
                     newBackupForm, openCreateBackupModal, fetchBackups, submitCreateBackup, handleDeleteBackup,
                     downloadBackupFile, showRestoreModal, loadingRestoreManifest, restoringBackup, restoreTargetBackup,
-                    restoreManifest, restoreChainSteps, restoreForm, openRestoreModal, selectAllRestoreComponents,
+                    restoreManifest, restoreChainSteps, restoreBrowsePath, restoreBrowseEntries, restoreBrowseSegments,
+                    loadingRestoreFiles, browseBackupFiles, removeSelectedRestorePath, restoreForm, openRestoreModal, selectAllRestoreComponents,
                     submitGranularRestore, handleRestoreBackup, fetchBackupDestinations, showAddDestModal, savingDest,
                     testingDest, destTestResult, gdriveAuthUrl, gdriveAuthCodeInput, exchangingGdriveCode,
                     destForm, openAddDestModal, generateGdriveAuthUrl, exchangeGdriveAuthCode, testRawDestination, testSavedDestination,
