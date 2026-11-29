@@ -192,6 +192,7 @@ async def _fetch_backups_internal(current_user: dict, domain_id: Optional[int] =
                    b.parent_backup_id, b.inc_index, b.storage_type, b.file_path,
                    b.remote_file_id, b.file_size_bytes, b.manifest_json,
                    COALESCE(b.notes, '') as notes, COALESCE(b.is_locked, 0) as is_locked,
+                   COALESCE(b.created_by_role, 'admin') as created_by_role,
                    b.status, b.destination_id, b.error_msg, b.created_at,
                    d.domain_name, u.username, bd.name as dest_name
             FROM backups b
@@ -205,6 +206,7 @@ async def _fetch_backups_internal(current_user: dict, domain_id: Optional[int] =
         rows = await cursor.fetchall()
 
         backups = []
+        is_adm = (role == "admin")
         for r in rows:
             fp = r["file_path"] or ""
             manifest = None
@@ -217,6 +219,8 @@ async def _fetch_backups_internal(current_user: dict, domain_id: Optional[int] =
                 f"backup_{r['domain_name'] or 'site'}_{r['backup_type']}_{r['id']}.tar.gz"
             )
             size_b = int(r["file_size_bytes"] or 0)
+            by_role = r["created_by_role"] or "admin"
+            hide_dest = (not is_adm and by_role == "admin")
             backups.append({
                 "id": r["id"],
                 "user_id": r["user_id"],
@@ -225,13 +229,15 @@ async def _fetch_backups_internal(current_user: dict, domain_id: Optional[int] =
                 "chain_id": r["chain_id"] or "",
                 "parent_backup_id": r["parent_backup_id"],
                 "inc_index": int(r["inc_index"] or 0),
-                "storage_type": r["storage_type"] or "local",
-                "destination_id": int(r["destination_id"] or 0),
-                "destination_name": r["dest_name"] or ("Google Drive" if r["storage_type"] == "gdrive" else "Local Server"),
-                "file_path": fp,
+                "storage_type": "system" if hide_dest else (r["storage_type"] or "local"),
+                "destination_id": 0 if hide_dest else int(r["destination_id"] or 0),
+                "destination_name": "System Backup" if hide_dest else (r["dest_name"] or ("Google Drive" if r["storage_type"] == "gdrive" else "Local Server")),
+                "file_path": "" if hide_dest else fp,
                 "file_name": file_name,
-                "has_local": bool(fp and os.path.exists(fp)),
-                "has_remote": bool(r["remote_file_id"]),
+                "has_local": False if hide_dest else bool(fp and os.path.exists(fp)),
+                "has_remote": False if hide_dest else bool(r["remote_file_id"]),
+                "created_by_role": by_role,
+                "can_delete": is_adm or (by_role != "admin"),
                 "file_size_bytes": size_b,
                 "file_size_mb": round(size_b / (1024 * 1024), 2),
                 "manifest": manifest,
@@ -309,6 +315,10 @@ async def get_backup_manifest(backup_id: int, current_user: dict = Depends(get_c
                     "created_at": sr["created_at"],
                 })
 
+        dest_label = b["dest_name"] or ("Google Drive" if b["storage_type"] == "gdrive" else "Local Server")
+        if current_user.get("role") != "admin" and (b["created_by_role"] or "admin") == "admin":
+            dest_label = "System Backup"
+
         return {
             "status": "ok",
             "backup": {
@@ -318,8 +328,8 @@ async def get_backup_manifest(backup_id: int, current_user: dict = Depends(get_c
                 "backup_type": b["backup_type"],
                 "inc_index": int(b["inc_index"] or 0),
                 "chain_id": b["chain_id"] or "",
-                "storage_type": b["storage_type"],
-                "destination_name": b["dest_name"] or ("Google Drive" if b["storage_type"] == "gdrive" else "Local Server"),
+                "storage_type": "system" if (current_user.get("role") != "admin" and (b["created_by_role"] or "admin") == "admin") else b["storage_type"],
+                "destination_name": dest_label,
                 "file_size_mb": round((b["file_size_bytes"] or 0) / (1024 * 1024), 2),
                 "created_at": b["created_at"],
             },
@@ -335,6 +345,8 @@ async def create_backup(req: BackupCreateReq, current_user: dict = Depends(get_c
     """Tạo bản sao lưu Website chạy nền qua Task (Full hoặc Lũy tiến / Incremental)."""
     db = await get_db_connection()
     await ensure_backup_schema(db)
+    is_admin = (current_user.get("role") == "admin")
+    dest_id = int(req.destination_id or 0)
     try:
         c = await db.execute("SELECT user_id, domain_name FROM domains WHERE id = ?", (req.domain_id,))
         dom = await c.fetchone()
@@ -343,10 +355,14 @@ async def create_backup(req: BackupCreateReq, current_user: dict = Depends(get_c
         _check_domain_access(current_user, req.domain_id, dom["user_id"])
         owner_uid = dom["user_id"]
         domain_name = dom["domain_name"]
+        if dest_id > 0 and not is_admin:
+            c_d = await db.execute("SELECT user_id FROM backup_destinations WHERE id = ?", (dest_id,))
+            d_row = await c_d.fetchone()
+            if not d_row or int(d_row["user_id"] or 0) != int(current_user["id"]):
+                raise HTTPException(status_code=403, detail="Bạn chỉ được sử dụng điểm lưu trữ do chính mình thêm!")
     finally:
         await db.close()
 
-    dest_id = int(req.destination_id or 0)
     bmode = (req.backup_mode or "full").strip().lower()
     mode_lbl = "Lũy tiến" if bmode == "incremental" else "Full"
     task_id = await _run_async_panel_task(
@@ -358,6 +374,7 @@ async def create_backup(req: BackupCreateReq, current_user: dict = Depends(get_c
             destination_id=dest_id,
             backup_mode=bmode,
             max_incremental_versions=req.max_incremental_versions or 6,
+            created_by_role="admin" if is_admin else "user",
         ),
     )
     return {
@@ -453,6 +470,8 @@ async def download_backup(backup_id: int, current_user: dict = Depends(get_curre
             raise HTTPException(status_code=404, detail="Không tìm thấy bản sao lưu!")
         _check_domain_access(current_user, b["domain_id"], b["domain_owner_id"])
         b_dict = dict(b)
+        if current_user.get("role") != "admin" and (b_dict.get("created_by_role") or "admin") == "admin":
+            raise HTTPException(status_code=403, detail="Bản sao lưu hệ thống do Quản trị viên tạo chỉ có thể dùng để Khôi phục!")
         fp = b_dict.get("file_path") or ""
         fname = os.path.basename(fp) if fp else f"backup_{b_dict['domain_name']}_{backup_id}.tar.gz"
 
@@ -527,7 +546,8 @@ async def delete_backup(backup_id: int, current_user: dict = Depends(get_current
     try:
         c = await db.execute(
             """
-            SELECT b.id, b.domain_id, b.user_id, COALESCE(b.is_locked, 0) as is_locked, d.user_id as domain_owner_id
+            SELECT b.id, b.domain_id, b.user_id, COALESCE(b.is_locked, 0) as is_locked,
+                   COALESCE(b.created_by_role, 'admin') as created_by_role, d.user_id as domain_owner_id
             FROM backups b
             LEFT JOIN domains d ON b.domain_id = d.id
             WHERE b.id = ?
@@ -538,6 +558,8 @@ async def delete_backup(backup_id: int, current_user: dict = Depends(get_current
         if not b:
             raise HTTPException(status_code=404, detail="Không tìm thấy bản sao lưu!")
         _check_domain_access(current_user, b["domain_id"] or 0, b["domain_owner_id"] or b["user_id"])
+        if current_user.get("role") != "admin" and (b["created_by_role"] or "admin") == "admin":
+            raise HTTPException(status_code=403, detail="Bạn không thể xóa bản sao lưu hệ thống do Quản trị viên tạo (chỉ có quyền Khôi phục)!")
         if int(b["is_locked"] or 0) == 1:
             raise HTTPException(status_code=400, detail="Bản sao lưu đang được khóa (Locked). Hãy mở khóa trước khi xóa!")
 
@@ -554,17 +576,25 @@ async def delete_backup(backup_id: int, current_user: dict = Depends(get_current
 @router.get("/destinations")
 async def list_destinations(current_user: dict = Depends(get_current_user)):
     """
-    Lấy danh sách các điểm lưu trữ Cloud.
-    - Admin thấy đầy đủ thông tin cấu hình (ẩn secret).
-    - Hosting User / Website User chỉ thấy danh sách tên + loại để chọn khi tạo backup.
+    Lấy danh sách các điểm lưu trữ Cloud:
+    - Admin: thấy các điểm lưu trữ hệ thống (user_id=0) và của chính mình.
+    - User / Website User: chỉ thấy các điểm lưu trữ do chính mình tự thêm (ẩn điểm lưu trữ của Admin).
     """
     db = await get_db_connection()
     await ensure_backup_schema(db)
     is_admin = (current_user.get("role") == "admin")
+    uid = int(current_user.get("id") or 0)
     try:
-        c = await db.execute(
-            "SELECT id, name, storage_type, config_json, status, last_tested_at, created_at FROM backup_destinations ORDER BY id DESC"
-        )
+        if is_admin:
+            c = await db.execute(
+                "SELECT id, name, storage_type, config_json, status, last_tested_at, created_at, COALESCE(user_id, 0) as user_id FROM backup_destinations WHERE COALESCE(user_id, 0) = 0 OR user_id = ? ORDER BY id DESC",
+                (uid,),
+            )
+        else:
+            c = await db.execute(
+                "SELECT id, name, storage_type, config_json, status, last_tested_at, created_at, COALESCE(user_id, 0) as user_id FROM backup_destinations WHERE user_id = ? ORDER BY id DESC",
+                (uid,),
+            )
         rows = await c.fetchall()
         dests = []
         for r in rows:
@@ -574,22 +604,20 @@ async def list_destinations(current_user: dict = Depends(get_current_user)):
                     cfg = json.loads(r["config_json"])
             except Exception:
                 cfg = {}
-            item = {
+            dests.append({
                 "id": r["id"],
                 "name": r["name"],
                 "storage_type": r["storage_type"],
                 "status": r["status"] or "active",
                 "last_tested_at": r["last_tested_at"] or "",
                 "created_at": r["created_at"],
-            }
-            if is_admin:
-                item["auth_mode"] = cfg.get("auth_mode", "oauth2")
-                item["folder_id"] = cfg.get("folder_id", "")
-                item["keep_local"] = cfg.get("keep_local", True)
-                item["account_email"] = cfg.get("account_email", "")
-                item["quota_used_gb"] = cfg.get("quota_used_gb", 0)
-                item["quota_limit_gb"] = cfg.get("quota_limit_gb", 0)
-            dests.append(item)
+                "auth_mode": cfg.get("auth_mode", "oauth2"),
+                "folder_id": cfg.get("folder_id", ""),
+                "keep_local": cfg.get("keep_local", True),
+                "account_email": cfg.get("account_email", ""),
+                "quota_used_gb": cfg.get("quota_used_gb", 0),
+                "quota_limit_gb": cfg.get("quota_limit_gb", 0),
+            })
         return {"status": "ok", "destinations": dests, "data": dests}
     finally:
         await db.close()
@@ -632,8 +660,6 @@ def _build_dest_config(req: DestinationCreateReq) -> Dict[str, Any]:
 @router.post("/destinations/gdrive/auth-url")
 async def gdrive_build_auth_url(req: GdriveAuthUrlReq, current_user: dict = Depends(get_current_user)):
     """Tạo đường dẫn đăng nhập Google OAuth2 (giống aaPanel) để lấy Authorization Code."""
-    if current_user.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="Chỉ Quản trị viên mới có quyền cấu hình Google Drive!")
     import urllib.parse
     cid = (req.client_id or "").strip()
     if not cid:
@@ -653,8 +679,6 @@ async def gdrive_build_auth_url(req: GdriveAuthUrlReq, current_user: dict = Depe
 @router.post("/destinations/gdrive/exchange-code")
 async def gdrive_exchange_code(req: GdriveExchangeCodeReq, current_user: dict = Depends(get_current_user)):
     """Đổi Authorization Code (hoặc URL callback) lấy Refresh Token vĩnh viễn."""
-    if current_user.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="Chỉ Quản trị viên mới có quyền cấu hình Google Drive!")
     import urllib.parse
     import urllib.request
     import urllib.error
@@ -721,8 +745,6 @@ async def gdrive_exchange_code(req: GdriveExchangeCodeReq, current_user: dict = 
 @router.post("/destinations/test-raw")
 async def test_raw_destination(req: DestinationCreateReq, current_user: dict = Depends(get_current_user)):
     """Kiểm tra kết nối Google Drive trước khi lưu."""
-    if current_user.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="Chỉ Quản trị viên mới có quyền kiểm tra Destination!")
     cfg = _build_dest_config(req)
     try:
         provider = get_provider("gdrive", cfg)
@@ -737,15 +759,13 @@ async def test_raw_destination(req: DestinationCreateReq, current_user: dict = D
 
 @router.post("/destinations")
 async def add_destination(req: DestinationCreateReq, current_user: dict = Depends(get_current_user)):
-    """Thêm điểm lưu trữ Google Drive mới."""
-    if current_user.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="Chỉ Quản trị viên mới có quyền thêm điểm lưu trữ!")
+    """Thêm điểm lưu trữ Google Drive mới (của Admin hoặc của chính User)."""
     name = (req.name or "").strip()
     if not name:
         raise HTTPException(status_code=400, detail="Vui lòng nhập tên nhận diện cho điểm lưu trữ!")
     cfg = _build_dest_config(req)
 
-    # Thử test connection để lấy account_email & folder_id (nếu lỗi vẫn báo rõ cho người dùng sửa)
+    # Thử test connection để lấy account_email & folder_id
     status = "active"
     tested_at = None
     try:
@@ -761,15 +781,16 @@ async def add_destination(req: DestinationCreateReq, current_user: dict = Depend
     except BackupProviderError as e:
         raise HTTPException(status_code=400, detail=f"Không thể kết nối Google Drive: {e}")
 
+    owner_id = 0 if current_user.get("role") == "admin" else int(current_user["id"])
     db = await get_db_connection()
     await ensure_backup_schema(db)
     try:
         await db.execute(
             """
-            INSERT INTO backup_destinations (name, storage_type, config_json, status, last_tested_at)
-            VALUES (?, 'gdrive', ?, ?, ?)
+            INSERT INTO backup_destinations (name, storage_type, config_json, status, last_tested_at, user_id)
+            VALUES (?, 'gdrive', ?, ?, ?, ?)
             """,
-            (name, json.dumps(cfg, ensure_ascii=False), status, tested_at),
+            (name, json.dumps(cfg, ensure_ascii=False), status, tested_at, owner_id),
         )
         await db.commit()
         return {"status": "ok", "message": f"Đã kết nối & lưu kho lưu trữ Google Drive '{name}' thành công!"}
@@ -780,15 +801,15 @@ async def add_destination(req: DestinationCreateReq, current_user: dict = Depend
 @router.post("/destinations/{dest_id}/test")
 async def test_saved_destination(dest_id: int, current_user: dict = Depends(get_current_user)):
     """Kiểm tra lại kết nối cho 1 Destination đã lưu."""
-    if current_user.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="Chỉ Quản trị viên mới có quyền kiểm tra Destination!")
     db = await get_db_connection()
     await ensure_backup_schema(db)
     try:
-        c = await db.execute("SELECT id, name, storage_type, config_json FROM backup_destinations WHERE id = ?", (dest_id,))
+        c = await db.execute("SELECT id, name, storage_type, config_json, COALESCE(user_id, 0) as user_id FROM backup_destinations WHERE id = ?", (dest_id,))
         row = await c.fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Không tìm thấy Destination!")
+        if current_user.get("role") != "admin" and int(row["user_id"] or 0) != int(current_user["id"]):
+            raise HTTPException(status_code=403, detail="Bạn không có quyền kiểm tra điểm lưu trữ này!")
         cfg = json.loads(row["config_json"] or "{}")
         now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         try:
@@ -818,11 +839,15 @@ async def test_saved_destination(dest_id: int, current_user: dict = Depends(get_
 @router.delete("/destinations/{dest_id}")
 async def delete_destination(dest_id: int, current_user: dict = Depends(get_current_user)):
     """Xóa điểm lưu trữ Cloud."""
-    if current_user.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="Chỉ Quản trị viên mới có quyền xóa điểm lưu trữ!")
     db = await get_db_connection()
     await ensure_backup_schema(db)
     try:
+        c = await db.execute("SELECT COALESCE(user_id, 0) as user_id FROM backup_destinations WHERE id = ?", (dest_id,))
+        row = await c.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Không tìm thấy Destination!")
+        if current_user.get("role") != "admin" and int(row["user_id"] or 0) != int(current_user["id"]):
+            raise HTTPException(status_code=403, detail="Bạn không có quyền xóa điểm lưu trữ này!")
         await db.execute("DELETE FROM backup_destinations WHERE id = ?", (dest_id,))
         await db.commit()
         return {"status": "ok", "message": "Đã xóa điểm lưu trữ thành công!"}

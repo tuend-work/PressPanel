@@ -132,6 +132,7 @@ async def ensure_backup_schema(db):
             ("manifest_json", "TEXT DEFAULT NULL"),
             ("notes", "TEXT DEFAULT ''"),
             ("is_locked", "INTEGER NOT NULL DEFAULT 0"),
+            ("created_by_role", "TEXT NOT NULL DEFAULT 'admin'"),
         ]:
             if col_sql[0] not in b_cols:
                 await db.execute(f"ALTER TABLE backups ADD COLUMN {col_sql[0]} {col_sql[1]}")
@@ -176,6 +177,7 @@ async def ensure_backup_schema(db):
             ("config_json", "TEXT DEFAULT '{}'"),
             ("status", "TEXT DEFAULT 'active'"),
             ("last_tested_at", "DATETIME DEFAULT NULL"),
+            ("user_id", "INTEGER NOT NULL DEFAULT 0"),
         ]:
             if col_sql[0] not in d_cols:
                 await db.execute(f"ALTER TABLE backup_destinations ADD COLUMN {col_sql[0]} {col_sql[1]}")
@@ -309,6 +311,7 @@ async def create_website_backup(
     destination_id: int = 0,
     backup_mode: str = "full",
     max_incremental_versions: int = 6,
+    created_by_role: str = "admin",
 ) -> Dict[str, Any]:
     """
     Tạo bản sao lưu toàn diện cho 1 Website (Hỗ trợ Full & Incremental lũy tiến).
@@ -389,17 +392,25 @@ async def create_website_backup(
 
         tag = "full" if actual_type == "full" else f"inc{inc_index}"
         backup_filename = f"backup_{domain_name}_{tag}_{timestamp}.tar.gz"
-        local_archive_dir = os.path.join(BACKUP_LOCAL_DIR, "PressPanel", host_ip_dir, ts_folder)
-        os.makedirs(local_archive_dir, exist_ok=True)
+        if created_by_role != "admin":
+            # Người dùng tạo backup cục bộ lưu trong /home/{isolated_user}/backups/PressPanel/{hostname-ip}/{yyyy-mm-dd-hh-mm-ss}/
+            user_bk_root = f"/home/{isolated_user}/backups"
+            local_archive_dir = os.path.join(user_bk_root, "PressPanel", host_ip_dir, ts_folder)
+            subprocess.run(["sudo", "mkdir", "-p", local_archive_dir], check=False)
+            subprocess.run(["sudo", "chown", "-R", f"{isolated_user}:{isolated_user}", user_bk_root], check=False)
+            subprocess.run(["sudo", "chmod", "750", user_bk_root], check=False)
+        else:
+            local_archive_dir = os.path.join(BACKUP_LOCAL_DIR, "PressPanel", host_ip_dir, ts_folder)
+            os.makedirs(local_archive_dir, exist_ok=True)
         local_archive = os.path.join(local_archive_dir, backup_filename)
 
         # Tạo bản ghi trạng thái 'running'
         cursor = await db.execute(
             """
-            INSERT INTO backups (user_id, domain_id, backup_type, chain_id, parent_backup_id, inc_index, storage_type, file_path, status, destination_id)
-            VALUES (?, ?, ?, ?, ?, ?, 'local', ?, 'running', ?)
+            INSERT INTO backups (user_id, domain_id, backup_type, chain_id, parent_backup_id, inc_index, storage_type, file_path, status, destination_id, created_by_role)
+            VALUES (?, ?, ?, ?, ?, ?, 'local', ?, 'running', ?, ?)
             """,
-            (owner_uid, domain_id, actual_type, chain_id, parent_backup_id, inc_index, local_archive, destination_id or 0),
+            (owner_uid, domain_id, actual_type, chain_id, parent_backup_id, inc_index, local_archive, destination_id or 0, created_by_role),
         )
         backup_id = cursor.lastrowid
         await db.commit()
@@ -540,7 +551,19 @@ async def create_website_backup(
             with open(os.path.join(meta_dir, "databases_meta.json"), "w", encoding="utf-8") as f:
                 json.dump(db_manifest, f, ensure_ascii=False, indent=2)
 
-            # 4.1. Thu thập DB Users (MySQL/MariaDB) liên quan tới website
+            # 4.1. Thu thập DB Users (MySQL/MariaDB) kèm Password Hash / wp-config password để restore y nguyên
+            wp_pass_map: Dict[str, str] = {}
+            try:
+                wp_cfg_bytes = _read_file_sudo(os.path.join(doc_root, "wp-config.php"))
+                if wp_cfg_bytes:
+                    wp_txt = wp_cfg_bytes.decode("utf-8", errors="ignore")
+                    m_u = re.search(r"define\(\s*['\"]DB_USER['\"]\s*,\s*['\"]([^'\"]+)['\"]\s*\)", wp_txt)
+                    m_p = re.search(r"define\(\s*['\"]DB_PASSWORD['\"]\s*,\s*['\"]([^'\"]*)['\"]\s*\)", wp_txt)
+                    if m_u and m_p:
+                        wp_pass_map[m_u.group(1).strip()] = m_p.group(1)
+            except Exception:
+                pass
+
             db_users_manifest: List[Dict[str, Any]] = []
             seen_dbu = set()
             for dm in db_manifest:
@@ -550,7 +573,6 @@ async def create_website_backup(
                     continue
                 if u_name not in seen_dbu:
                     seen_dbu.add(u_name)
-                    # Lấy danh sách DB mà user này có quyền hoặc gán từ manifest
                     user_dbs = [x["name"] for x in db_manifest if x.get("db_user") == u_name]
                     create_sql = ""
                     try:
@@ -568,6 +590,7 @@ async def create_website_backup(
                         "engine": "MySQL",
                         "databases": user_dbs or [d_name],
                         "create_sql": create_sql,
+                        "plain_password": wp_pass_map.get(u_name, ""),
                         "size_bytes": max(128, len(create_sql.encode("utf-8")) + 128),
                     })
             with open(os.path.join(meta_dir, "db_users.json"), "w", encoding="utf-8") as f:
@@ -646,13 +669,16 @@ async def create_website_backup(
             if files_available:
                 pack_items.append("files.tar.gz")
             res_pack = subprocess.run(
-                ["tar", "-cf", local_archive, "-C", stage_dir] + pack_items,
+                ["sudo", "tar", "-cf", local_archive, "-C", stage_dir] + pack_items,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 timeout=600,
             )
             if res_pack.returncode != 0:
                 raise Exception(f"Lỗi đóng gói snapshot: {res_pack.stderr.decode(errors='ignore')[:300]}")
+            if created_by_role != "admin":
+                subprocess.run(["sudo", "chown", f"{isolated_user}:{isolated_user}", local_archive], check=False)
+                subprocess.run(["sudo", "chmod", "640", local_archive], check=False)
 
             file_size = os.path.getsize(local_archive) if os.path.exists(local_archive) else 0
 
@@ -1037,14 +1063,14 @@ async def restore_website_backup(
                 restored_summary.append(f"Database ({', '.join(restored_dbs)})")
 
         # ------------------------------------------------------------------
-        # 4.1. KHÔI PHỤC DB USERS (MySQL/MariaDB Users & Privileges)
+        # 4.1. KHÔI PHỤC DB USERS (MySQL/MariaDB Users + Password như cũ & Privileges)
         # ------------------------------------------------------------------
-        if "db_users" in comps and is_v2:
+        if ("db_users" in comps or "databases" in comps) and is_v2:
             dbu_file = os.path.join(extract_target, "meta", "db_users.json")
             if os.path.exists(dbu_file):
                 with open(dbu_file, "r", encoding="utf-8") as f:
                     dbu_list = json.load(f)
-                wanted_u = set(selected_db_users) if selected_db_users else None
+                wanted_u = set(selected_db_users) if ("db_users" in comps and selected_db_users) else None
                 restored_users = []
                 for u_item in dbu_list:
                     uname = str(u_item.get("username") or "").strip()
@@ -1053,8 +1079,17 @@ async def restore_website_backup(
                     if wanted_u is not None and uname not in wanted_u:
                         continue
                     create_sql = (u_item.get("create_sql") or "").strip()
+                    plain_pw = u_item.get("plain_password") or ""
                     if create_sql:
-                        subprocess.run(["sudo", "mysql", "-e", create_sql.replace("CREATE USER ", "CREATE USER IF NOT EXISTS ")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+                        # Xóa và tạo lại để khôi phục đúng password hash như cũ
+                        subprocess.run(["sudo", "mysql", "-e", f"DROP USER IF EXISTS '{uname}'@'localhost';"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+                        r_cu = subprocess.run(["sudo", "mysql", "-e", create_sql], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+                        if r_cu.returncode != 0 and plain_pw:
+                            esc_pw = plain_pw.replace("'", "\\'")
+                            subprocess.run(["sudo", "mysql", "-e", f"CREATE USER IF NOT EXISTS '{uname}'@'localhost' IDENTIFIED BY '{esc_pw}';"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+                    elif plain_pw:
+                        esc_pw = plain_pw.replace("'", "\\'")
+                        subprocess.run(["sudo", "mysql", "-e", f"DROP USER IF EXISTS '{uname}'@'localhost'; CREATE USER '{uname}'@'localhost' IDENTIFIED BY '{esc_pw}';"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
                     else:
                         subprocess.run(["sudo", "mysql", "-e", f"CREATE USER IF NOT EXISTS '{uname}'@'localhost';"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
                     for d_grant in (u_item.get("databases") or []):
@@ -1065,7 +1100,7 @@ async def restore_website_backup(
                             )
                     subprocess.run(["sudo", "mysql", "-e", "FLUSH PRIVILEGES;"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
                     restored_users.append(uname)
-                if restored_users:
+                if restored_users and "db_users" in comps:
                     restored_summary.append(f"DB Users ({', '.join(restored_users)})")
 
         # ------------------------------------------------------------------

@@ -29,10 +29,10 @@
                                     <span>Bản Sao Lưu & Khôi Phục</span>
                                     <span v-if="backupsList.length > 0" class="ml-1 px-1.5 py-0.2 rounded-full text-[10px] bg-emerald-600/80 text-white font-bold">{{ backupsList.length }}</span>
                                 </button>
-                                <button v-if="currentUser.role === 'admin'" @click="backupSubTab = 'destinations'; fetchBackupDestinations();"
+                                <button @click="backupSubTab = 'destinations'; fetchBackupDestinations();"
                                     :class="backupSubTab === 'destinations' ? 'px-3.5 py-1.5 rounded-lg bg-blue-600 text-white font-medium shadow-sm flex items-center gap-1.5' : 'px-3.5 py-1.5 rounded-lg bg-[#151922] text-slate-300 border border-[#222834] hover:bg-[#1c2230] flex items-center gap-1.5'">
                                     <i data-lucide="cloud" class="w-3.5 h-3.5"></i>
-                                    <span>Điểm Lưu Trữ (Google Drive)</span>
+                                    <span>Điểm Lưu Trữ Cá Nhân (Google Drive)</span>
                                     <span v-if="backupDestinations.length > 0" class="ml-1 px-1.5 py-0.2 rounded-full text-[10px] bg-sky-500/20 text-sky-400 font-bold border border-sky-500/30">{{ backupDestinations.length }}</span>
                                 </button>
                                 <button v-if="currentUser.role === 'admin'" @click="backupSubTab = 'schedules'; fetchBackupSchedules();"
@@ -228,7 +228,11 @@
                                                     <span v-else class="text-[11px] text-slate-500">Web + DB (v1)</span>
                                                 </td>
                                                 <td class="py-3 px-3 whitespace-nowrap">
-                                                    <span v-if="b.storage_type === 'gdrive'"
+                                                    <span v-if="b.storage_type === 'system'"
+                                                        class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10.5px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                                                        <span>System Backup</span>
+                                                    </span>
+                                                    <span v-else-if="b.storage_type === 'gdrive'"
                                                         class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10.5px] font-bold bg-sky-500/20 text-sky-300 border border-sky-500/30">
                                                         <span>Google Drive</span>
                                                     </span>
@@ -251,11 +255,11 @@
                                                         class="px-2.5 py-1 rounded-md bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-300 border border-emerald-500/30 text-[11px] font-semibold transition">
                                                         Khôi phục
                                                     </button>
-                                                    <button v-if="b.status === 'success'" @click="downloadBackupFile(b)"
+                                                    <button v-if="b.status === 'success' && (currentUser.role === 'admin' || b.created_by_role !== 'admin')" @click="downloadBackupFile(b)"
                                                         class="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[11px] transition" title="Tải về máy">
                                                         Tải
                                                     </button>
-                                                    <button @click="handleDeleteBackup(b)"
+                                                    <button v-if="currentUser.role === 'admin' || b.created_by_role !== 'admin'" @click="handleDeleteBackup(b)"
                                                         class="px-2 py-1 rounded-md bg-rose-600/15 hover:bg-rose-600/30 text-rose-400 border border-rose-500/25 text-[11px] transition">
                                                         Xóa
                                                     </button>
@@ -277,7 +281,7 @@
                         <!-- ========================================== -->
                         <!-- TAB 2: ĐIỂM LƯU TRỮ CLOUD (DESTINATIONS)  -->
                         <!-- ========================================== -->
-                        <div v-if="backupSubTab === 'destinations' && currentUser.role === 'admin'" class="space-y-4">
+                        <div v-if="backupSubTab === 'destinations'" class="space-y-4">
                             <div class="flex flex-wrap items-center justify-between gap-3 bg-[#13171e] p-3.5 rounded-xl border border-[#222834] text-xs">
                                 <div>
                                     <span class="font-bold text-white text-sm">Kho Lưu Trữ Đám Mây (Destinations)</span>
@@ -458,7 +462,7 @@
                                     <label class="text-slate-300 font-medium block mb-1">Nơi Lưu Trữ (Destination):</label>
                                     <select v-model="newBackupForm.destination_id"
                                         class="w-full px-3 py-2 rounded-lg bg-[#0e1118] border border-[#222a3a] text-slate-200 text-xs focus:outline-none focus:border-blue-500">
-                                        <option :value="0">💾 Lưu cục bộ trên máy chủ (Local Storage)</option>
+                                        <option :value="0">{{ currentUser.role === 'admin' ? '💾 Lưu cục bộ máy chủ (/opt/presspanel/data/backups)' : '💾 Lưu cục bộ tài khoản (/home/{user}/backups)' }}</option>
                                         <option v-for="dest in backupDestinations" :key="dest.id" :value="dest.id">
                                             ☁️ {{ dest.name }} (Google Drive)
                                         </option>
