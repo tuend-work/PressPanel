@@ -56,16 +56,6 @@
                                         <i data-lucide="plus" class="w-4 h-4"></i>
                                         <span>Tạo Bản Sao Lưu Mới</span>
                                     </button>
-                                    <div class="inline-flex rounded-lg bg-[#0e1118] border border-[#222a3a] p-0.5">
-                                        <button @click="backupListViewMode = 'items'"
-                                            :class="backupListViewMode === 'items' ? 'px-2.5 py-1 rounded-md bg-orange-600 text-white font-semibold' : 'px-2.5 py-1 rounded-md text-slate-400 hover:text-white'">
-                                            🧩 Backup Items (Chi tiết)
-                                        </button>
-                                        <button @click="backupListViewMode = 'snapshots'"
-                                            :class="backupListViewMode === 'snapshots' ? 'px-2.5 py-1 rounded-md bg-sky-600 text-white font-semibold' : 'px-2.5 py-1 rounded-md text-slate-400 hover:text-white'">
-                                            📦 Danh sách Snapshots
-                                        </button>
-                                    </div>
                                     <select v-if="!isWebUser && domains.length > 1" v-model="backupDomainFilter" @change="fetchBackups()"
                                         class="px-3 py-1.5 rounded-lg bg-[#0e1118] border border-[#222a3a] text-slate-200 text-xs focus:outline-none focus:border-blue-500">
                                         <option value="">Tất cả Websites</option>
@@ -78,113 +68,8 @@
                                 </div>
                             </div>
 
-                            <!-- JETBACKUP 5 VIEW: BACKUP ITEMS -->
-                            <div v-if="backupListViewMode === 'items'" class="bg-[#12151c] rounded-xl border border-[#22262e] overflow-hidden shadow-xl">
-                                <div class="px-4 py-2.5 border-b border-[#22262e] flex flex-wrap items-center justify-between gap-2 bg-[#151923]">
-                                    <div class="font-bold text-slate-100 text-xs">Backup Items</div>
-                                    <div class="flex flex-wrap items-center gap-2 text-xs">
-                                        <select v-if="successfulBackups.length > 0" v-model="selectedSnapshotId" @change="selectedBackupItemKeys = []"
-                                            class="px-2.5 py-1 rounded-lg bg-[#0e1118] border border-[#222a3a] text-slate-200 text-[11.5px] focus:outline-none focus:border-orange-500">
-                                            <option v-for="sb in successfulBackups" :key="sb.id" :value="sb.id">
-                                                {{ sb.domain_name }} — {{ sb.created_at }} ({{ sb.backup_type === 'incremental' ? 'Inc #' + sb.inc_index : 'FULL' }})
-                                            </option>
-                                        </select>
-                                        <div class="relative">
-                                            <input type="text" v-model="backupItemSearch" placeholder="Search..."
-                                                class="pl-3 pr-7 py-1 rounded-lg bg-[#0e1118] border border-[#222a3a] text-slate-200 text-[11.5px] w-44 focus:outline-none focus:border-orange-500">
-                                            <span class="absolute right-2 top-1.5 text-slate-500 text-[11px]">🔍</span>
-                                        </div>
-                                        <button v-if="selectedBackupItemKeys.length > 0" @click="restoreSelectedBackupItems"
-                                            class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-[11.5px] transition shadow-sm">
-                                            🔄 Restore ({{ selectedBackupItemKeys.length }})
-                                        </button>
-                                    </div>
-                                </div>
-
-                                <!-- Horizontal JetBackup Category Tabs -->
-                                <div class="grid grid-cols-2 sm:grid-cols-4 md:flex border-b border-[#22262e] bg-[#161b24] text-[11.5px] overflow-x-auto">
-                                    <button v-for="tab in visibleBackupItemTabs" :key="tab.key"
-                                        @click="activeBackupItemTab = tab.key; selectedBackupItemKeys = [];"
-                                        :class="activeBackupItemTab === tab.key
-                                            ? 'flex-1 min-w-[100px] py-2.5 px-3 text-center border-t-2 border-orange-500 bg-[#12151c] text-orange-400 font-bold flex flex-col items-center gap-1'
-                                            : 'flex-1 min-w-[100px] py-2.5 px-3 text-center border-t-2 border-transparent text-slate-400 hover:text-slate-200 hover:bg-[#1a202c] flex flex-col items-center gap-1 transition'">
-                                        <span class="text-sm">{{ tab.icon }}</span>
-                                        <span>{{ tab.label }}</span>
-                                    </button>
-                                </div>
-
-                                <!-- Items Table -->
-                                <div class="overflow-x-auto">
-                                    <table class="w-full text-left text-xs min-w-[780px]">
-                                        <thead>
-                                            <tr class="border-b border-[#22262e] text-slate-400 font-medium text-[11.5px] bg-[#141821]">
-                                                <th class="py-2.5 px-4 w-10">
-                                                    <input type="checkbox" :checked="allCurrentBackupItemsSelected" @change="toggleAllCurrentBackupItems($event.target.checked)" class="accent-orange-500 rounded">
-                                                </th>
-                                                <th class="py-2.5 px-3">Name</th>
-                                                <th class="py-2.5 px-3">Created</th>
-                                                <th class="py-2.5 px-3">Notes</th>
-                                                <th class="py-2.5 px-3 text-right">Size</th>
-                                                <th class="py-2.5 px-4 text-center w-24">Lock Status</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody class="divide-y divide-[#1e232d] text-[12px]">
-                                            <tr v-for="item in filteredCurrentBackupItems" :key="item.key" class="hover:bg-[#161a24] transition">
-                                                <td class="py-3 px-4">
-                                                    <input type="checkbox" :value="item.key" v-model="selectedBackupItemKeys" class="accent-orange-500 rounded">
-                                                </td>
-                                                <td class="py-3 px-3">
-                                                    <div class="font-semibold text-slate-100">{{ item.name }}</div>
-                                                    <div class="flex flex-wrap items-center gap-1.5 mt-1">
-                                                        <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-500/20 text-sky-300 border border-sky-500/30">
-                                                            {{ item.badge }}
-                                                        </span>
-                                                        <span v-if="item.subtext" class="text-[10.5px] text-slate-400 font-mono truncate max-w-[260px]">{{ item.subtext }}</span>
-                                                    </div>
-                                                </td>
-                                                <td class="py-3 px-3">
-                                                    <div class="font-semibold text-slate-200">{{ activeSnapshotBackup?.created_at }}</div>
-                                                    <div class="text-[10.5px] text-slate-400 mt-0.5">
-                                                        Total of {{ getDomainBackupCount(activeSnapshotBackup?.domain_id) }} backups found
-                                                    </div>
-                                                    <button v-if="getDomainBackups(activeSnapshotBackup?.domain_id).length > 1"
-                                                        @click="openChooseBackupModal(activeSnapshotBackup?.domain_id)"
-                                                        class="mt-1 px-2 py-0.5 rounded bg-orange-600 hover:bg-orange-500 text-white text-[10.5px] font-semibold transition">
-                                                        Choose Other Backup
-                                                    </button>
-                                                </td>
-                                                <td class="py-3 px-3">
-                                                    <button @click="editBackupNote(activeSnapshotBackup)"
-                                                        class="text-left text-[11px] text-slate-400 hover:text-slate-200 border-b border-dashed border-slate-600 pb-0.5 max-w-[200px] truncate">
-                                                        {{ activeSnapshotBackup?.notes || 'Double click / Click to add notes...' }}
-                                                    </button>
-                                                </td>
-                                                <td class="py-3 px-3 text-right font-mono text-slate-200 whitespace-nowrap">
-                                                    {{ item.size_label }}
-                                                </td>
-                                                <td class="py-3 px-4 text-center">
-                                                    <button @click="toggleBackupLock(activeSnapshotBackup)"
-                                                        :title="activeSnapshotBackup?.is_locked ? 'Đang khóa chống xóa — bấm để mở khóa' : 'Chưa khóa — bấm để khóa bản sao lưu này'"
-                                                        class="px-2 py-1 rounded hover:bg-[#1e2533] text-sm transition">
-                                                        {{ activeSnapshotBackup?.is_locked ? '🔒' : '🔓' }}
-                                                    </button>
-                                                </td>
-                                            </tr>
-                                            <tr v-if="filteredCurrentBackupItems.length === 0">
-                                                <td colspan="6" class="py-10 text-center text-slate-500">
-                                                    <div class="text-2xl mb-1.5">📂</div>
-                                                    <div class="font-medium text-slate-400">
-                                                        {{ successfulBackups.length === 0 ? 'Chưa có bản sao lưu hoàn tất nào' : 'Không có mục nào trong danh mục này' }}
-                                                    </div>
-                                                </td>
-                                            </tr>
-                                        </tbody>
-                                    </table>
-                                </div>
-                            </div>
-
-                            <!-- SNAPSHOTS TABLE VIEW -->
-                            <div v-if="backupListViewMode === 'snapshots'" class="bg-[#12151c] rounded-xl border border-[#22262e] overflow-hidden shadow-xl w-full">
+                            <!-- Backups Table -->
+                            <div class="bg-[#12151c] rounded-xl border border-[#22262e] overflow-hidden shadow-xl w-full">
                                 <div class="overflow-x-auto">
                                     <table class="w-full text-left text-xs min-w-[860px]">
                                         <thead>
