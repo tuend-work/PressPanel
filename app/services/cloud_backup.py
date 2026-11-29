@@ -130,6 +130,8 @@ async def ensure_backup_schema(db):
             ("inc_index", "INTEGER NOT NULL DEFAULT 0"),
             ("remote_file_id", "TEXT DEFAULT NULL"),
             ("manifest_json", "TEXT DEFAULT NULL"),
+            ("notes", "TEXT DEFAULT ''"),
+            ("is_locked", "INTEGER NOT NULL DEFAULT 0"),
         ]:
             if col_sql[0] not in b_cols:
                 await db.execute(f"ALTER TABLE backups ADD COLUMN {col_sql[0]} {col_sql[1]}")
@@ -473,6 +475,7 @@ async def create_website_backup(
                     has_vhost = True
 
             has_ssl = False
+            ssl_bytes = 0
             for ssl_src, ssl_dst in [
                 (f"/etc/letsencrypt/live/{domain_name}/fullchain.pem", "fullchain.pem"),
                 (f"/etc/letsencrypt/live/{domain_name}/privkey.pem", "privkey.pem"),
@@ -481,6 +484,7 @@ async def create_website_backup(
                 if raw:
                     with open(os.path.join(ssl_dir, ssl_dst), "wb") as f:
                         f.write(raw)
+                    ssl_bytes += len(raw)
                     has_ssl = True
 
             # 3. Cronjobs
@@ -536,6 +540,39 @@ async def create_website_backup(
             with open(os.path.join(meta_dir, "databases_meta.json"), "w", encoding="utf-8") as f:
                 json.dump(db_manifest, f, ensure_ascii=False, indent=2)
 
+            # 4.1. Thu thập DB Users (MySQL/MariaDB) liên quan tới website
+            db_users_manifest: List[Dict[str, Any]] = []
+            seen_dbu = set()
+            for dm in db_manifest:
+                u_name = str(dm.get("db_user") or "").strip()
+                d_name = str(dm.get("name") or "").strip()
+                if not u_name:
+                    continue
+                if u_name not in seen_dbu:
+                    seen_dbu.add(u_name)
+                    # Lấy danh sách DB mà user này có quyền hoặc gán từ manifest
+                    user_dbs = [x["name"] for x in db_manifest if x.get("db_user") == u_name]
+                    create_sql = ""
+                    try:
+                        r_show = subprocess.run(
+                            ["sudo", "mysql", "-N", "-B", "-e", f"SHOW CREATE USER '{u_name}'@'localhost';"],
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=10,
+                        )
+                        if r_show.returncode == 0 and r_show.stdout.strip():
+                            create_sql = r_show.stdout.strip()
+                    except Exception:
+                        pass
+                    db_users_manifest.append({
+                        "username": u_name,
+                        "host": "localhost",
+                        "engine": "MySQL",
+                        "databases": user_dbs or [d_name],
+                        "create_sql": create_sql,
+                        "size_bytes": max(128, len(create_sql.encode("utf-8")) + 128),
+                    })
+            with open(os.path.join(meta_dir, "db_users.json"), "w", encoding="utf-8") as f:
+                json.dump(db_users_manifest, f, ensure_ascii=False, indent=2)
+
             # 5. Files (GNU tar --listed-incremental)
             files_tar = os.path.join(stage_dir, "files.tar.gz")
             top_entries = _list_top_entries(doc_root) if os.path.exists(doc_root) else []
@@ -587,9 +624,17 @@ async def create_website_backup(
                         "top_entries": top_entries,
                     },
                     "databases": db_manifest,
+                    "db_users": db_users_manifest,
+                    "certificates": {
+                        "available": has_ssl,
+                        "domain": domain_name,
+                        "provider": "Let's Encrypt" if has_ssl else "",
+                        "size_bytes": ssl_bytes,
+                    },
                     "crons": {
                         "available": len(crons_list) > 0,
                         "count": len(crons_list),
+                        "items": crons_list,
                     },
                 },
             }
@@ -739,13 +784,15 @@ async def restore_website_backup(
     backup_id: int,
     components: Optional[List[str]] = None,
     selected_databases: Optional[List[str]] = None,
+    selected_db_users: Optional[List[str]] = None,
     selected_paths: Optional[List[str]] = None,
+    selected_crons: Optional[List[Dict[str, Any]]] = None,
     clean_files: bool = False,
 ) -> Dict[str, Any]:
     """
     Khôi phục toàn bộ hoặc từng phần (Granular Restore kiểu JetBackup).
     components: danh sách các phần muốn khôi phục trong:
-      ['all'] hoặc tập con của ['package_config', 'domain_config', 'files', 'databases', 'crons']
+      ['all'] hoặc tập con của ['package_config', 'domain_config', 'files', 'databases', 'db_users', 'certificates', 'crons']
     """
     db = await get_db_connection()
     await ensure_backup_schema(db)
@@ -772,7 +819,7 @@ async def restore_website_backup(
 
         comps = set(c.strip().lower() for c in (components or ["all"]) if c)
         if "all" in comps or not comps:
-            comps = {"package_config", "domain_config", "files", "databases", "crons"}
+            comps = {"package_config", "domain_config", "files", "databases", "db_users", "certificates", "crons"}
 
         # Lấy bản archive mục tiêu (chứa meta/databases/crons mới nhất tại thời điểm snapshot)
         target_archive = await _ensure_archive_available(db, bk_dict, tmp_work)
@@ -990,6 +1037,57 @@ async def restore_website_backup(
                 restored_summary.append(f"Database ({', '.join(restored_dbs)})")
 
         # ------------------------------------------------------------------
+        # 4.1. KHÔI PHỤC DB USERS (MySQL/MariaDB Users & Privileges)
+        # ------------------------------------------------------------------
+        if "db_users" in comps and is_v2:
+            dbu_file = os.path.join(extract_target, "meta", "db_users.json")
+            if os.path.exists(dbu_file):
+                with open(dbu_file, "r", encoding="utf-8") as f:
+                    dbu_list = json.load(f)
+                wanted_u = set(selected_db_users) if selected_db_users else None
+                restored_users = []
+                for u_item in dbu_list:
+                    uname = str(u_item.get("username") or "").strip()
+                    if not uname or not re.match(r"^[a-zA-Z0-9_.-]+$", uname):
+                        continue
+                    if wanted_u is not None and uname not in wanted_u:
+                        continue
+                    create_sql = (u_item.get("create_sql") or "").strip()
+                    if create_sql:
+                        subprocess.run(["sudo", "mysql", "-e", create_sql.replace("CREATE USER ", "CREATE USER IF NOT EXISTS ")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+                    else:
+                        subprocess.run(["sudo", "mysql", "-e", f"CREATE USER IF NOT EXISTS '{uname}'@'localhost';"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+                    for d_grant in (u_item.get("databases") or []):
+                        if re.match(r"^[a-zA-Z0-9_]+$", str(d_grant)):
+                            subprocess.run(
+                                ["sudo", "mysql", "-e", f"GRANT ALL PRIVILEGES ON `{d_grant}`.* TO '{uname}'@'localhost';"],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+                            )
+                    subprocess.run(["sudo", "mysql", "-e", "FLUSH PRIVILEGES;"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+                    restored_users.append(uname)
+                if restored_users:
+                    restored_summary.append(f"DB Users ({', '.join(restored_users)})")
+
+        # ------------------------------------------------------------------
+        # 4.2. KHÔI PHỤC CERTIFICATES (SSL)
+        # ------------------------------------------------------------------
+        if "certificates" in comps and is_v2:
+            ssl_src_dir = os.path.join(extract_target, "meta", "ssl")
+            fc_src = os.path.join(ssl_src_dir, "fullchain.pem")
+            pk_src = os.path.join(ssl_src_dir, "privkey.pem")
+            if os.path.exists(fc_src) and os.path.exists(pk_src):
+                ssl_dst_dir = f"/etc/letsencrypt/live/{domain_name}"
+                subprocess.run(["sudo", "mkdir", "-p", ssl_dst_dir], check=False)
+                subprocess.run(["sudo", "cp", "-f", fc_src, os.path.join(ssl_dst_dir, "fullchain.pem")], check=False)
+                subprocess.run(["sudo", "cp", "-f", pk_src, os.path.join(ssl_dst_dir, "privkey.pem")], check=False)
+                ws = bk_dict.get("webserver") or "ols"
+                if ws == "ols":
+                    subprocess.run(["sudo", "/usr/local/lsws/bin/lswsctrl", "restart"], check=False)
+                else:
+                    subprocess.run(["sudo", "nginx", "-s", "reload"], check=False)
+                restored_summary.append(f"SSL Certificate ({domain_name})")
+
+        # ------------------------------------------------------------------
         # 5. KHÔI PHỤC CRONJOBS
         # ------------------------------------------------------------------
         if "crons" in comps and is_v2:
@@ -997,8 +1095,13 @@ async def restore_website_backup(
             if os.path.exists(crons_file):
                 with open(crons_file, "r", encoding="utf-8") as f:
                     crons_data = json.load(f)
+                wanted_cmds = None
+                if selected_crons:
+                    wanted_cmds = {(c.get("schedule"), c.get("command")) for c in selected_crons if isinstance(c, dict)}
                 added = 0
                 for cj in crons_data:
+                    if wanted_cmds is not None and (cj.get("schedule"), cj.get("command")) not in wanted_cmds:
+                        continue
                     c_ex = await db.execute(
                         "SELECT id FROM cron_jobs WHERE user_id = ? AND schedule = ? AND command = ?",
                         (bk_dict["user_id"], cj.get("schedule"), cj.get("command")),
@@ -1102,10 +1205,13 @@ async def enforce_retention(domain_id: int, retention_count: int):
         for ch in old_chains:
             cid = ch["cid"]
             c_bks = await db.execute(
-                "SELECT id FROM backups WHERE domain_id = ? AND COALESCE(chain_id, CAST(id AS TEXT)) = ?",
+                "SELECT id, COALESCE(is_locked, 0) as is_locked FROM backups WHERE domain_id = ? AND COALESCE(chain_id, CAST(id AS TEXT)) = ?",
                 (domain_id, cid),
             )
-            for b in await c_bks.fetchall():
+            rows_bks = await c_bks.fetchall()
+            if any(int(b["is_locked"] or 0) == 1 for b in rows_bks):
+                continue
+            for b in rows_bks:
                 await delete_backup_record(db, b["id"])
     finally:
         await db.close()

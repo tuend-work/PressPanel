@@ -10422,11 +10422,242 @@ if ($host ~* ^www\\.(.*)$) {
                         const res = await api('/backups/list' + q);
                         if (res && res.status === 'ok') {
                             backupsList.value = res.backups || res.data || [];
+                            const okList = backupsList.value.filter(b => b.status === 'success');
+                            if (okList.length > 0 && (!selectedSnapshotId.value || !okList.some(b => b.id === selectedSnapshotId.value))) {
+                                selectedSnapshotId.value = okList[0].id;
+                            }
                         }
                     } catch (e) {
                         console.error('Lỗi tải danh sách backups:', e);
                     } finally {
                         loadingBackups.value = false;
+                    }
+                };
+
+                // JetBackup 5: Backup Items View
+                const backupListViewMode = ref('items');
+                const activeBackupItemTab = ref('db');
+                const selectedSnapshotId = ref(null);
+                const backupItemSearch = ref('');
+                const selectedBackupItemKeys = ref([]);
+                const showChooseBackupModal = ref(false);
+                const chooseBackupDomainId = ref(null);
+
+                const successfulBackups = computed(() => (backupsList.value || []).filter(b => b.status === 'success'));
+                const activeSnapshotBackup = computed(() => {
+                    const list = successfulBackups.value;
+                    if (!list.length) return null;
+                    return list.find(b => b.id === selectedSnapshotId.value) || list[0];
+                });
+
+                const visibleBackupItemTabs = computed(() => {
+                    const isAdm = currentUser.value?.role === 'admin';
+                    const all = [
+                        { key: 'panel_config', label: 'Panel Config', icon: '⚙️', adminOnly: true },
+                        { key: 'home_dir', label: 'Home Dir', icon: '📁', adminOnly: false },
+                        { key: 'cron_jobs', label: 'Cron Jobs', icon: '⏰', adminOnly: false },
+                        { key: 'db', label: 'DB', icon: '🗄️', adminOnly: false },
+                        { key: 'db_users', label: 'DB Users', icon: '👤', adminOnly: false },
+                        { key: 'domains', label: 'Domains', icon: '📍', adminOnly: true },
+                        { key: 'certificates', label: 'Certificates', icon: '🔒', adminOnly: true },
+                    ];
+                    return isAdm ? all : all.filter(t => !t.adminOnly);
+                });
+
+                const _fmtBytes = (b) => {
+                    const n = Number(b || 0);
+                    if (n < 1024) return n + ' B';
+                    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+                    return (n / (1024 * 1024)).toFixed(2) + ' MB';
+                };
+
+                const currentBackupItems = computed(() => {
+                    const bk = activeSnapshotBackup.value;
+                    if (!bk) return [];
+                    const comp = bk.manifest?.components || {};
+                    const tab = activeBackupItemTab.value;
+                    if (tab === 'panel_config') {
+                        if (!comp.package_config?.available) return [];
+                        return [{
+                            key: 'pkg:' + bk.domain_name,
+                            name: comp.package_config.package_name || 'Package & Resource Limits',
+                            badge: 'Panel Config',
+                            subtext: `RAM: ${comp.package_config.mem_mb || 'Default'}MB · Disk: ${comp.package_config.disk_mb || 'Default'}MB`,
+                            size_label: '1.0 KB',
+                            comp_type: 'package_config',
+                            value: 'package_config'
+                        }];
+                    }
+                    if (tab === 'home_dir') {
+                        const entries = comp.files?.top_entries || [];
+                        if (entries.length > 0) {
+                            return entries.map(e => ({
+                                key: 'file:' + e.name,
+                                name: e.name,
+                                badge: e.is_dir ? 'Directory' : 'File',
+                                subtext: comp.files?.document_root || '',
+                                size_label: _fmtBytes(comp.files?.archive_size_bytes),
+                                comp_type: 'files',
+                                value: e.name
+                            }));
+                        }
+                        if (comp.files?.available) {
+                            return [{
+                                key: 'file:*',
+                                name: comp.files.document_root || bk.domain_name,
+                                badge: 'Home Dir',
+                                subtext: 'Toàn bộ mã nguồn website',
+                                size_label: _fmtBytes(comp.files.archive_size_bytes),
+                                comp_type: 'files',
+                                value: '*'
+                            }];
+                        }
+                        return [];
+                    }
+                    if (tab === 'cron_jobs') {
+                        const crons = comp.crons?.items || [];
+                        return crons.map((c, idx) => ({
+                            key: 'cron:' + idx,
+                            name: c.command || 'Cronjob',
+                            badge: 'Cron',
+                            subtext: c.schedule || '',
+                            size_label: '256 B',
+                            comp_type: 'crons',
+                            value: c
+                        }));
+                    }
+                    if (tab === 'db') {
+                        const dbs = comp.databases || [];
+                        return dbs.map(d => ({
+                            key: 'db:' + d.name,
+                            name: d.name,
+                            badge: 'MySQL',
+                            subtext: d.db_user ? ('User: ' + d.db_user) : '',
+                            size_label: _fmtBytes(d.size_bytes),
+                            comp_type: 'databases',
+                            value: d.name
+                        }));
+                    }
+                    if (tab === 'db_users') {
+                        const users = comp.db_users || [];
+                        return users.map(u => ({
+                            key: 'dbu:' + u.username,
+                            name: `${u.username}@${u.host || 'localhost'}`,
+                            badge: u.engine || 'MySQL',
+                            subtext: 'DBs: ' + (u.databases || []).join(', '),
+                            size_label: _fmtBytes(u.size_bytes || 299),
+                            comp_type: 'db_users',
+                            value: u.username
+                        }));
+                    }
+                    if (tab === 'domains') {
+                        if (!comp.domain_config?.available) return [];
+                        return [{
+                            key: 'dom:' + bk.domain_name,
+                            name: bk.domain_name,
+                            badge: (comp.domain_config.webserver || 'OLS').toUpperCase(),
+                            subtext: `PHP ${comp.domain_config.php_version || '8.2'} · VHost & php.ini`,
+                            size_label: '4.0 KB',
+                            comp_type: 'domain_config',
+                            value: bk.domain_name
+                        }];
+                    }
+                    if (tab === 'certificates') {
+                        if (!comp.certificates?.available) return [];
+                        return [{
+                            key: 'ssl:' + bk.domain_name,
+                            name: comp.certificates.domain || bk.domain_name,
+                            badge: comp.certificates.provider || 'SSL',
+                            subtext: 'fullchain.pem + privkey.pem',
+                            size_label: _fmtBytes(comp.certificates.size_bytes),
+                            comp_type: 'certificates',
+                            value: bk.domain_name
+                        }];
+                    }
+                    return [];
+                });
+
+                const filteredCurrentBackupItems = computed(() => {
+                    const q = (backupItemSearch.value || '').trim().toLowerCase();
+                    if (!q) return currentBackupItems.value;
+                    return currentBackupItems.value.filter(i =>
+                        (i.name || '').toLowerCase().includes(q) || (i.subtext || '').toLowerCase().includes(q)
+                    );
+                });
+
+                const allCurrentBackupItemsSelected = computed(() => {
+                    const items = filteredCurrentBackupItems.value;
+                    return items.length > 0 && items.every(i => selectedBackupItemKeys.value.includes(i.key));
+                });
+
+                const toggleAllCurrentBackupItems = (checked) => {
+                    if (checked) {
+                        selectedBackupItemKeys.value = filteredCurrentBackupItems.value.map(i => i.key);
+                    } else {
+                        selectedBackupItemKeys.value = [];
+                    }
+                };
+
+                const getDomainBackups = (domainId) => successfulBackups.value.filter(b => b.domain_id === domainId);
+                const getDomainBackupCount = (domainId) => getDomainBackups(domainId).length;
+                const openChooseBackupModal = (domainId) => {
+                    chooseBackupDomainId.value = domainId;
+                    showChooseBackupModal.value = true;
+                };
+
+                const editBackupNote = async (bk) => {
+                    if (!bk) return;
+                    const nextNote = prompt('Nhập ghi chú cho bản sao lưu này:', bk.notes || '');
+                    if (nextNote === null) return;
+                    try {
+                        const res = await api('/backups/' + bk.id + '/note', 'POST', { notes: nextNote });
+                        if (res && res.status === 'ok') {
+                            bk.notes = res.notes;
+                        }
+                    } catch (e) {
+                        showAlert('Không thể lưu ghi chú: ' + (e.message || e));
+                    }
+                };
+
+                const toggleBackupLock = async (bk) => {
+                    if (!bk) return;
+                    try {
+                        const res = await api('/backups/' + bk.id + '/lock', 'POST');
+                        if (res && res.status === 'ok') {
+                            bk.is_locked = res.is_locked;
+                        }
+                    } catch (e) {
+                        showAlert('Không thể đổi trạng thái khóa: ' + (e.message || e));
+                    }
+                };
+
+                const restoreSelectedBackupItems = async () => {
+                    const bk = activeSnapshotBackup.value;
+                    if (!bk || selectedBackupItemKeys.value.length === 0) return;
+                    const selected = currentBackupItems.value.filter(i => selectedBackupItemKeys.value.includes(i.key));
+                    if (!selected.length) return;
+                    const ctype = selected[0].comp_type;
+                    if (!confirm(`Khôi phục ${selected.length} mục đã chọn từ bản backup ${bk.created_at} (${bk.domain_name})?`)) return;
+
+                    const payload = { components: [ctype] };
+                    if (ctype === 'databases') payload.selected_databases = selected.map(s => s.value);
+                    else if (ctype === 'db_users') payload.selected_db_users = selected.map(s => s.value);
+                    else if (ctype === 'files') {
+                        const paths = selected.map(s => s.value).filter(v => v !== '*');
+                        payload.selected_paths = paths.length > 0 ? paths : null;
+                    } else if (ctype === 'crons') {
+                        payload.selected_crons = selected.map(s => s.value);
+                    }
+
+                    try {
+                        const res = await api('/backups/restore/' + bk.id, 'POST', payload);
+                        if (res && res.status === 'ok') {
+                            showAlert(res.message);
+                            selectedBackupItemKeys.value = [];
+                            await fetchTasks();
+                        }
+                    } catch (e) {
+                        showAlert('Lỗi khôi phục: ' + (e.message || e));
                     }
                 };
 
@@ -11073,6 +11304,11 @@ if ($host ~* ^www\\.(.*)$) {
                     // Backups & Restore (JetBackup-style)
                     backupSubTab, backupsList, loadingBackups, backupDomainFilter, backupDestinations, loadingDestinations,
                     backupSchedules, loadingSchedules, totalBackupSizeMb, showCreateBackupModal, creatingBackup,
+                    backupListViewMode, activeBackupItemTab, selectedSnapshotId, backupItemSearch, selectedBackupItemKeys,
+                    showChooseBackupModal, chooseBackupDomainId, successfulBackups, activeSnapshotBackup,
+                    visibleBackupItemTabs, currentBackupItems, filteredCurrentBackupItems, allCurrentBackupItemsSelected,
+                    toggleAllCurrentBackupItems, getDomainBackups, getDomainBackupCount, openChooseBackupModal,
+                    editBackupNote, toggleBackupLock, restoreSelectedBackupItems,
                     newBackupForm, openCreateBackupModal, fetchBackups, submitCreateBackup, handleDeleteBackup,
                     downloadBackupFile, showRestoreModal, loadingRestoreManifest, restoringBackup, restoreTargetBackup,
                     restoreManifest, restoreChainSteps, restoreForm, openRestoreModal, selectAllRestoreComponents,

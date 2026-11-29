@@ -96,10 +96,16 @@ class BackupCreateReq(BaseModel):
 
 
 class BackupRestoreReq(BaseModel):
-    components: Optional[List[str]] = ["all"]  # ['all'] hoặc subset của ['package_config', 'domain_config', 'files', 'databases', 'crons']
+    components: Optional[List[str]] = ["all"]  # ['all'] hoặc subset của ['package_config', 'domain_config', 'files', 'databases', 'db_users', 'certificates', 'crons']
     selected_databases: Optional[List[str]] = None
+    selected_db_users: Optional[List[str]] = None
     selected_paths: Optional[List[str]] = None
+    selected_crons: Optional[List[Dict[str, Any]]] = None
     clean_files: Optional[bool] = False
+
+
+class BackupNoteReq(BaseModel):
+    notes: Optional[str] = ""
 
 
 class DestinationCreateReq(BaseModel):
@@ -185,6 +191,7 @@ async def _fetch_backups_internal(current_user: dict, domain_id: Optional[int] =
             SELECT b.id, b.user_id, b.domain_id, b.backup_type, b.chain_id,
                    b.parent_backup_id, b.inc_index, b.storage_type, b.file_path,
                    b.remote_file_id, b.file_size_bytes, b.manifest_json,
+                   COALESCE(b.notes, '') as notes, COALESCE(b.is_locked, 0) as is_locked,
                    b.status, b.destination_id, b.error_msg, b.created_at,
                    d.domain_name, u.username, bd.name as dest_name
             FROM backups b
@@ -228,6 +235,8 @@ async def _fetch_backups_internal(current_user: dict, domain_id: Optional[int] =
                 "file_size_bytes": size_b,
                 "file_size_mb": round(size_b / (1024 * 1024), 2),
                 "manifest": manifest,
+                "notes": r["notes"] or "",
+                "is_locked": bool(r["is_locked"]),
                 "status": r["status"] or "success",
                 "error_msg": r["error_msg"] or "",
                 "created_at": r["created_at"],
@@ -389,16 +398,16 @@ async def restore_backup(
     is_admin = (current_user.get("role") == "admin")
     raw_comps = [str(x).strip().lower() for x in (body.components or ["all"]) if x]
     if not is_admin:
-        # Người dùng thường chỉ được phép khôi phục File, Database, Cronjob
-        allowed_user_comps = {"files", "databases", "crons"}
+        # Người dùng thường chỉ được phép khôi phục File, Database, DB Users, Cronjob
+        allowed_user_comps = {"files", "databases", "db_users", "crons"}
         if "all" in raw_comps:
-            comps = ["files", "databases", "crons"]
+            comps = ["files", "databases", "db_users", "crons"]
         else:
             comps = [c for c in raw_comps if c in allowed_user_comps]
         if not comps:
             raise HTTPException(
                 status_code=403,
-                detail="Bạn chỉ được phép khôi phục Mã nguồn (Files), Cơ sở dữ liệu (Database) và Cronjobs!",
+                detail="Bạn chỉ được phép khôi phục Mã nguồn (Files), Cơ sở dữ liệu (Database / DB Users) và Cronjobs!",
             )
     else:
         comps = raw_comps
@@ -410,7 +419,9 @@ async def restore_backup(
             backup_id=backup_id,
             components=comps,
             selected_databases=body.selected_databases,
+            selected_db_users=body.selected_db_users,
             selected_paths=body.selected_paths,
+            selected_crons=body.selected_crons,
             clean_files=bool(body.clean_files),
         ),
     )
@@ -464,6 +475,50 @@ async def download_backup(backup_id: int, current_user: dict = Depends(get_curre
         await db.close()
 
 
+@router.post("/{backup_id}/note")
+async def update_backup_note(backup_id: int, req: BackupNoteReq, current_user: dict = Depends(get_current_user)):
+    """Cập nhật ghi chú cho bản sao lưu (JetBackup Notes)."""
+    db = await get_db_connection()
+    await ensure_backup_schema(db)
+    try:
+        c = await db.execute(
+            "SELECT b.id, b.domain_id, b.user_id, d.user_id as domain_owner_id FROM backups b LEFT JOIN domains d ON b.domain_id = d.id WHERE b.id = ?",
+            (backup_id,),
+        )
+        b = await c.fetchone()
+        if not b:
+            raise HTTPException(status_code=404, detail="Không tìm thấy bản sao lưu!")
+        _check_domain_access(current_user, b["domain_id"] or 0, b["domain_owner_id"] or b["user_id"])
+        note_text = (req.notes or "").strip()[:500]
+        await db.execute("UPDATE backups SET notes = ? WHERE id = ?", (note_text, backup_id))
+        await db.commit()
+        return {"status": "ok", "notes": note_text, "message": "Đã lưu ghi chú bản sao lưu!"}
+    finally:
+        await db.close()
+
+
+@router.post("/{backup_id}/lock")
+async def toggle_backup_lock(backup_id: int, current_user: dict = Depends(get_current_user)):
+    """Khóa / mở khóa bản sao lưu (chống xóa nhầm hoặc Retention xóa)."""
+    db = await get_db_connection()
+    await ensure_backup_schema(db)
+    try:
+        c = await db.execute(
+            "SELECT b.id, b.domain_id, b.user_id, COALESCE(b.is_locked, 0) as is_locked, d.user_id as domain_owner_id FROM backups b LEFT JOIN domains d ON b.domain_id = d.id WHERE b.id = ?",
+            (backup_id,),
+        )
+        b = await c.fetchone()
+        if not b:
+            raise HTTPException(status_code=404, detail="Không tìm thấy bản sao lưu!")
+        _check_domain_access(current_user, b["domain_id"] or 0, b["domain_owner_id"] or b["user_id"])
+        new_lock = 0 if int(b["is_locked"] or 0) == 1 else 1
+        await db.execute("UPDATE backups SET is_locked = ? WHERE id = ?", (new_lock, backup_id))
+        await db.commit()
+        return {"status": "ok", "is_locked": bool(new_lock), "message": "Đã khóa bản sao lưu!" if new_lock else "Đã mở khóa bản sao lưu!"}
+    finally:
+        await db.close()
+
+
 @router.delete("/{backup_id}")
 async def delete_backup(backup_id: int, current_user: dict = Depends(get_current_user)):
     """Xóa bản sao lưu khỏi Local, Google Drive và CSDL."""
@@ -472,7 +527,7 @@ async def delete_backup(backup_id: int, current_user: dict = Depends(get_current
     try:
         c = await db.execute(
             """
-            SELECT b.id, b.domain_id, b.user_id, d.user_id as domain_owner_id
+            SELECT b.id, b.domain_id, b.user_id, COALESCE(b.is_locked, 0) as is_locked, d.user_id as domain_owner_id
             FROM backups b
             LEFT JOIN domains d ON b.domain_id = d.id
             WHERE b.id = ?
@@ -483,6 +538,8 @@ async def delete_backup(backup_id: int, current_user: dict = Depends(get_current
         if not b:
             raise HTTPException(status_code=404, detail="Không tìm thấy bản sao lưu!")
         _check_domain_access(current_user, b["domain_id"] or 0, b["domain_owner_id"] or b["user_id"])
+        if int(b["is_locked"] or 0) == 1:
+            raise HTTPException(status_code=400, detail="Bản sao lưu đang được khóa (Locked). Hãy mở khóa trước khi xóa!")
 
         await delete_backup_record(db, backup_id)
         return {"status": "ok", "message": "Đã xóa bản sao lưu thành công!"}
