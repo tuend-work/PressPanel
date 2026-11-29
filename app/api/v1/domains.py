@@ -22,6 +22,94 @@ PRESSPANEL_BASE = "/opt/presspanel"
 router = APIRouter(prefix="/domains", tags=["Websites & Domains"])
 
 _disk_usage_cache = {}  # {path: (size_mb, timestamp)}
+_DOMAIN_CPU_PREV_STATE = None  # {"ts": float, "procs": {pid: (user, ticks, rss_bytes)}, "cgroups": {user: usage_usec}}
+
+
+def _sample_linux_domain_metrics(domain_targets: dict) -> dict:
+    """Lấy snapshot tức thời từ /proc và cgroup v2 cpu.stat cho từng website."""
+    try:
+        import pwd
+    except ImportError:
+        pwd = None
+
+    page_size = os.sysconf("SC_PAGE_SIZE") if hasattr(os, "sysconf") else 4096
+    uid_cache = {}
+    procs = {}
+    target_users = set(domain_targets.keys())
+
+    try:
+        for entry in os.listdir("/proc"):
+            if not entry.isdigit():
+                continue
+            pid = int(entry)
+            pdir = f"/proc/{entry}"
+            try:
+                uid = os.stat(pdir).st_uid
+                if uid not in uid_cache:
+                    if pwd is not None:
+                        try:
+                            uid_cache[uid] = pwd.getpwuid(uid).pw_name
+                        except KeyError:
+                            uid_cache[uid] = str(uid)
+                    else:
+                        uid_cache[uid] = str(uid)
+                u_name = uid_cache[uid]
+
+                with open(f"{pdir}/stat", "r", encoding="utf-8", errors="ignore") as sf:
+                    stat_raw = sf.read()
+                rparen = stat_raw.rfind(")")
+                if rparen == -1:
+                    continue
+                comm = stat_raw[stat_raw.find("(") + 1:rparen]
+                fields = stat_raw[rparen + 2:].split()
+                if len(fields) <= 21:
+                    continue
+                utime = int(fields[11])
+                stime = int(fields[12])
+                rss_pages = int(fields[21])
+                ticks = utime + stime
+                rss_bytes = max(0, rss_pages) * page_size
+
+                target_user = u_name
+                if u_name not in target_users and ("lsphp" in comm or "php-fpm" in comm or "pool" in comm):
+                    try:
+                        with open(f"{pdir}/cmdline", "rb") as cf:
+                            cmd_str = cf.read().replace(b"\x00", b" ").decode("utf-8", errors="ignore")
+                        for iso_u in target_users:
+                            if iso_u in cmd_str:
+                                target_user = iso_u
+                                break
+                    except Exception:
+                        pass
+
+                if target_user in target_users:
+                    procs[pid] = (target_user, ticks, rss_bytes)
+            except (FileNotFoundError, ProcessLookupError, PermissionError, ValueError):
+                continue
+    except Exception:
+        pass
+
+    cgroups = {}
+    for iso_u, reseller_id in domain_targets.items():
+        for cg_dir in (
+            f"/sys/fs/cgroup/wpc/reseller_{reseller_id}/user_{iso_u}",
+            f"/sys/fs/cgroup/wpc/reseller_1/user_{iso_u}",
+            f"/sys/fs/cgroup/wpc/user_{iso_u}",
+        ):
+            cpu_stat_path = f"{cg_dir}/cpu.stat"
+            if os.path.exists(cpu_stat_path):
+                try:
+                    with open(cpu_stat_path, "r", encoding="utf-8") as cf:
+                        for line in cf:
+                            if line.startswith("usage_usec "):
+                                val = int(line.split()[1])
+                                if val > cgroups.get(iso_u, 0):
+                                    cgroups[iso_u] = val
+                                break
+                except Exception:
+                    pass
+
+    return {"ts": time.monotonic(), "procs": procs, "cgroups": cgroups}
 
 def domain_to_linux_user(domain: str) -> str:
     # Bỏ www. và chuyển sang viết liền không dấu chấm
@@ -461,41 +549,54 @@ async def list_domains(current_user: dict = Depends(get_current_user)):
     rows = await cursor.fetchall()
     await db.close()
 
-    # Thu thập thống kê tiến trình thực tế trên Linux cho các domain
+    # Thu thập thống kê tiến trình thực tế trên Linux theo delta thời gian thực (/proc + cgroup cpu.stat)
+    global _DOMAIN_CPU_PREV_STATE
     user_proc_stats = {}  # { username: {"cpu": 0.0, "rss_bytes": 0} }
 
     if platform.system() == "Linux" and rows:
         try:
-            ps_proc = await asyncio.create_subprocess_exec(
-                "ps", "-eo", "user:32,%cpu,rss,args", "--no-headers",
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE
-            )
-            stdout_data, _ = await asyncio.wait_for(ps_proc.communicate(), timeout=1.5)
-            for line in stdout_data.decode("utf-8", errors="ignore").splitlines():
-                parts = line.strip().split(None, 3)
-                if len(parts) >= 3:
-                    u_name = parts[0].strip()
-                    try:
-                        c_val = float(parts[1])
-                        m_kb = int(parts[2])
-                    except (ValueError, IndexError):
-                        continue
-                    
-                    if u_name not in user_proc_stats:
-                        user_proc_stats[u_name] = {"cpu": 0.0, "rss_bytes": 0}
-                    user_proc_stats[u_name]["cpu"] += c_val
-                    user_proc_stats[u_name]["rss_bytes"] += m_kb * 1024
+            domain_targets = {
+                domain_to_linux_user(r_item["domain_name"]): (r_item["user_id"] or 1)
+                for r_item in rows
+            }
+            now_mono = time.monotonic()
+            prev_snap = _DOMAIN_CPU_PREV_STATE
+            if prev_snap is None or (now_mono - prev_snap["ts"]) < 0.15 or (now_mono - prev_snap["ts"]) > 15.0:
+                prev_snap = _sample_linux_domain_metrics(domain_targets)
+                await asyncio.sleep(0.2)
 
-                    cmd_args = parts[3] if len(parts) > 3 else ""
-                    if cmd_args and ("lsphp" in cmd_args or "pool" in cmd_args):
-                        for r_item in rows:
-                            iso_u = domain_to_linux_user(r_item["domain_name"])
-                            if iso_u != u_name and iso_u in cmd_args:
-                                if iso_u not in user_proc_stats:
-                                    user_proc_stats[iso_u] = {"cpu": 0.0, "rss_bytes": 0}
-                                user_proc_stats[iso_u]["cpu"] += c_val
-                                user_proc_stats[iso_u]["rss_bytes"] += m_kb * 1024
+            curr_snap = _sample_linux_domain_metrics(domain_targets)
+            _DOMAIN_CPU_PREV_STATE = curr_snap
+
+            dt = max(0.05, curr_snap["ts"] - prev_snap["ts"])
+            clk_tck = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
+            max_cpu_total = float((os.cpu_count() or 1) * 100)
+
+            ticks_by_user = {}
+            rss_by_user = {}
+            prev_procs = prev_snap["procs"]
+            for pid, (u_name, ticks, rss_bytes) in curr_snap["procs"].items():
+                rss_by_user[u_name] = rss_by_user.get(u_name, 0) + rss_bytes
+                prev_entry = prev_procs.get(pid)
+                if prev_entry is not None and ticks >= prev_entry[1]:
+                    delta_ticks = ticks - prev_entry[1]
+                else:
+                    delta_ticks = ticks
+                ticks_by_user[u_name] = ticks_by_user.get(u_name, 0) + delta_ticks
+
+            for iso_u in domain_targets:
+                proc_cpu = ((ticks_by_user.get(iso_u, 0) / clk_tck) / dt) * 100.0
+                cg_cpu = 0.0
+                if iso_u in curr_snap["cgroups"] and iso_u in prev_snap["cgroups"]:
+                    curr_us = curr_snap["cgroups"][iso_u]
+                    prev_us = prev_snap["cgroups"][iso_u]
+                    if curr_us >= prev_us:
+                        cg_cpu = (((curr_us - prev_us) / 1_000_000.0) / dt) * 100.0
+                real_cpu_pct = min(max_cpu_total, max(proc_cpu, cg_cpu))
+                user_proc_stats[iso_u] = {
+                    "cpu": real_cpu_pct,
+                    "rss_bytes": rss_by_user.get(iso_u, 0),
+                }
         except Exception:
             pass
 

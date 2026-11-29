@@ -73,12 +73,11 @@
                             <!-- Backups Table -->
                             <div class="bg-surface-subtle rounded-xl border border-default overflow-hidden shadow-xl w-full">
                                 <div class="overflow-x-auto">
-                                    <table class="w-full text-left text-xs min-w-[860px]">
+                                    <table class="w-full text-left text-xs min-w-[740px]">
                                         <thead>
                                             <tr class="border-b border-default text-slate-400 font-medium text-[11.5px] bg-surface-subtle">
                                                 <th class="py-3 px-4">Website / Snapshot</th>
                                                 <th class="py-3 px-3">Chế Độ</th>
-                                                <th class="py-3 px-3">Thành Phần Sao Lưu</th>
                                                 <th class="py-3 px-3">Lưu Trữ</th>
                                                 <th class="py-3 px-3 text-right">Dung Lượng</th>
                                                 <th class="py-3 px-3 text-center">Trạng Thái</th>
@@ -101,18 +100,6 @@
                                                         class="px-2 py-0.5 rounded text-[10.5px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
                                                         FULL
                                                     </span>
-                                                </td>
-                                                <td class="py-3 px-3">
-                                                    <div v-if="b.manifest && b.manifest.components" class="flex flex-wrap gap-1">
-                                                        <span v-if="b.manifest.components.package_config?.available" class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px] border border-slate-700">Gói</span>
-                                                        <span v-if="b.manifest.components.domain_config?.available" class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px] border border-slate-700">Tên miền</span>
-                                                        <span v-if="b.manifest.components.files?.available" class="px-1.5 py-0.5 rounded bg-sky-900/40 text-sky-300 text-[10px] border border-sky-700/40">Files</span>
-                                                        <span v-if="(b.manifest.components.databases || []).length > 0" class="px-1.5 py-0.5 rounded bg-amber-900/40 text-amber-300 text-[10px] border border-amber-700/40">
-                                                            {{ b.manifest.components.databases.length }} DB
-                                                        </span>
-                                                        <span v-if="b.manifest.components.crons?.available" class="px-1.5 py-0.5 rounded bg-indigo-900/40 text-indigo-300 text-[10px] border border-indigo-700/40">Cron</span>
-                                                    </div>
-                                                    <span v-else class="text-[11px] text-slate-500">Web + DB (v1)</span>
                                                 </td>
                                                 <td class="py-3 px-3 whitespace-nowrap">
                                                     <span v-if="b.storage_type === 'system'"
@@ -153,7 +140,7 @@
                                                 </td>
                                             </tr>
                                             <tr v-if="backupsList.length === 0">
-                                                <td colspan="8" class="py-12 text-center text-slate-500">
+                                                <td colspan="7" class="py-12 text-center text-slate-500">
                                                     <div class="text-3xl mb-2">📦</div>
                                                     <div class="font-medium text-slate-400">Chưa có bản sao lưu nào</div>
                                                     <div class="text-[11px] text-slate-500 mt-1">Bấm "Tạo Bản Sao Lưu Mới" để tạo snapshot đầu tiên cho website của bạn.</div>
