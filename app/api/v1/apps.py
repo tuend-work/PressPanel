@@ -2182,7 +2182,8 @@ async def rewrite_webserver_config(
         except Exception as rwe:
             backup_notes.append(f"Lưu ý rewrite gốc: {str(rwe)}")
 
-        # 3. Tạo lại từng Vhost theo template chuẩn
+        # 3. Tạo lại từng Vhost theo template chuẩn (chỉ ghi config, restart service hàng loạt ở bước 4)
+        fpm_services = []
         for row in domains:
             try:
                 d_name = row["domain_name"]
@@ -2190,6 +2191,8 @@ async def rewrite_webserver_config(
                 import re
                 u_name = re.sub(r"[^a-z0-9]", "", d_name)[:30] or hosting_u
                 php_ver = row["php_version"] or "8.2"
+                if ws == "nginx":
+                    fpm_services.append(f"presspanel-php{php_ver}-fpm@{u_name}.service")
 
                 success = False
                 err_msg = ""
@@ -2233,11 +2236,14 @@ async def rewrite_webserver_config(
             except Exception as pma_e:
                 backup_notes.append(f"Lưu ý đồng bộ phpMyAdmin ({ws}): {str(pma_e)}")
 
-        # 4. Khởi động lại Web Server tương ứng và đảm bảo trạng thái hoạt động
+        # 4. Khởi động lại Web Server & các PHP-FPM pool hàng loạt 1 lần ở cuối
         gatekeeper_bin = f"{WPC_BASE}/bin/app"
         if ws == "nginx":
             ngx_svc = resolve_app_service("nginx")
             try:
+                if fpm_services:
+                    svc_args = " ".join(fpm_services)
+                    subprocess.run(["sudo", "bash", "-c", f"systemctl daemon-reload 2>/dev/null || true; systemctl restart {svc_args} 2>/dev/null || true"], check=False)
                 subprocess.run(["sudo", "bash", "-c", f"systemctl is-enabled --quiet {ngx_svc} 2>/dev/null || systemctl enable {ngx_svc}"], check=False)
                 test_cmd = ["sudo", "nginx", "-t"]
                 if os.path.exists("/usr/local/openresty/nginx/sbin/nginx"):

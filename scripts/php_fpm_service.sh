@@ -319,14 +319,14 @@ EOF
         # Tương thích ngược: tạo symlink wpc-php... trỏ về presspanel-php...
         [ -L "/etc/systemd/system/wpc-php${PHP_VER}-fpm@.service" ] || ln -sf "$TEMPLATE_FILE" "/etc/systemd/system/wpc-php${PHP_VER}-fpm@.service" 2>/dev/null || true
 
-        # 4. Kích hoạt và nạp lại daemon (chỉ chạy khi cần thiết)
-        [ "$NEED_DAEMON_RELOAD" -eq 1 ] && systemctl daemon-reload 2>/dev/null || true
-        systemctl is-enabled --quiet "$SVC_NAME" 2>/dev/null || systemctl enable "$SVC_NAME" 2>/dev/null || true
-
-        SOCKET_READY=0
-        if [ "${SKIP_RELOAD:-0}" = "1" ] && [ -S "$SOCK_FILE" ] && systemctl is-active --quiet "$SVC_NAME" 2>/dev/null; then
+        # 4. Kích hoạt và nạp lại daemon (nếu SKIP_RELOAD=1 thì chỉ ghi config & enable, caller sẽ restart hàng loạt ở cuối)
+        if [ "${SKIP_RELOAD:-0}" = "1" ]; then
+            systemctl is-enabled --quiet "$SVC_NAME" 2>/dev/null || systemctl enable "$SVC_NAME" 2>/dev/null || true
             SOCKET_READY=1
         else
+            [ "$NEED_DAEMON_RELOAD" -eq 1 ] && systemctl daemon-reload 2>/dev/null || true
+            systemctl is-enabled --quiet "$SVC_NAME" 2>/dev/null || systemctl enable "$SVC_NAME" 2>/dev/null || true
+            SOCKET_READY=0
             rm -f "$SOCK_FILE" 2>/dev/null || true
             systemctl restart "$SVC_NAME" 2>/dev/null || true
             # 5. Kiểm tra socket riêng có được sinh ra thành công hay không
