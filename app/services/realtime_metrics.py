@@ -33,8 +33,35 @@ def _get_lock() -> asyncio.Lock:
     return _SAMPLER_LOCK
 
 
+def _read_proc_mem_parts(pdir: str, rss_bytes: int, page_size: int) -> Tuple[Optional[int], int, int]:
+    """Tra ve (pss_bytes_or_None, private_bytes, shared_bytes) de tranh cong trung Shared OPcache."""
+    try:
+        with open(f"{pdir}/smaps_rollup", "r", encoding="utf-8", errors="ignore") as mf:
+            for line in mf:
+                if line.startswith("Pss:"):
+                    parts = line.split()
+                    if len(parts) >= 2 and parts[1].isdigit():
+                        return int(parts[1]) * 1024, 0, 0
+    except Exception:
+        pass
+
+    try:
+        with open(f"{pdir}/statm", "r", encoding="utf-8", errors="ignore") as smf:
+            parts = smf.read().split()
+            if len(parts) >= 3:
+                res_pages = int(parts[1])
+                shr_pages = int(parts[2])
+                priv_bytes = max(0, res_pages - shr_pages) * page_size
+                shr_bytes = max(0, shr_pages) * page_size
+                return None, priv_bytes, shr_bytes
+    except Exception:
+        pass
+
+    return None, rss_bytes, 0
+
+
 def _read_raw_linux_sample() -> Dict[str, Any]:
-    """Quet 1 luot /proc/<pid>/stat, cgroup v2 (cpu.stat + memory.current) va psutil."""
+    """Quet 1 luot /proc/<pid>/stat, smaps_rollup/statm, cgroup v2 va psutil."""
     server_cpu_pct = 0.0
     try:
         import psutil
@@ -44,7 +71,7 @@ def _read_raw_linux_sample() -> Dict[str, Any]:
     except Exception:
         pass
 
-    procs: Dict[int, Tuple[str, int, int]] = {}  # pid -> (username, ticks, rss_bytes)
+    procs: Dict[int, Tuple[str, int, int, Optional[int], int, int]] = {}  # pid -> (user, ticks, rss, pss, priv, shr)
     cgroups_cpu: Dict[str, int] = {}
     cgroups_mem: Dict[str, int] = {}
 
@@ -112,7 +139,8 @@ def _read_raw_linux_sample() -> Dict[str, Any]:
                     except Exception:
                         pass
 
-                procs[pid] = (target_user, ticks, rss_bytes)
+                pss_b, priv_b, shr_b = _read_proc_mem_parts(pdir, rss_bytes, page_size)
+                procs[pid] = (target_user, ticks, rss_bytes, pss_b, priv_b, shr_b)
             except (FileNotFoundError, ProcessLookupError, PermissionError, ValueError):
                 continue
     except Exception:
@@ -161,12 +189,19 @@ def _compute_snapshot(prev_raw: Dict[str, Any], curr_raw: Dict[str, Any]) -> Dic
     max_cpu_total = float((os.cpu_count() or 1) * 100)
 
     ticks_by_user: Dict[str, int] = {}
-    rss_by_user: Dict[str, int] = {}
+    pss_sum_by_user: Dict[str, int] = {}
+    priv_sum_by_user: Dict[str, int] = {}
+    shr_max_by_user: Dict[str, int] = {}
     pids_by_user: Dict[str, List[str]] = {}
     prev_procs = prev_raw["procs"]
 
-    for pid, (u_name, ticks, rss_bytes) in curr_raw["procs"].items():
-        rss_by_user[u_name] = rss_by_user.get(u_name, 0) + rss_bytes
+    for pid, (u_name, ticks, rss_bytes, pss_b, priv_b, shr_b) in curr_raw["procs"].items():
+        if pss_b is not None:
+            pss_sum_by_user[u_name] = pss_sum_by_user.get(u_name, 0) + pss_b
+        else:
+            priv_sum_by_user[u_name] = priv_sum_by_user.get(u_name, 0) + priv_b
+            if shr_b > shr_max_by_user.get(u_name, 0):
+                shr_max_by_user[u_name] = shr_b
         pids_by_user.setdefault(u_name, []).append(str(pid))
         prev_entry = prev_procs.get(pid)
         if prev_entry is not None and ticks >= prev_entry[1]:
@@ -186,10 +221,11 @@ def _compute_snapshot(prev_raw: Dict[str, Any], curr_raw: Dict[str, Any]) -> Dic
         if curr_us is not None and prev_us is not None and curr_us >= prev_us:
             cg_cpu = (((curr_us - prev_us) / 1_000_000.0) / dt) * 100.0
 
+        eff_mem_bytes = pss_sum_by_user.get(u_name, 0) + priv_sum_by_user.get(u_name, 0) + shr_max_by_user.get(u_name, 0)
         eff_cpu = round(min(max_cpu_total, max(proc_cpu, cg_cpu)), 1)
         users_out[u_name] = {
             "cpu_pct": eff_cpu,
-            "rss_bytes": rss_by_user.get(u_name, 0),
+            "rss_bytes": eff_mem_bytes,
             "cgroup_mem_bytes": curr_raw["cgroups_mem"].get(u_name, 0),
             "pids": pids_by_user.get(u_name, []),
         }
