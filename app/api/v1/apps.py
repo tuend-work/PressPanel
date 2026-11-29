@@ -2323,6 +2323,7 @@ async def rewrite_webserver_config(
 
 class SwitchWebserverRequest(BaseModel):
     webserver: str  # ols | nginx
+    rewrite_config: bool = True
 
 
 @router.post("/switch-webserver")
@@ -2331,8 +2332,9 @@ async def switch_webserver(
     current_user: dict = Depends(get_current_user)
 ):
     """
-    Chuyển đổi Webserver chính chiếm giữ port 80 & 443 (OpenLiteSpeed hoặc Nginx)
-    và tự động nạp/tái tạo toàn bộ VirtualHost cho tất cả websites.
+    Chuyển đổi Webserver chính chiếm giữ port 80 & 443 (OpenLiteSpeed hoặc Nginx).
+    Nếu rewrite_config=True: sao lưu & tái tạo toàn bộ VirtualHost.
+    Nếu rewrite_config=False: chỉ tắt webserver còn lại và bật webserver được chọn để giảm downtime.
     """
     if current_user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Chỉ quản trị viên mới có quyền chuyển đổi máy chủ Web chính.")
@@ -2340,14 +2342,85 @@ async def switch_webserver(
     if ws not in ["ols", "nginx"]:
         raise HTTPException(status_code=400, detail="Chỉ hỗ trợ chuyển đổi giữa OpenLiteSpeed ('ols') và Nginx ('nginx').")
 
-    rewrite_req = RewriteConfigRequest(webserver=ws)
-    res = await rewrite_webserver_config(req=rewrite_req, current_user=current_user)
     ws_name = "OpenLiteSpeed" if ws == "ols" else "Nginx"
+    if req.rewrite_config:
+        rewrite_req = RewriteConfigRequest(webserver=ws)
+        res = await rewrite_webserver_config(req=rewrite_req, current_user=current_user)
+        return {
+            "status": res.get("status", "ok"),
+            "primary_webserver": ws,
+            "message": f"Đã kích hoạt và chuyển đổi máy chủ Web chính (Port 80/443) sang {ws_name} thành công!",
+            "details": res.get("details", {})
+        }
+
+    # Chế độ chuyển nhanh (không rewrite config): tắt webserver khác và bật webserver được chọn
+    gatekeeper_bin = f"{WPC_BASE}/bin/app"
+    if ws == "nginx":
+        ngx_svc = resolve_app_service("nginx")
+        subprocess.run([
+            "sudo", "bash", "-c",
+            "if pgrep -x litespeed >/dev/null 2>&1 || pgrep -x lshttpd >/dev/null 2>&1 || systemctl is-active --quiet lshttpd 2>/dev/null || systemctl is-active --quiet lsws 2>/dev/null; then "
+            "/usr/local/lsws/bin/lswsctrl stop 2>/dev/null || true; "
+            "systemctl stop lshttpd lsws 2>/dev/null || true; "
+            "pkill -9 -f openlitespeed 2>/dev/null || true; pkill -9 -f lshttpd 2>/dev/null || true; "
+            "pkill -9 -f lsphp 2>/dev/null || true; pkill -9 -f lscgid 2>/dev/null || true; "
+            "rm -rf /tmp/lshttpd/*.sock 2>/dev/null || true; fi; "
+            "systemctl is-enabled --quiet lshttpd 2>/dev/null && systemctl disable lshttpd 2>/dev/null || true; "
+            "systemctl is-enabled --quiet lsws 2>/dev/null && systemctl disable lsws 2>/dev/null || true; "
+            "for u_conf in /etc/php/*/fpm/users/*.conf; do "
+            "[ -f \"$u_conf\" ] || continue; "
+            "u_n=$(basename \"$u_conf\" .conf); p_v=$(echo \"$u_conf\" | awk -F'/' '{print $(NF-3)}'); "
+            "systemctl start \"presspanel-php${p_v}-fpm@${u_n}.service\" 2>/dev/null || true; "
+            "done; "
+            f"systemctl is-enabled --quiet {ngx_svc} 2>/dev/null || systemctl enable {ngx_svc} 2>/dev/null || true"
+        ], check=False)
+        restarted = False
+        if os.path.isfile(gatekeeper_bin):
+            p_res = subprocess.run([gatekeeper_bin, "service", "restart", ngx_svc], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            restarted = (p_res.returncode == 0)
+        if not restarted:
+            subprocess.run(["sudo", "systemctl", "restart", ngx_svc], check=False)
+    else:
+        ngx_svc = resolve_app_service("nginx")
+        subprocess.run([
+            "sudo", "bash", "-c",
+            f"systemctl stop {ngx_svc} nginx openresty 2>/dev/null || true; "
+            f"systemctl is-enabled --quiet {ngx_svc} 2>/dev/null && systemctl disable {ngx_svc} 2>/dev/null || true; "
+            "systemctl is-enabled --quiet lshttpd 2>/dev/null || systemctl enable lshttpd 2>/dev/null || true"
+        ], check=False)
+        restarted = False
+        if os.path.isfile(gatekeeper_bin):
+            p1 = subprocess.run([gatekeeper_bin, "service", "restart", "lshttpd"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            p2 = subprocess.run([gatekeeper_bin, "service", "restart", "lsws"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            restarted = (p1.returncode == 0 or p2.returncode == 0)
+        if not restarted:
+            subprocess.run(["sudo", "bash", "-c", "systemctl restart lshttpd 2>/dev/null || /usr/local/lsws/bin/lswsctrl restart 2>/dev/null || true"], check=False)
+
+    # Cập nhật default_webserver trong presspanel.conf / wpc.conf
+    import re as _re
+    for cfg_file in [
+        "/opt/presspanel/conf/presspanel.conf",
+        os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../conf/presspanel.conf")),
+        os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../conf/wpc.conf")),
+    ]:
+        if os.path.isfile(cfg_file):
+            try:
+                with open(cfg_file, "r", encoding="utf-8") as f:
+                    c_data = f.read()
+                if "default_webserver=" in c_data:
+                    c_data = _re.sub(r"^default_webserver=.*$", f"default_webserver={ws}", c_data, flags=_re.MULTILINE)
+                else:
+                    c_data += f"\ndefault_webserver={ws}\n"
+                with open(cfg_file, "w", encoding="utf-8") as f:
+                    f.write(c_data)
+            except Exception:
+                pass
+
     return {
-        "status": res.get("status", "ok"),
+        "status": "ok",
         "primary_webserver": ws,
-        "message": f"Đã kích hoạt và chuyển đổi máy chủ Web chính (Port 80/443) sang {ws_name} thành công!",
-        "details": res.get("details", {})
+        "message": f"Đã tắt webserver cũ và bật {ws_name} thành công (không rewrite cấu hình, giảm thiểu downtime)!",
+        "details": {"fast_switch": True}
     }
 
 

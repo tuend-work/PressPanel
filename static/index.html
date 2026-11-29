@@ -2067,14 +2067,39 @@ geo $limit_rate {
                 const primaryWebserver = ref('ols');
                 const switchingWebserver = ref(false);
 
+                const askWebserverRewriteChoice = async (wsId) => {
+                    const wsName = wsId === 'ols' ? 'OpenLiteSpeed (LSWS)' : (wsId === 'nginx' ? 'Nginx Web Server' : wsId.toUpperCase());
+                    if (typeof Swal !== 'undefined') {
+                        const result = await Swal.fire({
+                            title: `Chuyển / Bật ${wsName}`,
+                            html: `<div class="text-sm text-left space-y-2">
+                                <p>Bạn có muốn <b>Rewrite All Config</b> (tái tạo toàn bộ VirtualHost cho tất cả website) sang <b>${wsName}</b> không?</p>
+                                <p class="text-xs text-slate-400">• Chọn <b>Không</b> để chỉ tắt webserver khác và bật ${wsName} ngay (giảm thiểu downtime).</p>
+                            </div>`,
+                            icon: 'question',
+                            showCancelButton: true,
+                            showDenyButton: true,
+                            confirmButtonText: 'Có, Rewrite All Config',
+                            denyButtonText: 'Không, chỉ bật Webserver',
+                            cancelButtonText: 'Hủy',
+                            confirmButtonColor: '#2563eb',
+                            denyButtonColor: '#059669'
+                        });
+                        if (result.isDismissed) return null;
+                        return result.isConfirmed;
+                    }
+                    return confirm(`Bạn có muốn REWRITE ALL CONFIG sang ${wsName} không?\n- OK: Tái tạo toàn bộ config.\n- Cancel: Chỉ tắt webserver khác và bật ${wsName}.`);
+                };
+
                 const handleSwitchPrimaryWebserver = async (targetWs) => {
                     const wsId = (targetWs || '').toLowerCase().trim();
                     const wsName = wsId === 'ols' ? 'OpenLiteSpeed (LSWS)' : (wsId === 'nginx' ? 'Nginx Web Server' : wsId.toUpperCase());
-                    if (!confirm(`Bạn có chắc chắn muốn KÍCH HOẠT ${wsName} làm máy chủ Web chính (Port 80 & 443)?\n\n- Webserver cũ sẽ được dừng để giải phóng cổng 80/443.\n- Toàn bộ VirtualHost của các website sẽ được tự động đồng bộ và nạp lại sang ${wsName}.`)) {
-                        return;
-                    }
+                    const rewriteChoice = await askWebserverRewriteChoice(wsId);
+                    if (rewriteChoice === null) return;
                     switchingWebserver.value = true;
-                    showAlert(`Đang chuyển đổi máy chủ Web chính sang ${wsName}... Vui lòng đợi trong giây lát!`);
+                    showAlert(rewriteChoice
+                        ? `Đang chuyển sang ${wsName} và tái tạo toàn bộ cấu hình... Vui lòng đợi!`
+                        : `Đang tắt webserver cũ và bật ${wsName} (giảm thiểu downtime)...`);
                     try {
                         const res = await fetch('/api/v1/apps/switch-webserver', {
                             method: 'POST',
@@ -2082,7 +2107,7 @@ geo $limit_rate {
                                 'Content-Type': 'application/json',
                                 'Authorization': `Bearer ${token.value}`
                             },
-                            body: JSON.stringify({ webserver: wsId })
+                            body: JSON.stringify({ webserver: wsId, rewrite_config: rewriteChoice })
                         });
                         const data = await res.json();
                         if (res.ok) {
@@ -2449,6 +2474,11 @@ geo $limit_rate {
                 };
 
                 const handleAppAction = async (appId, action, customVersion = null) => {
+                    // Khi bật (start) Webserver (OLS hoặc Nginx), hỏi có muốn Rewrite All Config hay chỉ bật nhanh
+                    if (action === 'start' && ['ols', 'nginx'].includes(appId)) {
+                        await handleSwitchPrimaryWebserver(appId);
+                        return;
+                    }
                     if (action === 'install' || action === 'reinstall') {
                         installingAppId.value = appId;
                         if (!activeInstallingAppIds.value.includes(appId)) {
@@ -2477,10 +2507,6 @@ geo $limit_rate {
                         const data = await res.json();
                         if (res.ok) {
                             showAlert(data.message || 'Thực thi thành công!');
-                            // Nếu vừa khởi động (start/restart) Webserver (OLS hoặc Nginx), tự động đồng bộ cấu hình VirtualHost cho toàn bộ websites
-                            if (['start', 'restart'].includes(action) && ['ols', 'nginx'].includes(appId)) {
-                                handleRewriteWebserverConfig(appId);
-                            }
                             fetchTasks();
                             setTimeout(async () => {
                                 await fetchAppsList();
