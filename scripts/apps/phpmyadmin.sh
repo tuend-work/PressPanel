@@ -265,19 +265,38 @@ EOF
         # Cài đặt bổ sung module PHP cần thiết (mysqli, mbstring) cho cả PHP-FPM và OpenLiteSpeed LSPHP
         ACTIVE_PHP=$(detect_php_version)
         OLS_LSPHP=$(detect_ols_lsphp)
-        echo "[+] Đảm bảo các module PHP thiết yếu (mysqli, mbstring) cho PHP $ACTIVE_PHP và OLS $OLS_LSPHP..."
-        if command -v apt-get &>/dev/null; then
+        if [ "${SKIP_APT:-0}" != "1" ] && command -v apt-get &>/dev/null; then
             export DEBIAN_FRONTEND=noninteractive
-            apt-get install -y "php${ACTIVE_PHP}-mysql" "php${ACTIVE_PHP}-mbstring" "php${ACTIVE_PHP}-xml" "php${ACTIVE_PHP}-curl" "php${ACTIVE_PHP}-zip" 2>/dev/null || true
-            command -v phpenmod &>/dev/null && phpenmod -v "$ACTIVE_PHP" mysqlnd mysqli pdo_mysql mbstring xml curl zip 2>/dev/null || true
+            PHP_BIN=$(command -v "php${ACTIVE_PHP}" || command -v php || echo "")
+            NEED_FPM_APT=0
+            if [ -n "$PHP_BIN" ]; then
+                MODS=$($PHP_BIN -m 2>/dev/null | tr '[:upper:]' '[:lower:]')
+                for req_mod in mysqli mbstring xml curl zip; do
+                    if ! echo "$MODS" | grep -qx "$req_mod"; then
+                        NEED_FPM_APT=1
+                        break
+                    fi
+                done
+            else
+                NEED_FPM_APT=1
+            fi
+            if [ "$NEED_FPM_APT" -eq 1 ]; then
+                echo "[+] Đảm bảo các module PHP thiết yếu (mysqli, mbstring) cho PHP $ACTIVE_PHP..."
+                apt-get install -y "php${ACTIVE_PHP}-mysql" "php${ACTIVE_PHP}-mbstring" "php${ACTIVE_PHP}-xml" "php${ACTIVE_PHP}-curl" "php${ACTIVE_PHP}-zip" 2>/dev/null || true
+                command -v phpenmod &>/dev/null && phpenmod -v "$ACTIVE_PHP" mysqlnd mysqli pdo_mysql mbstring xml curl zip 2>/dev/null || true
+            fi
             if [ -d "/usr/local/lsws" ]; then
                 for lsp_name in "$OLS_LSPHP" lsphp83 lsphp82 lsphp81 lsphp84; do
                     if [ -d "/usr/local/lsws/$lsp_name" ] || [ "$lsp_name" = "$OLS_LSPHP" ]; then
+                        LSP_BIN="/usr/local/lsws/${lsp_name}/bin/php"
+                        if [ -x "$LSP_BIN" ] && "$LSP_BIN" -m 2>/dev/null | grep -qi "^mysqli$"; then
+                            continue
+                        fi
                         apt-get install -y "${lsp_name}-mysql" "${lsp_name}-mbstring" "${lsp_name}-curl" "${lsp_name}-zip" "${lsp_name}-xml" "${lsp_name}-json" 2>/dev/null || true
                     fi
                 done
             fi
-        elif command -v dnf &>/dev/null || command -v yum &>/dev/null; then
+        elif [ "${SKIP_APT:-0}" != "1" ] && (command -v dnf &>/dev/null || command -v yum &>/dev/null); then
             PKG_MGR="dnf"
             command -v dnf &>/dev/null || PKG_MGR="yum"
             $PKG_MGR install -y php-mysqlnd php-mysqli php-mbstring php-xml php-curl php-zip php-json 2>/dev/null || true

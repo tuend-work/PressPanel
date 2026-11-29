@@ -2205,7 +2205,7 @@ async def rewrite_webserver_config(
 
                 # Fallback trực tiếp sudo script
                 if not success and os.path.isfile(script_vhost):
-                    proc = subprocess.run(["sudo", script_vhost, "add", u_name, d_name, ws, php_ver, hosting_u],
+                    proc = subprocess.run(["sudo", "env", "SKIP_RELOAD=1", script_vhost, "add", u_name, d_name, ws, php_ver, hosting_u],
                                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
                     if proc.returncode == 0:
                         success = True
@@ -2230,7 +2230,7 @@ async def rewrite_webserver_config(
             or os.path.isfile("/etc/nginx/conf.d/00_phpmyadmin.conf")
         ):
             try:
-                subprocess.run(["sudo", "bash", pma_script, "install", "latest", ws], timeout=120, check=False)
+                subprocess.run(["sudo", "env", "SKIP_APT=1", "bash", pma_script, "install", "latest", ws], timeout=120, check=False)
             except Exception as pma_e:
                 backup_notes.append(f"Lưu ý đồng bộ phpMyAdmin ({ws}): {str(pma_e)}")
 

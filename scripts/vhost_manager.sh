@@ -563,7 +563,9 @@ EOF
                     chmod 644 "$OLS_MAIN_CONF" 2>/dev/null || true
                 fi
 
-                /usr/local/lsws/bin/lswsctrl restart 2>/dev/null || systemctl restart lsws 2>/dev/null || systemctl restart lshttpd 2>/dev/null || true
+                if [ "${SKIP_RELOAD:-0}" != "1" ]; then
+                    /usr/local/lsws/bin/lswsctrl restart 2>/dev/null || systemctl restart lsws 2>/dev/null || systemctl restart lshttpd 2>/dev/null || true
+                fi
                 TARGET_CG_USER="${HOSTING_USER:-$USERNAME}"
                 (sleep 1 && (/opt/presspanel/bin/cgroup sync "$TARGET_CG_USER" 2>/dev/null || /opt/presspanel/bin/cgroup sync "$TARGET_CG_USER" 2>/dev/null || true)
                 for lscg in /usr/local/lsws/lsns/bin/lscgctl /usr/local/lsws/bin/lscgctl; do
@@ -641,7 +643,7 @@ EOF
                     if nginx -V 2>&1 | grep -q -- "with-http_v3_module"; then
                         HAS_HTTP3=1
                     fi
-                    if [ "$HAS_HTTP3" -eq 0 ] || ! nginx -t 2>/dev/null; then
+                    if [ "$HAS_HTTP3" -eq 0 ] || { [ "${SKIP_RELOAD:-0}" != "1" ] && ! nginx -t 2>/dev/null; }; then
                         # Nếu Nginx không hỗ trợ ngx_http_v3_module (quic) hoặc gây lỗi cú pháp
                         sed -i '/quic;/d' "/etc/nginx/conf.d/$DOMAIN.conf" 2>/dev/null || true
                         sed -i '/quic/d' "/etc/nginx/conf.d/$DOMAIN.conf" 2>/dev/null || true
@@ -649,14 +651,16 @@ EOF
                         sed -i '/Alt-Svc/d' "/etc/nginx/conf.d/$DOMAIN.conf" 2>/dev/null || true
                         sed -i '/QUIC-Status/d' "/etc/nginx/conf.d/$DOMAIN.conf" 2>/dev/null || true
                     fi
-                    if ! nginx -t 2>/dev/null; then
-                        # Nếu Nginx cũ không hỗ trợ directive "http2 on;"
-                        sed -i '/http2[[:space:]]\+on;/d' "/etc/nginx/conf.d/$DOMAIN.conf" 2>/dev/null || true
-                        sed -i 's/listen 443 ssl;/listen 443 ssl http2;/g' "/etc/nginx/conf.d/$DOMAIN.conf" 2>/dev/null || true
-                        sed -i 's/listen \[::\]:443 ssl;/listen [::]:443 ssl http2;/g' "/etc/nginx/conf.d/$DOMAIN.conf" 2>/dev/null || true
-                    fi
+                    if [ "${SKIP_RELOAD:-0}" != "1" ]; then
+                        if ! nginx -t 2>/dev/null; then
+                            # Nếu Nginx cũ không hỗ trợ directive "http2 on;"
+                            sed -i '/http2[[:space:]]\+on;/d' "/etc/nginx/conf.d/$DOMAIN.conf" 2>/dev/null || true
+                            sed -i 's/listen 443 ssl;/listen 443 ssl http2;/g' "/etc/nginx/conf.d/$DOMAIN.conf" 2>/dev/null || true
+                            sed -i 's/listen \[::\]:443 ssl;/listen [::]:443 ssl http2;/g' "/etc/nginx/conf.d/$DOMAIN.conf" 2>/dev/null || true
+                        fi
 
-                    nginx -t 2>/dev/null && (nginx -s reload 2>/dev/null || systemctl reload nginx 2>/dev/null || systemctl restart nginx 2>/dev/null || true)
+                        nginx -t 2>/dev/null && (nginx -s reload 2>/dev/null || systemctl reload nginx 2>/dev/null || systemctl restart nginx 2>/dev/null || true)
+                    fi
             fi
         fi
 
@@ -970,7 +974,9 @@ EOF_RW
                 fi
 
                 # Khởi động lại OLS để nhận cấu hình tức thì
-                /usr/local/lsws/bin/lswsctrl restart 2>/dev/null || systemctl restart lsws 2>/dev/null || systemctl restart lshttpd 2>/dev/null || true
+                if [ "${SKIP_RELOAD:-0}" != "1" ]; then
+                    /usr/local/lsws/bin/lswsctrl restart 2>/dev/null || systemctl restart lsws 2>/dev/null || systemctl restart lshttpd 2>/dev/null || true
+                fi
                 TARGET_CG_USER="${HOSTING_USER:-$USERNAME}"
                 (sleep 1 && (/opt/presspanel/bin/cgroup sync "$TARGET_CG_USER" 2>/dev/null || /opt/presspanel/bin/cgroup sync "$TARGET_CG_USER" 2>/dev/null || true)
                 for lscg in /usr/local/lsws/lsns/bin/lscgctl /usr/local/lsws/bin/lscgctl; do
@@ -1098,7 +1104,9 @@ EOF_OLS_SUSP
                 chmod 755 "$VH_DIR" 2>/dev/null || true
                 chmod 644 "$VH_DIR/vhconf.conf" 2>/dev/null || true
                 chown -R lsadm:lsadm "$VH_DIR" 2>/dev/null || true
-                /usr/local/lsws/bin/lswsctrl restart 2>/dev/null || systemctl restart lsws 2>/dev/null || systemctl restart lshttpd 2>/dev/null || true
+                if [ "${SKIP_RELOAD:-0}" != "1" ]; then
+                    /usr/local/lsws/bin/lswsctrl restart 2>/dev/null || systemctl restart lsws 2>/dev/null || systemctl restart lshttpd 2>/dev/null || true
+                fi
             fi
         fi
 
@@ -1263,7 +1271,9 @@ EOF_NGX_SUSP
                 mkdir -p /tmp/lshttpd && chmod 1777 /tmp/lshttpd 2>/dev/null || true
 
                 # Khởi động lại OLS
-                /usr/local/lsws/bin/lswsctrl restart 2>/dev/null || systemctl restart lsws 2>/dev/null || systemctl restart lshttpd 2>/dev/null || true
+                if [ "${SKIP_RELOAD:-0}" != "1" ]; then
+                    /usr/local/lsws/bin/lswsctrl restart 2>/dev/null || systemctl restart lsws 2>/dev/null || systemctl restart lshttpd 2>/dev/null || true
+                fi
             fi
         fi
 
@@ -1457,7 +1467,9 @@ EOF_NGX_SUSP
                 rm -f "/tmp/lshttpd/lsphp_${USERNAME}.sock" 2>/dev/null || true
 
                 # Khởi động lại / reload OLS
-                /usr/local/lsws/bin/lswsctrl restart 2>/dev/null || systemctl restart lsws 2>/dev/null || systemctl restart lshttpd 2>/dev/null || true
+                if [ "${SKIP_RELOAD:-0}" != "1" ]; then
+                    /usr/local/lsws/bin/lswsctrl restart 2>/dev/null || systemctl restart lsws 2>/dev/null || systemctl restart lshttpd 2>/dev/null || true
+                fi
             fi
         fi
 
@@ -1671,7 +1683,9 @@ EOF_VHSSL
                 
                 # Kích hoạt và khởi động lại lsws
                 systemctl enable lsws 2>/dev/null || systemctl enable lshttpd 2>/dev/null || true
-                /usr/local/lsws/bin/lswsctrl restart 2>/dev/null || systemctl restart lsws 2>/dev/null || systemctl restart lshttpd 2>/dev/null || true
+                if [ "${SKIP_RELOAD:-0}" != "1" ]; then
+                    /usr/local/lsws/bin/lswsctrl restart 2>/dev/null || systemctl restart lsws 2>/dev/null || systemctl restart lshttpd 2>/dev/null || true
+                fi
 
                 # Đảm bảo các vhost OLS đang dùng FastCGI Bridge (như PHP 5.6) có service PHP-FPM hoạt động
                 for vh in /usr/local/lsws/conf/vhosts/*/vhconf.conf; do
