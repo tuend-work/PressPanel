@@ -12,6 +12,27 @@
             theme: {
                 extend: {
                     colors: {
+                        canvas: 'var(--bg-canvas)',
+                        surface: 'var(--bg-surface)',
+                        'surface-subtle': 'var(--bg-surface-subtle)',
+                        'surface-hover': 'var(--bg-surface-hover)',
+                        sidebar: 'var(--bg-sidebar)',
+                        'sidebar-hover': 'var(--bg-sidebar-hover)',
+                        main: 'var(--text-primary)',
+                        sub: 'var(--text-secondary)',
+                        muted: 'var(--text-muted)',
+                        default: 'var(--border-default)',
+                        strong: 'var(--border-strong)',
+                        primary: {
+                            DEFAULT: 'var(--color-primary)',
+                            hover: 'var(--color-primary-hover)',
+                            soft: 'var(--color-primary-soft)'
+                        },
+                        secondary: 'var(--color-secondary)',
+                        success: 'var(--color-success)',
+                        warning: 'var(--color-warning)',
+                        error: 'var(--color-error)',
+                        info: 'var(--color-info)',
                         presspanel: {
                             50: '#f0f5ff',
                             100: '#e5edff',
@@ -21,7 +42,7 @@
                             sidebar: '#0d1624',
                             sidebarHover: '#152236',
                             active: '#2b66ff',
-                            bg: '#f3f6fa',
+                            bg: '#f8fafc',
                             card: '#ffffff'
                         },
                         wpcloud: {
@@ -33,55 +54,42 @@
                             sidebar: '#0d1624',
                             sidebarHover: '#152236',
                             active: '#2b66ff',
-                            bg: '#f3f6fa',
+                            bg: '#f8fafc',
                             card: '#ffffff'
                         }
+                    },
+                    zIndex: {
+                        sticky: '20',
+                        header: '30',
+                        dropdown: '40',
+                        drawer: '50',
+                        modal: '60',
+                        toast: '70'
                     }
                 }
             }
         }
     </script>
+    <!-- Design Tokens & Core Component Styles -->
+    <link rel="stylesheet" href="/static/css/tokens.css?v=0.8.0">
+    <link rel="stylesheet" href="/static/css/components.css?v=0.8.0">
     <!-- Vue 3 CDN (Chạy trực tiếp không cần build npm) -->
     <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
-    <!-- Lucide Icons (Free official icons https://lucide.dev/icons/) - Local first with CDN fallback -->
+    <!-- Lucide Icons -->
     <script src="/static/js/lucide.min.js"></script>
     <script>
         if (typeof lucide === 'undefined') {
             document.write('<script src="https://unpkg.com/lucide@latest"><\/script>');
         }
     </script>
-    <!-- Google Font Inter -->
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
-    <!-- Xterm.js & Addon Fit cho Web Terminal SSH -->
-<script>
-function showAlert(message, type = 'info') {
-    if (typeof Swal !== 'undefined') {
-        Swal.fire({
-            text: message,
-            icon: type,
-            confirmButtonText: 'OK',
-        });
-    } else {
-        alert(message);
-    }
-}
-function showToast(message, type = 'success') {
-    if (typeof Swal !== 'undefined') {
-        Swal.fire({
-            toast: true,
-            position: 'top-end',
-            icon: type,
-            title: message,
-            showConfirmButton: false,
-            timer: 3500,
-            timerProgressBar: true
-        });
-    } else {
-        alert(message);
-    }
-}
-</script>
+    <!-- Google Font Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <!-- PressPanel Core UI Library -->
+    <script src="/static/components/ui/primitives.js?v=0.8.0"></script>
+    <script src="/static/components/ui/forms.js?v=0.8.0"></script>
+    <script src="/static/components/ui/overlays.js?v=0.8.0"></script>
+    <script src="/static/components/ui/index.js?v=0.8.0"></script>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.min.css">
     <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.min.js"></script>
@@ -96,511 +104,6 @@ function showToast(message, type = 'success') {
         })();
     </script>
     <style>
-        /* Design Tokens & Core Typography Scale */
-        :root {
-            --bg-app: #f8fafc;
-            --bg-surface: #ffffff;
-            --text-primary: #0f172a;
-            --border-subtle: #e2e8f0;
-        }
-        html.dark {
-            --bg-app: #0b0f17;
-            --bg-surface: #111827;
-            --text-primary: #f1f5f9;
-            --border-subtle: #1f293d;
-        }
-        html {
-            font-size: 93.75%;
-            -webkit-text-size-adjust: 100%;
-        }
-
-        .text-\[8px\], [class*="text-[8px]"]       { font-size: 0.5rem !important; }
-        .text-\[8\.5px\], [class*="text-[8.5px]"] { font-size: 0.53125rem !important; }
-        .text-\[9px\], [class*="text-[9px]"]       { font-size: 0.5625rem !important; }
-        .text-\[10px\], [class*="text-[10px]"]     { font-size: 0.625rem !important; }
-        .text-\[11px\], [class*="text-[11px]"]     { font-size: 0.6875rem !important; }
-        .text-\[12px\], [class*="text-[12px]"]     { font-size: 0.75rem !important; }
-        .text-\[13px\], [class*="text-[13px]"]     { font-size: 0.8125rem !important; }
-        .text-\[14px\], [class*="text-[14px]"]     { font-size: 0.875rem !important; }
-        .text-\[15px\], [class*="text-[15px]"]     { font-size: 0.9375rem !important; }
-
-        .md\:w-\[220px\], [class*="md:w-[220px]"] { width: 13.75rem !important; }
-        .w-\[70px\], [class*="w-[70px]"]           { width: 4.375rem !important; }
-        .min-w-\[700px\], [class*="min-w-[700px]"] { min-width: 43.75rem !important; }
-        .min-w-\[750px\], [class*="min-w-[750px]"] { min-width: 46.875rem !important; }
-        .min-w-\[760px\], [class*="min-w-[760px]"] { min-width: 47.5rem !important; }
-        .min-w-\[280px\], [class*="min-w-[280px]"] { min-width: 17.5rem !important; }
-        .min-w-\[210px\], [class*="min-w-[210px]"] { min-width: 13.125rem !important; }
-        .min-w-\[190px\], [class*="min-w-[190px]"] { min-width: 11.875rem !important; }
-        .max-w-\[260px\], [class*="max-w-[260px]"] { max-width: 16.25rem !important; }
-        .max-w-\[170px\], [class*="max-w-[170px]"] { max-width: 10.625rem !important; }
-        .max-w-\[150px\], [class*="max-w-[150px]"] { max-width: 9.375rem !important; }
-        .max-w-\[130px\], [class*="max-w-[130px]"] { max-width: 8.125rem !important; }
-        .max-w-\[125px\], [class*="max-w-[125px]"] { max-width: 7.8125rem !important; }
-        .max-w-\[120px\], [class*="max-w-[120px]"] { max-width: 7.5rem !important; }
-        .max-w-\[100px\], [class*="max-w-[100px]"] { max-width: 6.25rem !important; }
-        .max-w-\[90px\], [class*="max-w-[90px]"]   { max-width: 5.625rem !important; }
-        body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; letter-spacing: -0.01em; }
-        code, pre { font-family: 'JetBrains Mono', monospace; }
-
-        /* Typography Smoothing */
-        * {
-            -webkit-font-smoothing: antialiased;
-            -moz-osx-font-smoothing: grayscale;
-        }
-
-        /* Global 7px Border-Radius Style */
-        button, input:not([type="checkbox"]):not([type="radio"]), select, textarea,
-        .rounded, .rounded-sm, .rounded-md, .rounded-lg, .rounded-xl, .rounded-2xl, .rounded-3xl,
-        .swal2-popup, .swal2-styled, .swal2-input {
-            border-radius: 7px !important;
-        }
-        /* Keep tables strictly bounded inside their containers */
-        main { min-width: 0; }
-        .overflow-x-auto { max-width: 100%; }
-
-        /* Dark Mode (Default) Theme Styles */
-        html.dark, body.dark {
-            background-color: #0b0f17 !important;
-            color: #f1f5f9 !important;
-        }
-
-        html.light, body.light {
-            background-color: #f8fafc !important;
-            color: #0f172a !important;
-        }
-
-        /* Harmonious Dark Mode Background & Layout Overrides */
-        body.dark #app,
-        body.dark .bg-\[\#f3f6fa\],
-        html.dark body {
-            background-color: #0b0f17 !important;
-        }
-
-        body.dark header.bg-white,
-        body.dark header {
-            background-color: #0f1522 !important;
-            border-color: #1a2333 !important;
-            color: #f8fafc !important;
-        }
-
-        body.dark header input {
-            background-color: #080c14 !important;
-            border-color: #1e283a !important;
-            color: #f8fafc !important;
-        }
-
-        body.dark .wp-card, body.dark .glass-card, body.dark .WPC-card {
-            background: #111827 !important;
-            border-color: #1f293d !important;
-            color: #f1f5f9 !important;
-            box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.45) !important;
-        }
-
-        body.dark .glass {
-            background: #101623 !important;
-            border-color: #1d273a !important;
-            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.55) !important;
-        }
-
-        body.dark .bg-white {
-            background-color: #111827 !important;
-            border-color: #1f293d !important;
-            color: #f1f5f9 !important;
-        }
-
-        body.dark .text-slate-800 { color: #f8fafc !important; }
-        body.dark .text-slate-700 { color: #e2e8f0 !important; }
-        body.dark .text-slate-600 { color: #cbd5e1 !important; }
-        body.dark .border-slate-200, body.dark .border-slate-200\/80 { border-color: #1e293b !important; }
-        body.dark .bg-slate-50 { background-color: #0d131f !important; border-color: #1e293b !important; }
-        body.dark .bg-slate-100 { background-color: #141c2b !important; }
-        body.dark .hover\:bg-slate-100:hover { background-color: #182234 !important; }
-        body.dark .hover\:bg-slate-50:hover { background-color: #131a28 !important; }
-        body.dark .divide-slate-200 > :not([hidden]) ~ :not([hidden]) { border-color: #1e293b !important; }
-
-        body.dark .custom-scrollbar::-webkit-scrollbar-track { background: #0b0f17; }
-        body.dark .custom-scrollbar::-webkit-scrollbar-thumb { background: #1c2638; border-radius: 4px; }
-        body.dark .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #28374f; }
-
-        /* Smooth Button & Card Transitions */
-        button, a, input, select {
-            transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
-        }
-
-        button:active {
-            transform: scale(0.985);
-        }
-
-        /* ========================================================================== */
-        /* COMPREHENSIVE ENTERPRISE LIGHT THEME (Vercel / Stripe Style)               */
-        /* ========================================================================== */
-        html.light, body.light {
-            background-color: #f8fafc !important;
-            color: #0f172a !important;
-        }
-
-        body.light #app,
-        body.light main {
-            background-color: #f8fafc !important;
-            color: #0f172a !important;
-        }
-
-        body.light header {
-            background-color: #ffffff !important;
-            border-bottom: 1px solid #e2e8f0 !important;
-            color: #0f172a !important;
-        }
-
-        /* 1. Surfaces & Primary Cards */
-        body.light .wp-card,
-        body.light .glass-card,
-        body.light .WPC-card,
-        body.light main .bg-\[\#181d24\],
-        body.light main .bg-\[\#161a22\],
-        body.light main .bg-\[\#13171e\],
-        body.light main .bg-\[\#12151c\],
-        body.light main .bg-\[\#111827\],
-        body.light main .bg-\[\#101623\] {
-            background-color: #ffffff !important;
-            border: 1px solid #e2e8f0 !important;
-            color: #0f172a !important;
-            box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.04), 0 1px 2px -1px rgba(0, 0, 0, 0.04) !important;
-        }
-
-        /* 2. Sub-cards, inner items & table containers */
-        body.light main .bg-slate-900\/60,
-        body.light main .bg-slate-900\/80,
-        body.light main .bg-slate-900\/40,
-        body.light main .bg-slate-900,
-        body.light main .bg-slate-800\/80,
-        body.light main .bg-slate-800\/60,
-        body.light main .bg-slate-800\/50,
-        body.light main .bg-slate-800\/40,
-        body.light main .bg-\[\#1a1f29\],
-        body.light main .bg-\[\#141926\],
-        body.light main .bg-\[\#161a24\] {
-            background-color: #f8fafc !important;
-            border: 1px solid #e2e8f0 !important;
-            color: #1e293b !important;
-        }
-
-        /* Hover on tables & items */
-        body.light main tr:hover,
-        body.light main tr.hover\:bg-slate-800\/40:hover,
-        body.light main tr.hover\:bg-\[\#161a24\]:hover,
-        body.light main .hover\:bg-slate-800\/40:hover {
-            background-color: #f1f5f9 !important;
-        }
-
-        /* 3. Borders & Dividers */
-        body.light main .border-slate-800,
-        body.light main .border-slate-800\/80,
-        body.light main .border-slate-800\/60,
-        body.light main .border-slate-700,
-        body.light main .border-slate-700\/80,
-        body.light main .border-slate-700\/60,
-        body.light main .border-slate-700\/50,
-        body.light main .border-\[\#262f3c\],
-        body.light main .border-\[\#222834\],
-        body.light main .border-\[\#22262e\],
-        body.light main .border-\[\#1e232d\],
-        body.light main .border-\[\#1d2433\],
-        body.light main .border-\[\#1e2736\],
-        body.light main .border-\[\#1f293d\] {
-            border-color: #e2e8f0 !important;
-        }
-
-        body.light main .divide-slate-800 > :not([hidden]) ~ :not([hidden]),
-        body.light main .divide-\[\#1e232d\] > :not([hidden]) ~ :not([hidden]),
-        body.light main .divide-\[\#22262e\] > :not([hidden]) ~ :not([hidden]) {
-            border-color: #f1f5f9 !important;
-        }
-
-        /* 4. Typography Hierarchy (High Contrast, WCAG AAA) */
-        body.light main .text-white,
-        body.light main .text-slate-100,
-        body.light main .text-slate-200 {
-            color: #0f172a !important;
-        }
-
-        body.light main .text-slate-300,
-        body.light main .text-slate-400 {
-            color: #475569 !important;
-        }
-
-        body.light main .text-slate-500 {
-            color: #64748b !important;
-        }
-
-        /* Global attribute selectors to capture all variations */
-        body.light main div[class*="bg-slate-900"],
-        body.light main div[class*="bg-slate-800"],
-        body.light main section[class*="bg-slate-900"],
-        body.light main section[class*="bg-slate-800"] {
-            background-color: #f8fafc !important;
-            border-color: #e2e8f0 !important;
-            color: #1e293b !important;
-        }
-
-        body.light main div[class*="bg-[#1"],
-        body.light main div[class*="bg-[#2"],
-        body.light main section[class*="bg-[#1"],
-        body.light main section[class*="bg-[#2"] {
-            background-color: #f8fafc !important;
-            border-color: #e2e8f0 !important;
-            color: #1e293b !important;
-        }
-
-        /* Topbar server badges in Light Mode */
-        body.light header div[class*="bg-slate-900"],
-        body.light header div[class*="bg-slate-800"] {
-            background-color: #f1f5f9 !important;
-            border-color: #e2e8f0 !important;
-            color: #1e293b !important;
-        }
-
-        body.light header circle[class*="stroke-slate-800"],
-        body.light header circle[class*="dark:stroke-"] {
-            stroke: #cbd5e1 !important;
-        }
-        body.light header .h-5.w-px {
-            background-color: #cbd5e1 !important;
-        }
-        body.light header .header-stats-widget span.text-slate-200,
-        body.light header .header-stats-widget .text-slate-200 {
-            color: #0f172a !important;
-        }
-        body.light header .header-stats-widget span.text-slate-400,
-        body.light header .header-stats-widget .text-slate-400 {
-            color: #475569 !important;
-        }
-        body.light header .header-stats-widget .text-blue-400 {
-            color: #1d4ed8 !important;
-        }
-        body.light header .header-stats-widget .stroke-blue-400 {
-            stroke: #2563eb !important;
-        }
-        body.light header .header-stats-widget .text-emerald-400 {
-            color: #047857 !important;
-        }
-        body.light header .header-stats-widget .stroke-emerald-400 {
-            stroke: #059669 !important;
-        }
-        body.light header .header-stats-widget .text-sky-400 {
-            color: #0369a1 !important;
-        }
-        body.light header .header-stats-widget .stroke-sky-400 {
-            stroke: #0284c7 !important;
-        }
-        body.light header .header-stats-widget .text-rose-400 {
-            color: #be123c !important;
-        }
-        body.light header .header-stats-widget .stroke-rose-400 {
-            stroke: #e11d48 !important;
-        }
-
-        /* Table headers in Light Mode */
-        body.light main thead,
-        body.light main thead tr,
-        body.light main thead th,
-        body.light main thead[class*="bg-"],
-        body.light main tr[class*="bg-[#1"],
-        body.light main tr[class*="bg-[#2"] {
-            background-color: #f1f5f9 !important;
-            border-color: #e2e8f0 !important;
-            color: #475569 !important;
-        }
-
-        /* Typography headings */
-        body.light main h1, body.light main h2, body.light main h3, body.light main h4, body.light main h5 {
-            color: #0f172a !important;
-        }
-
-        /* 5. Gauges & Charts in Light Mode */
-        body.light circle[stroke="#1e293b"] {
-            stroke: #e2e8f0 !important;
-        }
-
-        body.light .relative.w-full.h-44.bg-slate-900\/60 {
-            background-color: #ffffff !important;
-            border-color: #e2e8f0 !important;
-        }
-
-        body.light .border-dashed.border-slate-800\/80 {
-            border-color: #e2e8f0 !important;
-        }
-
-        /* 6. Buttons & Badges in Light Mode */
-        /* Secondary action buttons & sub-tab filters */
-        body.light main button.bg-slate-800\/80,
-        body.light main button.bg-slate-800,
-        body.light main button[class*="bg-slate-900"],
-        body.light main button[class*="bg-slate-800"],
-        body.light main button[class*="bg-[#1"],
-        body.light main button[class*="bg-[#2"] {
-            background-color: #f1f5f9 !important;
-            color: #1e293b !important;
-            border: 1px solid #cbd5e1 !important;
-        }
-
-        body.light main button.bg-slate-800\/80:hover,
-        body.light main button.bg-slate-800:hover,
-        body.light main button[class*="bg-slate-900"]:hover,
-        body.light main button[class*="bg-slate-800"]:hover,
-        body.light main button[class*="bg-[#1"]:hover,
-        body.light main button[class*="bg-[#2"]:hover {
-            background-color: #e2e8f0 !important;
-            color: #0f172a !important;
-        }
-
-        /* Primary action button stays vibrant blue with white text */
-        body.light main button.bg-blue-600,
-        body.light main button[class*="bg-blue-600"],
-        body.light main button.bg-blue-600:hover,
-        body.light main button[class*="bg-blue-600"]:hover {
-            background-color: #2563eb !important;
-            color: #ffffff !important;
-            border-color: #2563eb !important;
-        }
-
-        /* Inputs, Selects & Search */
-        body.light main input,
-        body.light main select {
-            background-color: #ffffff !important;
-            border-color: #cbd5e1 !important;
-            color: #0f172a !important;
-        }
-
-        body.light main input::placeholder {
-            color: #94a3b8 !important;
-        }
-
-        /* Status Badges */
-        body.light main .bg-slate-800\/80 {
-            background-color: #f1f5f9 !important;
-            border-color: #e2e8f0 !important;
-            color: #334155 !important;
-        }
-
-        body.light main .bg-emerald-950\/40 {
-            background-color: #ecfdf5 !important;
-            border-color: #a7f3d0 !important;
-            color: #059669 !important;
-        }
-
-        body.light main .bg-blue-950\/40 {
-            background-color: #eff6ff !important;
-            border-color: #bfdbfe !important;
-            color: #2563eb !important;
-        }
-
-        /* Modals in Light Mode */
-        body.light .fixed.inset-0 .bg-\[\#181d24\],
-        body.light .fixed.inset-0 .bg-\[\#141b26\],
-        body.light .fixed.inset-0 .bg-\[\#0f172a\],
-        body.light .fixed.inset-0 .bg-\[\#0f131a\],
-        body.light .fixed.inset-0 div[class*="bg-\[#181d24\]"],
-        body.light .fixed.inset-0 div[class*="bg-\[#141b26\]"],
-        body.light .fixed.inset-0 div[class*="bg-\[#0f172a\]"],
-        body.light .fixed.inset-0 div[class*="bg-\[#0f131a\]"] {
-            background-color: #ffffff !important;
-            border-color: #e2e8f0 !important;
-            color: #0f172a !important;
-            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1) !important;
-        }
-
-        body.light .fixed.inset-0 .bg-\[\#13171f\],
-        body.light .fixed.inset-0 .bg-\[\#141820\],
-        body.light .fixed.inset-0 .bg-\[\#12161f\],
-        body.light .fixed.inset-0 .bg-\[\#1a212d\],
-        body.light .fixed.inset-0 .bg-\[\#222b3a\],
-        body.light .fixed.inset-0 div[class*="bg-\[#13171f\]"],
-        body.light .fixed.inset-0 div[class*="bg-\[#141820\]"],
-        body.light .fixed.inset-0 div[class*="bg-\[#1a212d\]"],
-        body.light .fixed.inset-0 div[class*="bg-\[#222b3a\]"] {
-            background-color: #f8fafc !important;
-            border-color: #e2e8f0 !important;
-            color: #1e293b !important;
-        }
-
-        body.light .fixed.inset-0 .border-\[\#262f3c\],
-        body.light .fixed.inset-0 .border-\[\#222936\],
-        body.light .fixed.inset-0 .border-\[\#2c3647\],
-        body.light .fixed.inset-0 .border-\[\#2b3545\],
-        body.light .fixed.inset-0 .border-\[\#232b36\],
-        body.light .fixed.inset-0 div[class*="border-\[#"] {
-            border-color: #e2e8f0 !important;
-        }
-
-        body.light .fixed.inset-0 input,
-        body.light .fixed.inset-0 select,
-        body.light .fixed.inset-0 textarea {
-            background-color: #ffffff !important;
-            border-color: #cbd5e1 !important;
-            color: #0f172a !important;
-        }
-
-        body.light .fixed.inset-0 input::placeholder,
-        body.light .fixed.inset-0 textarea::placeholder {
-            color: #94a3b8 !important;
-        }
-
-        body.light .fixed.inset-0 .text-white {
-            color: #0f172a !important;
-        }
-
-        body.light .fixed.inset-0 .text-slate-100,
-        body.light .fixed.inset-0 .text-slate-200 {
-            color: #1e293b !important;
-        }
-
-        body.light .fixed.inset-0 .text-slate-300,
-        body.light .fixed.inset-0 .text-slate-400 {
-            color: #475569 !important;
-        }
-
-        body.light .fixed.inset-0 button.bg-slate-800 {
-            background-color: #f1f5f9 !important;
-            border-color: #e2e8f0 !important;
-            color: #334155 !important;
-        }
-        body.light .fixed.inset-0 button.bg-slate-800:hover {
-            background-color: #e2e8f0 !important;
-            color: #0f172a !important;
-        }
-
-        body.light .fixed.inset-0 code {
-            background-color: #f1f5f9 !important;
-            border-color: #e2e8f0 !important;
-            color: #0284c7 !important;
-        }
-
-        body.light main .bg-amber-950\/40 {
-            background-color: #fffbeb !important;
-            border-color: #fde68a !important;
-            color: #d97706 !important;
-        }
-
-        body.light main .bg-rose-950\/40 {
-            background-color: #fff1f2 !important;
-            border-color: #fecdd3 !important;
-            color: #e11d48 !important;
-        }
-
-        /* Active Category Tabs in Light Mode */
-        body.light main .bg-blue-600\/10 {
-            background-color: #eff6ff !important;
-            border-color: #bfdbfe !important;
-            color: #2563eb !important;
-        }
-        
-        .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
-        .custom-scrollbar::-webkit-scrollbar-track { background: #f1f5f9; }
-        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
-        .sidebar-scrollbar::-webkit-scrollbar { width: 4px; }
-        .sidebar-scrollbar::-webkit-scrollbar-track { background: #0b111a; }
-        .sidebar-scrollbar::-webkit-scrollbar-thumb { background: #1c2b42; border-radius: 2px; }
         [v-cloak] { display: none !important; }
     </style>
 </head>
@@ -660,9 +163,14 @@ function showToast(message, type = 'success') {
         </div>
 
         <!-- 2. GIAO DIỆN CHÍNH (KHI ĐÃ AUTH) -->
-        <div v-else class="min-h-screen flex flex-col md:flex-row transition-colors duration-200" :class="isDarkMode ? 'bg-[#0c1017]' : 'bg-[#f3f6fa]'">
+        <div v-else class="min-h-screen flex flex-col md:flex-row bg-canvas text-main transition-colors duration-200">
+            <!-- Mobile Sidebar Backdrop -->
+            <div v-if="isSidebarOpen" @click="isSidebarOpen = false"
+                class="fixed inset-0 z-drawer bg-black/60 backdrop-blur-sm md:hidden"></div>
+
             <!-- Sidebar -->
-            <aside class="w-full md:w-[13.75rem] bg-[#0d1624] text-slate-300 flex flex-col justify-between shrink-0 shadow-xl z-20">
+            <aside class="fixed inset-y-0 left-0 z-drawer w-64 md:static md:w-60 md:translate-x-0 bg-sidebar text-slate-300 flex flex-col justify-between shrink-0 shadow-xl transition-transform duration-200"
+                :class="isSidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'">
                 <div class="overflow-y-auto sidebar-scrollbar flex-1 flex flex-col justify-between">
                     <div>
                         <!-- Logo Header (Bấm vào để nạp lại trang chính) -->
@@ -890,15 +398,15 @@ function showToast(message, type = 'success') {
             </aside>
 
             <!-- Main Content Area -->
-            <div class="flex-1 flex flex-col min-w-0 transition-colors duration-200" :class="isDarkMode ? 'bg-[#0b0f17]' : 'bg-[#f8fafc]'">
+            <div class="flex-1 flex flex-col min-w-0 bg-canvas text-main transition-colors duration-200">
 
-                <!-- Topbar Header Pro Max Style -->
-                <header class="h-16 px-4 sm:px-6 flex items-center justify-between shrink-0 shadow-sm z-10 transition-colors duration-200"
-                    :class="isDarkMode ? 'bg-[#0f1522] border-b border-[#1a2333]' : 'bg-white border-b border-slate-200/80'">
+                <!-- Topbar Header -->
+                <header class="h-16 px-4 sm:px-6 flex items-center justify-between shrink-0 bg-surface border-b border-default shadow-sm sticky top-0 z-header transition-colors duration-200">
                     <!-- Left: Hamburger toggle & Server Info Badges (Hostname, IP, OS) -->
                     <div class="flex items-center space-x-2 shrink-0">
-                        <button class="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition md:hidden cursor-pointer">
-                            <i data-lucide="menu" class="w-5 h-5"></i>
+                        <button type="button" @click="isSidebarOpen = !isSidebarOpen" aria-label="Mở menu điều hướng"
+                            class="text-muted hover:text-main p-2 rounded-lg hover:bg-surface-hover transition md:hidden cursor-pointer">
+                            <i data-lucide="menu" class="w-5 h-5" stroke-width="1.75"></i>
                         </button>
                         
                         <!-- System Identity Info Badges (Sleek Monochromatic) -->
@@ -990,47 +498,31 @@ function showToast(message, type = 'success') {
                         </div>
                     </div>
 
-                    <!-- Right Controls<!-- Right Controls (Notification Bell, Theme Switcher, Avatar & Username) -->
+                    <!-- Right Controls (Notification Bell, Theme Switcher, Avatar & Username) -->
                     <div class="flex items-center space-x-2 sm:space-x-3 shrink-0">
                         <!-- Tasks Box Button (Chuông thông báo) -->
-                        <button @click="openMessageBox('tasks')" title="Tiến trình đang chạy & Thông báo"
-                            class="relative p-2 rounded-full transition"
-                            :class="isDarkMode ? 'text-slate-400 hover:text-white hover:bg-slate-800' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'">
-                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path>
-                                <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path>
-                            </svg>
-                            <span v-if="runningTasks.length > 0" class="absolute top-1 right-1 w-4 h-4 rounded-full bg-rose-500 text-white font-bold text-[9px] flex items-center justify-center ring-2"
-                                :class="isDarkMode ? 'ring-[#111722]' : 'ring-white animate-pulse'">
+                        <button type="button" @click="openMessageBox('tasks')" title="Tiến trình đang chạy & Thông báo"
+                            class="relative p-2 rounded-full text-sub hover:text-main hover:bg-surface-hover transition">
+                            <i data-lucide="bell" class="w-4 h-4" stroke-width="1.75"></i>
+                            <span v-if="runningTasks.length > 0" class="absolute top-1 right-1 w-4 h-4 rounded-full bg-rose-500 text-white font-bold text-[9px] flex items-center justify-center ring-2 ring-surface animate-pulse">
                                 {{ runningTasks.length }}
                             </span>
-                            <span v-else class="absolute top-1 right-1 w-4 h-4 rounded-full font-bold text-[9px] flex items-center justify-center ring-2"
-                                :class="isDarkMode ? 'bg-slate-800 text-slate-400 ring-[#111722] border border-slate-700' : 'bg-slate-300 text-slate-700 ring-white'">
+                            <span v-else class="absolute top-1 right-1 w-4 h-4 rounded-full font-bold text-[9px] flex items-center justify-center ring-2 ring-surface bg-surface-subtle text-muted border border-default">
                                 0
                             </span>
                         </button>
 
-                        <!-- Theme Toggle Button (Ngay bên chuông thông báo) -->
-                        <button @click="toggleTheme"
+                        <!-- Theme Toggle Button -->
+                        <button type="button" @click="toggleTheme"
                             :title="isDarkMode ? 'Chuyển sang Giao diện Sáng (Light Mode)' : 'Chuyển sang Giao diện Tối (Dark Mode)'"
-                            class="p-2 rounded-full transition flex items-center justify-center cursor-pointer shadow-sm"
-                            :class="isDarkMode ? 'text-amber-400 hover:text-amber-300 bg-slate-800/80 hover:bg-slate-700 border border-slate-700/80' : 'text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 border border-slate-200'">
-                            <!-- Icon Mặt Trời khi đang ở Dark Mode -->
-                            <svg v-if="isDarkMode" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                <circle cx="12" cy="12" r="5"></circle>
-                                <line x1="12" y1="1" x2="12" y2="3"></line>
-                                <line x1="12" y1="21" x2="12" y2="23"></line>
-                                <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
-                                <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
-                                <line x1="1" y1="12" x2="3" y2="12"></line>
-                                <line x1="21" y1="12" x2="23" y2="12"></line>
-                                <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
-                                <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
-                            </svg>
-                            <!-- Icon Mặt Trăng khi đang ở Light Mode -->
-                            <svg v-else class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
-                            </svg>
+                            class="p-2 rounded-full transition flex items-center justify-center cursor-pointer shadow-sm border border-default bg-surface-subtle hover:bg-surface-hover"
+                            :class="isDarkMode ? 'text-amber-400 hover:text-amber-300' : 'text-sub hover:text-main'">
+                            <span v-if="isDarkMode" key="theme-sun" class="flex items-center justify-center">
+                                <i data-lucide="sun" class="w-4 h-4" stroke-width="1.75"></i>
+                            </span>
+                            <span v-else key="theme-moon" class="flex items-center justify-center">
+                                <i data-lucide="moon" class="w-4 h-4" stroke-width="1.75"></i>
+                            </span>
                         </button>
 
                         <div class="h-6 w-px" :class="isDarkMode ? 'bg-slate-800' : 'bg-slate-200'"></div>
@@ -1055,10 +547,7 @@ function showToast(message, type = 'success') {
                             :title="'Quay lại ' + impersonatorTitle"
                             class="px-2.5 py-1.5 rounded-lg font-bold text-xs transition flex items-center space-x-1.5 shadow-sm border"
                             :class="isDarkMode ? 'bg-amber-500/15 hover:bg-amber-500 text-amber-400 hover:text-white border-amber-500/30' : 'bg-amber-50 hover:bg-amber-500 text-amber-700 hover:text-white border-amber-300'">
-                            <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                                <polyline points="9 14 4 9 9 4"></polyline>
-                                <path d="M20 20v-7a4 4 0 0 0-4-4H4"></path>
-                            </svg>
+                            <i data-lucide="corner-up-left" class="w-4 h-4 shrink-0" stroke-width="1.75"></i>
                             <span>Back to {{ impersonatorTitle }}</span>
                         </button>
 
@@ -1071,8 +560,7 @@ function showToast(message, type = 'success') {
                 </header>
 
                 <!-- Dynamic Views -->
-                <main class="flex-1 p-6 overflow-y-auto custom-scrollbar transition-colors duration-200"
-                    :class="isDarkMode ? 'bg-[#0c1017] text-slate-100' : 'bg-[#f3f6fa] text-slate-800'">
+                <main class="flex-1 p-4 sm:p-6 overflow-y-auto custom-scrollbar bg-canvas text-main transition-colors duration-200">
                     <div id="views-container"></div>
                 </main>
             </div>
@@ -1091,7 +579,7 @@ function showToast(message, type = 'success') {
                 'firewall.html', 'backups.html', 'cloudflare.html'
             ];
             try {
-                const assetVer = '0.5.207_' + Date.now();
+                const assetVer = '0.8.0_' + Date.now();
                 const [viewContents, modalsHtml] = await Promise.all([
                     Promise.all(viewFiles.map(f => fetch('/static/views/' + f + '?v=' + assetVer).then(r => r.text()))),
                     fetch('/static/modals/modals.html?v=' + assetVer).then(r => r.text())
@@ -1104,9 +592,10 @@ function showToast(message, type = 'success') {
                 console.error('Lỗi tải các view modular HTML:', err);
             }
 
-            createApp({
+            const app = createApp({
             setup() {
                 const token = ref(localStorage.getItem('wpc_token') || '');
+                const isSidebarOpen = ref(false);
                 // Quản lý Dark & Light Mode (Mặc định là Dark Mode theo yêu cầu)
                 const savedTheme = localStorage.getItem('wpc_theme');
                 const isDarkMode = ref(savedTheme !== 'light');
@@ -1131,7 +620,7 @@ function showToast(message, type = 'success') {
                     applyThemeToDom(isDarkMode.value);
                     nextTick(() => {
                         if (window.lucide && typeof window.lucide.createIcons === 'function') {
-                            window.lucide.createIcons();
+                            window.lucide.createIcons({ attrs: { 'stroke-width': 1.75 } });
                         }
                     });
                 };
@@ -1182,6 +671,9 @@ function showToast(message, type = 'success') {
                     return chosen;
                 };
                 const currentTab = ref(getTabFromHash());
+                watch(currentTab, () => {
+                    isSidebarOpen.value = false;
+                });
                 const pleskSubTab = ref('dashboard');
                 const showConnectionInfoModal = ref(false);
                 const domains = ref([]);
@@ -1593,7 +1085,7 @@ function showToast(message, type = 'success') {
 
                 const showAppLocation = (app) => {
                     const loc = app.location_path || `/etc/${app.id}`;
-                    alert(`📁 Thư mục cài đặt & cấu hình của ${app.name}:\n\n${loc}`);
+                    uiAlert(`📁 Thư mục cài đặt & cấu hình của ${app.name}:\n\n${loc}`);
                 };
 
                 const truncateText = (text, maxLength = 30) => {
@@ -2027,7 +1519,7 @@ geo $limit_rate {
 
                 const handleRewriteWebserverConfig = async (webserver) => {
                     const wsName = webserver.toUpperCase();
-                    if (!confirm(`Bạn có chắc chắn muốn TÁI TẠO LẠI toàn bộ cấu hình VirtualHost cho ${wsName}?\nHệ thống sẽ tự động sao lưu cấu hình hiện tại và tạo lại từ template + cơ sở dữ liệu websites.`)) return;
+                    if (!await uiConfirm(`Bạn có chắc chắn muốn TÁI TẠO LẠI toàn bộ cấu hình VirtualHost cho ${wsName}?\nHệ thống sẽ tự động sao lưu cấu hình hiện tại và tạo lại từ template + cơ sở dữ liệu websites.`)) return;
 
                     rewritingConfig.value = true;
                     try {
@@ -2088,7 +1580,7 @@ geo $limit_rate {
                         if (result.isDismissed) return null;
                         return result.isConfirmed;
                     }
-                    return confirm(`Bạn có muốn REWRITE ALL CONFIG sang ${wsName} không?\n- OK: Tái tạo toàn bộ config.\n- Cancel: Chỉ tắt webserver khác và bật ${wsName}.`);
+                    return await uiConfirm(`Bạn có muốn REWRITE ALL CONFIG sang ${wsName} không?\n- OK: Tái tạo toàn bộ config.\n- Cancel: Chỉ tắt webserver khác và bật ${wsName}.`);
                 };
 
                 const handleSwitchPrimaryWebserver = async (targetWs) => {
@@ -2163,7 +1655,7 @@ geo $limit_rate {
 
                 const togglePhpExtensionAction = async (appId, extName, action) => {
                     const actionName = action === 'install' ? 'cài đặt' : 'gỡ bỏ';
-                    if (!confirm(`Bạn có chắc chắn muốn ${actionName} extension [${extName}]?`)) return;
+                    if (!await uiConfirm(`Bạn có chắc chắn muốn ${actionName} extension [${extName}]?`)) return;
                     try {
                         const res = await fetch('/api/v1/apps/php/extension-action', {
                             method: 'POST',
@@ -2252,9 +1744,9 @@ geo $limit_rate {
                 };
 
                 const selectedSwitchVersion = ref('');
-                const handleSwitchAppVersion = (app, version) => {
+                const handleSwitchAppVersion = async (app, version) => {
                     if (!app || !version) return;
-                    if (!confirm(`Bạn có chắc chắn muốn chuyển đổi [${app.name}] sang phiên bản [${version}]?`)) return;
+                    if (!await uiConfirm(`Bạn có chắc chắn muốn chuyển đổi [${app.name}] sang phiên bản [${version}]?`)) return;
                     showAppSettingModal.value = false;
                     handleAppAction(app.id, 'switch', version);
                 };
@@ -2380,7 +1872,7 @@ geo $limit_rate {
 
                 const triggerAppBuild = async (appId) => {
                     if (!appId) return;
-                    if (!confirm(`Bạn có chắc chắn muốn bắt đầu biên dịch ứng dụng ${appId.toUpperCase()} từ nguồn với các đối số đã nhập?\nQuá trình này sẽ chạy ngầm và sử dụng CPU đa luồng để biên dịch mã nguồn.`)) return;
+                    if (!await uiConfirm(`Bạn có chắc chắn muốn bắt đầu biên dịch ứng dụng ${appId.toUpperCase()} từ nguồn với các đối số đã nhập?\nQuá trình này sẽ chạy ngầm và sử dụng CPU đa luồng để biên dịch mã nguồn.`)) return;
 
                     buildingApp.value = true;
                     try {
@@ -2486,13 +1978,13 @@ geo $limit_rate {
                         }
                     }
                     if (action === 'uninstall') {
-                        if (!confirm(`Bạn có chắc chắn muốn gỡ cài đặt ứng dụng này khỏi máy chủ?`)) return;
+                        if (!await uiConfirm(`Bạn có chắc chắn muốn gỡ cài đặt ứng dụng này khỏi máy chủ?`)) return;
                     }
                     if (action === 'update') {
-                        if (!confirm(`Bạn có chắc muốn cập nhật ${appId} lên phiên bản mới nhất từ kho lưu trữ (kèm trọn bộ modules tăng tốc WordPress tối đa)?`)) return;
+                        if (!await uiConfirm(`Bạn có chắc muốn cập nhật ${appId} lên phiên bản mới nhất từ kho lưu trữ (kèm trọn bộ modules tăng tốc WordPress tối đa)?`)) return;
                     }
                     if (action === 'reinstall') {
-                        if (!confirm(`Bạn có chắc muốn CÀI ĐẶT LẠI ${appId} kèm toàn bộ module tăng tốc WordPress tối đa?\n\nHệ thống sẽ tự động cấu hình bộ nhớ đệm (Cache), nén dữ liệu và tối ưu hoá buffer hiệu năng cao nhất.`)) return;
+                        if (!await uiConfirm(`Bạn có chắc muốn CÀI ĐẶT LẠI ${appId} kèm toàn bộ module tăng tốc WordPress tối đa?\n\nHệ thống sẽ tự động cấu hình bộ nhớ đệm (Cache), nén dữ liệu và tối ưu hoá buffer hiệu năng cao nhất.`)) return;
                     }
                     const version = customVersion || appVersions.value[appId] || 'default';
                     try {
@@ -2689,7 +2181,7 @@ geo $limit_rate {
                     } else if (type === 'sqlserver') {
                         const name = (db && db.db_name) || 'master';
                         const user = (db && db.db_user) || 'sa';
-                        alert(`Chuỗi kết nối SQL Server:\nServer=127.0.0.1,1433;Database=${name};User Id=${user};Password=<mật khẩu>;Encrypt=True;TrustServerCertificate=True;\n\nBạn có thể kết nối trực tiếp qua SQL Server Management Studio (SSMS), Azure Data Studio hoặc DBeaver.`);
+                        uiAlert(`Chuỗi kết nối SQL Server:\nServer=127.0.0.1,1433;Database=${name};User Id=${user};Password=<mật khẩu>;Encrypt=True;TrustServerCertificate=True;\n\nBạn có thể kết nối trực tiếp qua SQL Server Management Studio (SSMS), Azure Data Studio hoặc DBeaver.`);
                     } else {
                         openPhpMyAdmin(db);
                     }
@@ -2900,7 +2392,7 @@ geo $limit_rate {
                 };
 
                 const handleClearMetricsHistory = async () => {
-                    if (!confirm('CẢNH BÁO: Toàn bộ dữ liệu lịch sử tài nguyên trong cơ sở dữ liệu sẽ bị xóa hoàn toàn. Bạn có chắc chắn muốn xóa không?')) {
+                    if (!await uiConfirm('CẢNH BÁO: Toàn bộ dữ liệu lịch sử tài nguyên trong cơ sở dữ liệu sẽ bị xóa hoàn toàn. Bạn có chắc chắn muốn xóa không?')) {
                         return;
                     }
                     clearingMetricsHistory.value = true;
@@ -2960,7 +2452,7 @@ geo $limit_rate {
                     } finally {
                         loadingMonitor.value = false;
                         nextTick(() => {
-                            if (window.lucide) window.lucide.createIcons();
+                            if (window.lucide) window.lucide.createIcons({ attrs: { 'stroke-width': 1.75 } });
                         });
                     }
                 };
@@ -3397,7 +2889,7 @@ geo $limit_rate {
 
                 const handleDeleteDomain = async (domain) => {
                     const confirmMsg = `CẢNH BÁO: Bạn có chắc chắn muốn XÓA HOÀN TOÀN website "${domain.domain_name}"?\n\n- Toàn bộ tệp tin mã nguồn trong ${domain.document_root} sẽ bị xóa vĩnh viễn.\n- Cấu hình VirtualHost máy chủ web sẽ được gỡ bỏ.\n\nHành động này KHÔNG THỂ khôi phục!`;
-                    if (!confirm(confirmMsg)) return;
+                    if (!await uiConfirm(confirmMsg)) return;
 
                     try {
                         const res = await fetch(`/api/v1/domains/${domain.id}`, {
@@ -3425,7 +2917,7 @@ geo $limit_rate {
                 const handleToggleDomainStatus = async (domain) => {
                     const newStatus = (domain.status === 'suspended') ? 'active' : 'suspended';
                     const actionText = (newStatus === 'suspended') ? 'TẠM KHÓA (Suspend)' : 'MỞ KHÓA (Unsuspend)';
-                    if (!confirm(`Bạn có chắc chắn muốn ${actionText} website "${domain.domain_name}"?`)) return;
+                    if (!await uiConfirm(`Bạn có chắc chắn muốn ${actionText} website "${domain.domain_name}"?`)) return;
 
                     try {
                         const res = await fetch(`/api/v1/domains/${domain.id}/status`, {
@@ -3876,7 +3368,7 @@ geo $limit_rate {
                         showAlert(`Không thể xóa gói '${plan.name}' vì đang có ${plan.subscriber_count} tài khoản/website sử dụng!`);
                         return;
                     }
-                    if (!confirm(`Bạn có chắc chắn muốn xóa gói dịch vụ '${plan.name}' (#${plan.id})?`)) {
+                    if (!await uiConfirm(`Bạn có chắc chắn muốn xóa gói dịch vụ '${plan.name}' (#${plan.id})?`)) {
                         return;
                     }
                     try {
@@ -4091,7 +3583,7 @@ geo $limit_rate {
                         showAlert('Vui lòng chọn ít nhất một Customer!');
                         return;
                     }
-                    if (!confirm(`Bạn có chắc chắn muốn XÓA vĩnh viễn ${selectedCustomerIds.value.length} Customer đã chọn?\nMọi website và dữ liệu Linux liên quan sẽ bị dọn dẹp!`)) return;
+                    if (!await uiConfirm(`Bạn có chắc chắn muốn XÓA vĩnh viễn ${selectedCustomerIds.value.length} Customer đã chọn?\nMọi website và dữ liệu Linux liên quan sẽ bị dọn dẹp!`)) return;
 
                     try {
                         const res = await fetch('/api/v1/users/customers/batch-delete', {
@@ -4500,7 +3992,7 @@ geo $limit_rate {
                         showAlert('Vui lòng chọn ít nhất một website/subscription!');
                         return;
                     }
-                    if (!confirm(`Bạn có chắc chắn muốn XÓA ${targetIds.length} website/subscription đã chọn?\nMôi trường Linux user và cấu hình máy chủ sẽ được dọn dẹp an toàn.`)) return;
+                    if (!await uiConfirm(`Bạn có chắc chắn muốn XÓA ${targetIds.length} website/subscription đã chọn?\nMôi trường Linux user và cấu hình máy chủ sẽ được dọn dẹp an toàn.`)) return;
 
                     try {
                         const res = await fetch('/api/v1/domains/batch-delete', {
@@ -4526,7 +4018,7 @@ geo $limit_rate {
                 };
 
                 const impersonateUser = async (customer) => {
-                    if (!confirm(`Bạn có chắc chắn muốn đăng nhập dưới quyền Customer "${customer.username}" để quản lý website?`)) return;
+                    if (!await uiConfirm(`Bạn có chắc chắn muốn đăng nhập dưới quyền Customer "${customer.username}" để quản lý website?`)) return;
                     try {
                         const res = await fetch(`/api/v1/users/${customer.id}/impersonate`, {
                             method: 'POST',
@@ -4561,7 +4053,7 @@ geo $limit_rate {
                 };
 
                 const impersonateWebsiteUser = async (domain) => {
-                    if (!confirm(`Bạn có chắc chắn muốn đăng nhập dưới quyền Web User của website "${domain.domain_name}"?`)) return;
+                    if (!await uiConfirm(`Bạn có chắc chắn muốn đăng nhập dưới quyền Web User của website "${domain.domain_name}"?`)) return;
                     try {
                         const res = await fetch(`/api/v1/domains/${domain.id}/impersonate-user`, {
                             method: 'POST',
@@ -5283,7 +4775,7 @@ geo $limit_rate {
 
                 const resetDomainFpmSettings = async () => {
                     if (!targetPhpDomain.value) return;
-                    if (!confirm(`Bạn có chắc chắn muốn khôi phục cấu hình PHP-FPM của website ${targetPhpDomain.value.domain_name} về mặc định hệ thống không?\n\nToàn bộ cấu hình pool sẽ được tạo mới sạch sẽ theo chuẩn hệ điều hành.`)) {
+                    if (!await uiConfirm(`Bạn có chắc chắn muốn khôi phục cấu hình PHP-FPM của website ${targetPhpDomain.value.domain_name} về mặc định hệ thống không?\n\nToàn bộ cấu hình pool sẽ được tạo mới sạch sẽ theo chuẩn hệ điều hành.`)) {
                         return;
                     }
                     resettingDomainFpm.value = true;
@@ -5503,7 +4995,7 @@ geo $limit_rate {
 
                 const resetDomainLsapiSettings = async () => {
                     if (!targetPhpDomain.value) return;
-                    if (!confirm(`Bạn có chắc chắn muốn khôi phục cấu hình LSAPI Process của website ${targetPhpDomain.value.domain_name} về mặc định hệ thống không?`)) {
+                    if (!await uiConfirm(`Bạn có chắc chắn muốn khôi phục cấu hình LSAPI Process của website ${targetPhpDomain.value.domain_name} về mặc định hệ thống không?`)) {
                         return;
                     }
                     resettingDomainLsapi.value = true;
@@ -5872,7 +5364,7 @@ if ($host ~* ^www\\.(.*)$) {
                 const rebuildDomainVhost = async (domain) => {
                     const dom = domain || selectedVhostDomain.value;
                     if (!dom) return;
-                    if (!confirm(`Bạn có chắc muốn tái tạo lại VirtualHost cho ${dom.domain_name} từ template chuẩn?`)) return;
+                    if (!await uiConfirm(`Bạn có chắc muốn tái tạo lại VirtualHost cho ${dom.domain_name} từ template chuẩn?`)) return;
                     rebuildingVhost.value = true;
                     try {
                         const res = await fetch(`/api/v1/domains/${dom.id}/vhost-rebuild`, {
@@ -6392,7 +5884,7 @@ if ($host ~* ^www\\.(.*)$) {
                 };
 
                 const emptyRecycleBinAction = async () => {
-                    if (!confirm('Bạn có chắc chắn muốn dọn sạch thùng rác vĩnh viễn? Dữ liệu không thể phục hồi!')) {
+                    if (!await uiConfirm('Bạn có chắc chắn muốn dọn sạch thùng rác vĩnh viễn? Dữ liệu không thể phục hồi!')) {
                         return;
                     }
                     try {
@@ -6514,7 +6006,7 @@ if ($host ~* ^www\\.(.*)$) {
                 };
 
                 const handleFixPermissions = async () => {
-                    if (!confirm('Chuẩn hóa toàn bộ thư mục con thành 755, tệp tin thành 644 và đồng bộ chủ sở hữu trong thư mục hiện tại?')) return;
+                    if (!await uiConfirm('Chuẩn hóa toàn bộ thư mục con thành 755, tệp tin thành 644 và đồng bộ chủ sở hữu trong thư mục hiện tại?')) return;
                     try {
                         const res = await fetch('/api/v1/files/fix-permissions', {
                             method: 'POST',
@@ -6950,7 +6442,7 @@ if ($host ~* ^www\\.(.*)$) {
                 };
 
                 const handleDeleteItem = async (itemName) => {
-                    if (!confirm(`Bạn có chắc chắn muốn xóa "${itemName}" không? Hành động này không thể hoàn tác!`)) return;
+                    if (!await uiConfirm(`Bạn có chắc chắn muốn xóa "${itemName}" không? Hành động này không thể hoàn tác!`)) return;
                     const itemPath = fileCurrentPath.value ? `${fileCurrentPath.value}/${itemName}` : itemName;
                     try {
                         const res = await fetch('/api/v1/files/delete', {
@@ -7428,7 +6920,7 @@ if ($host ~* ^www\\.(.*)$) {
                 };
 
                 const handleDeleteDatabase = async (dbItem) => {
-                    if (!confirm(`Bạn có chắc chắn muốn XÓA vĩnh viễn CSDL "${dbItem.db_name}" không?\nToàn bộ dữ liệu bên trong sẽ bị xóa và không thể khôi phục!`)) return;
+                    if (!await uiConfirm(`Bạn có chắc chắn muốn XÓA vĩnh viễn CSDL "${dbItem.db_name}" không?\nToàn bộ dữ liệu bên trong sẽ bị xóa và không thể khôi phục!`)) return;
                     try {
                         const res = await fetch(`/api/v1/databases/${dbItem.id}`, {
                             method: 'DELETE',
@@ -7704,7 +7196,7 @@ if ($host ~* ^www\\.(.*)$) {
                     }
                 };
                 const handleDbTools = async (db) => {
-                    if (!confirm(`Tối ưu hóa & tự động sửa chữa bảng cho database ${db.db_name}?`)) return;
+                    if (!await uiConfirm(`Tối ưu hóa & tự động sửa chữa bảng cho database ${db.db_name}?`)) return;
                     try {
                         const res = await api(`/databases/${db.id}/optimize`, 'POST');
                         if (res && res.status === 'ok') showAlert(res.message);
@@ -7773,7 +7265,7 @@ if ($host ~* ^www\\.(.*)$) {
                 };
 
                 const deleteMysqlUser = async (mu) => {
-                    if (!confirm(`Xóa MySQL User ${mu.username}@${mu.host}?`)) return;
+                    if (!await uiConfirm(`Xóa MySQL User ${mu.username}@${mu.host}?`)) return;
                     try {
                         const res = await api(`/databases/mysql-users/${encodeURIComponent(mu.username)}?host=${encodeURIComponent(mu.host)}`, 'DELETE');
                         if (res && res.status === 'ok') {
@@ -7841,7 +7333,7 @@ if ($host ~* ^www\\.(.*)$) {
 
                 const handleToggleShield = async (dbUser, enable) => {
                     const actionName = enable ? 'KÍCH HOẠT Shield (siết 8 kết nối & 3s timeout)' : 'GỠ BỎ Shield';
-                    if (!confirm(`Bạn có chắc muốn ${actionName} cho DB User "${dbUser}"?`)) return;
+                    if (!await uiConfirm(`Bạn có chắc muốn ${actionName} cho DB User "${dbUser}"?`)) return;
 
                     try {
                         const res = await fetch('/api/v1/databases/controller/shield', {
@@ -7926,7 +7418,7 @@ if ($host ~* ^www\\.(.*)$) {
                 };
 
                 const handleFlushRedis = async () => {
-                    if (!confirm('Bạn có chắc chắn muốn xóa TOÀN BỘ cache Redis (FLUSHALL)?\nCác website sẽ cần tạo lại cache object.')) return;
+                    if (!await uiConfirm('Bạn có chắc chắn muốn xóa TOÀN BỘ cache Redis (FLUSHALL)?\nCác website sẽ cần tạo lại cache object.')) return;
                     showAlert('Đã thực thi FLUSHALL xóa toàn bộ dữ liệu cache Redis thành công!');
                     redisStats.value.total_keys = '0';
                     redisStats.value.memory_used = '1.2 MB';
@@ -8175,7 +7667,7 @@ if ($host ~* ^www\\.(.*)$) {
                 };
 
                 const restartPanel = async () => {
-                    if (!confirm('Bạn có chắc chắn muốn khởi động lại dịch vụ PressPanel?')) return;
+                    if (!await uiConfirm('Bạn có chắc chắn muốn khởi động lại dịch vụ PressPanel?')) return;
                     try {
                         const res = await fetch('/api/v1/system/restart', {
                             method: 'POST',
@@ -8505,7 +7997,7 @@ if ($host ~* ^www\\.(.*)$) {
                 };
 
                 const cleanupWpDb = async (instId) => {
-                    if (!confirm('Bạn có chắc chắn muốn dọn dẹp các bản lưu tạm (revisions), spam và tối ưu database?')) return;
+                    if (!await uiConfirm('Bạn có chắc chắn muốn dọn dẹp các bản lưu tạm (revisions), spam và tối ưu database?')) return;
                     try {
                         const res = await fetch(`/api/v1/wp/${instId}/db-cleanup`, {
                             method: 'POST',
@@ -8599,7 +8091,7 @@ if ($host ~* ^www\\.(.*)$) {
                 };
 
                 const reinstallWpPlugin = async (instId, slug, zipUrl = '') => {
-                    if (!confirm(`Bạn có chắc muốn làm sạch và cài đặt lại Plugin [${slug}] bằng Direct ZIP? Mọi tệp cũ sẽ được dọn sạch để loại bỏ mã độc.`)) return;
+                    if (!await uiConfirm(`Bạn có chắc muốn làm sạch và cài đặt lại Plugin [${slug}] bằng Direct ZIP? Mọi tệp cũ sẽ được dọn sạch để loại bỏ mã độc.`)) return;
                     try {
                         const res = await fetch(`/api/v1/wp/${instId}/plugins/reinstall`, {
                             method: 'POST',
@@ -8619,7 +8111,7 @@ if ($host ~* ^www\\.(.*)$) {
                 };
 
                 const deleteWpPlugin = async (instId, slug) => {
-                    if (!confirm(`Bạn có chắc chắn muốn xóa vĩnh viễn Plugin [${slug}]?`)) return;
+                    if (!await uiConfirm(`Bạn có chắc chắn muốn xóa vĩnh viễn Plugin [${slug}]?`)) return;
                     try {
                         const res = await fetch(`/api/v1/wp/${instId}/plugins/delete`, {
                             method: 'POST',
@@ -8681,7 +8173,7 @@ if ($host ~* ^www\\.(.*)$) {
                 };
 
                 const reinstallWpTheme = async (instId, slug, zipUrl = '') => {
-                    if (!confirm(`Bạn có chắc muốn làm sạch và cài đặt lại Theme [${slug}] bằng Direct ZIP?`)) return;
+                    if (!await uiConfirm(`Bạn có chắc muốn làm sạch và cài đặt lại Theme [${slug}] bằng Direct ZIP?`)) return;
                     try {
                         const res = await fetch(`/api/v1/wp/${instId}/themes/reinstall`, {
                             method: 'POST',
@@ -8925,7 +8417,7 @@ if ($host ~* ^www\\.(.*)$) {
                 };
 
                 const bulkUpdateGlobalPlugin = async (slug) => {
-                    if (!confirm(`Bạn có chắc muốn cập nhật làm sạch Plugin [${slug}] trên toàn bộ website của server?`)) return;
+                    if (!await uiConfirm(`Bạn có chắc muốn cập nhật làm sạch Plugin [${slug}] trên toàn bộ website của server?`)) return;
                     try {
                         const res = await fetch(`/api/v1/wp/admin/plugins/bulk-update?slug=${encodeURIComponent(slug)}`, {
                             method: 'POST',
@@ -9147,7 +8639,7 @@ if ($host ~* ^www\\.(.*)$) {
                         if (window.lucide && typeof window.lucide.createIcons === 'function') {
                             try {
                                 if (!document.querySelector('i[data-lucide]')) return;
-                                window.lucide.createIcons();
+                                window.lucide.createIcons({ attrs: { 'stroke-width': 1.75 } });
                             } catch (e) {
                                 console.warn('Lucide createIcons error:', e);
                             }
@@ -9276,7 +8768,7 @@ if ($host ~* ^www\\.(.*)$) {
                 };
 
                 const disconnectCloudflare = async () => {
-                    if (!cfSelectedDomainId.value || !confirm('Ngắt kết nối Cloudflare cho domain này?')) return;
+                    if (!cfSelectedDomainId.value || !await uiConfirm('Ngắt kết nối Cloudflare cho domain này?')) return;
                     const res = await fetch(`/api/v1/cloudflare/disconnect?domain_id=${cfSelectedDomainId.value}`, {
                         method: 'DELETE', headers: { 'Authorization': `Bearer ${token.value}` }
                     });
@@ -9320,7 +8812,7 @@ if ($host ~* ^www\\.(.*)$) {
                 };
 
                 const deleteCfDnsRecord = async (recId) => {
-                    if (!confirm('Xóa bản ghi DNS này trên Cloudflare?')) return;
+                    if (!await uiConfirm('Xóa bản ghi DNS này trên Cloudflare?')) return;
                     const res = await fetch(`/api/v1/cloudflare/dns/${recId}?domain_id=${cfSelectedDomainId.value}`, {
                         method: 'DELETE', headers: { 'Authorization': `Bearer ${token.value}` }
                     });
@@ -10480,7 +9972,7 @@ if ($host ~* ^www\\.(.*)$) {
 
                 const handleDeleteFirewallRule = async (rule) => {
                     const targetName = rule.port ? `cổng ${rule.port}` : `IP ${rule.ip_source}`;
-                    if (!confirm(`Bạn có chắc chắn muốn xóa quy tắc cho ${targetName} khỏi tường lửa không?`)) {
+                    if (!await uiConfirm(`Bạn có chắc chắn muốn xóa quy tắc cho ${targetName} khỏi tường lửa không?`)) {
                         return;
                     }
                     try {
@@ -10509,7 +10001,7 @@ if ($host ~* ^www\\.(.*)$) {
                 };
 
                 const applySecurityFix = async () => {
-                    if (!confirm('Hệ thống sẽ tiến hành kích hoạt bảo vệ Kernel, khóa trình biên dịch, chuẩn hóa 0711 cho thư mục người dùng và cách ly tường lửa. Bạn có muốn tiếp tục?')) {
+                    if (!await uiConfirm('Hệ thống sẽ tiến hành kích hoạt bảo vệ Kernel, khóa trình biên dịch, chuẩn hóa 0711 cho thư mục người dùng và cách ly tường lửa. Bạn có muốn tiếp tục?')) {
                         return;
                     }
                     fixingSecurity.value = true;
@@ -10591,7 +10083,7 @@ if ($host ~* ^www\\.(.*)$) {
                 };
 
                 const handleDeleteBlocklist = async (src) => {
-                    if (!confirm(`Bạn có chắc muốn xóa nguồn '${src.name}' khỏi danh sách?`)) return;
+                    if (!await uiConfirm(`Bạn có chắc muốn xóa nguồn '${src.name}' khỏi danh sách?`)) return;
                     try {
                         const res = await api(`/system/firewall/blocklists/${src.id}`, 'DELETE');
                         if (res && res.status === 'ok') {
@@ -10633,7 +10125,7 @@ if ($host ~* ^www\\.(.*)$) {
                 };
 
                 const handleUnbanIp = async (jail, ip) => {
-                    if (!confirm(`Bạn có chắc muốn mở khóa IP '${ip}' trong jail '${jail}' không?`)) return;
+                    if (!await uiConfirm(`Bạn có chắc muốn mở khóa IP '${ip}' trong jail '${jail}' không?`)) return;
                     try {
                         const res = await api('/system/fail2ban/unban', 'POST', { jail, ip });
                         if (res && res.status === 'ok') {
@@ -10980,7 +10472,7 @@ if ($host ~* ^www\\.(.*)$) {
                     const selected = currentBackupItems.value.filter(i => selectedBackupItemKeys.value.includes(i.key));
                     if (!selected.length) return;
                     const ctype = selected[0].comp_type;
-                    if (!confirm(`Khôi phục ${selected.length} mục đã chọn từ bản backup ${bk.created_at} (${bk.domain_name})?`)) return;
+                    if (!await uiConfirm(`Khôi phục ${selected.length} mục đã chọn từ bản backup ${bk.created_at} (${bk.domain_name})?`)) return;
 
                     const payload = { components: [ctype] };
                     if (ctype === 'databases') payload.selected_databases = selected.map(s => s.value);
@@ -11032,7 +10524,7 @@ if ($host ~* ^www\\.(.*)$) {
 
                 const handleDeleteBackup = async (backup) => {
                     const bid = typeof backup === 'object' ? backup.id : backup;
-                    if (!confirm('Bạn có chắc chắn muốn xóa vĩnh viễn bản sao lưu này (bao gồm trên Cloud nếu có)?')) return;
+                    if (!await uiConfirm('Bạn có chắc chắn muốn xóa vĩnh viễn bản sao lưu này (bao gồm trên Cloud nếu có)?')) return;
                     try {
                         const res = await api('/backups/' + bid, 'DELETE');
                         if (res && res.status === 'ok') {
@@ -11205,7 +10697,7 @@ if ($host ~* ^www\\.(.*)$) {
                         showAlert('Vui lòng chọn ít nhất 1 thư mục hoặc tệp tin để khôi phục!');
                         return;
                     }
-                    if (!confirm('XÁC NHẬN KHÔI PHỤC: Các thành phần bạn đã chọn sẽ ghi đè dữ liệu hiện tại của website ' + restoreTargetBackup.value.domain_name + '. Tiếp tục?')) return;
+                    if (!await uiConfirm('XÁC NHẬN KHÔI PHỤC: Các thành phần bạn đã chọn sẽ ghi đè dữ liệu hiện tại của website ' + restoreTargetBackup.value.domain_name + '. Tiếp tục?')) return;
 
                     restoringBackup.value = true;
                     try {
@@ -11382,7 +10874,7 @@ if ($host ~* ^www\\.(.*)$) {
 
                 const handleDeleteDestination = async (dest) => {
                     const did = typeof dest === 'object' ? dest.id : dest;
-                    if (!confirm('Bạn có chắc muốn xóa điểm lưu trữ Cloud này?')) return;
+                    if (!await uiConfirm('Bạn có chắc muốn xóa điểm lưu trữ Cloud này?')) return;
                     try {
                         const res = await api('/backups/destinations/' + did, 'DELETE');
                         if (res && res.status === 'ok') {
@@ -11488,7 +10980,7 @@ if ($host ~* ^www\\.(.*)$) {
                 };
 
                 const handleRunScheduleNow = async (sched) => {
-                    if (!confirm('Chạy ngay lịch sao lưu "' + sched.name + '" bây giờ?')) return;
+                    if (!await uiConfirm('Chạy ngay lịch sao lưu "' + sched.name + '" bây giờ?')) return;
                     try {
                         const res = await api('/backups/schedules/' + sched.id + '/run', 'POST');
                         if (res && res.status === 'ok') {
@@ -11503,7 +10995,7 @@ if ($host ~* ^www\\.(.*)$) {
 
                 const handleDeleteSchedule = async (sched) => {
                     const sid = typeof sched === 'object' ? sched.id : sched;
-                    if (!confirm('Bạn có chắc muốn xóa lịch sao lưu tự động này?')) return;
+                    if (!await uiConfirm('Bạn có chắc muốn xóa lịch sao lưu tự động này?')) return;
                     try {
                         const res = await api('/backups/schedules/' + sid, 'DELETE');
                         if (res && res.status === 'ok') {
@@ -11640,7 +11132,7 @@ if ($host ~* ^www\\.(.*)$) {
                     generateRandomPassword, copyToClipboard,
                     dbStoreApps, getCurrentDbApp, getCurrentDbPortAndStatus,
                     openPgAdmin, openMongoExpress, openRedisCommander, handleManageDb,
-                    isDarkMode, toggleTheme,
+                    isDarkMode, toggleTheme, isSidebarOpen,
                     // WordPress Manager
                     wpInstances, filteredWpInstances, wpSearchQuery, scanningWp, selectedWpInstance, wpDetail, wpSubTab, wpMainTab,
                     wpPlugins, wpThemes, wpUsers, wpLogs, wpLogPeriod, wpLogLevel, wpGlobalPlugins,
@@ -11727,7 +11219,11 @@ if ($host ~* ^www\\.(.*)$) {
                     handleRunScheduleNow, handleDeleteSchedule, refreshCurrentBackupTab
                 };
             }
-        }).mount('#app');
+        });
+        if (typeof window.registerPressPanelUI === 'function') {
+            window.registerPressPanelUI(app);
+        }
+        app.mount('#app');
         }
 
         initWpcApp();

@@ -1,16 +1,16 @@
                 <!-- VIEW: TRANG CHỈNH SỬA WEB APPLICATION (MODIFY WEB APP - WHM STYLE) -->
-                <div v-if="currentTab === 'domain_editor'" class="space-y-5 max-w-4xl mx-auto pb-12">
+                <div v-if="currentTab === 'domain_editor'" class="space-y-5 max-w-7xl mx-auto pb-12">
                     <!-- Header Bar -->
-                    <div class="flex flex-wrap items-center justify-between gap-3 bg-[#151c2c] border border-slate-800 rounded-xl p-4 shadow-lg">
+                    <div class="flex flex-wrap items-center justify-between gap-3 bg-surface-subtle border border-slate-800 rounded-xl p-4 shadow-lg">
                         <div class="flex items-center gap-3">
                             <button type="button" @click="closeDomainEditor"
                                 class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition flex items-center gap-1.5">
                                 <span>←</span> Quay lại
                             </button>
                             <div>
-                                <h2 class="text-base sm:text-lg font-bold text-white">
+                                <h1 class="ui-h1 text-base sm:text-lg font-bold text-white">
                                     Modify Web Application: <span class="text-blue-400 font-mono">{{ selectedEditDomain?.domain_name }}</span>
-                                </h2>
+                                </h1>
                                 <p class="text-[11px] text-slate-400">Chỉnh sửa PHP, Website Plan, giới hạn tài nguyên riêng &amp; quyền SSH</p>
                             </div>
                         </div>
@@ -28,7 +28,7 @@
 
                     <form @submit.prevent="handleSaveDomainEdit" class="space-y-6 text-xs">
                         <!-- NHÓM 1: THÔNG TIN WEB APPLICATION -->
-                        <div class="bg-[#151c2c] border border-slate-800 rounded-xl overflow-hidden">
+                        <div class="bg-surface-subtle border border-slate-800 rounded-xl overflow-hidden">
                             <div class="px-5 py-3 bg-slate-900/70 border-b border-slate-800 flex items-center justify-between">
                                 <h3 class="text-sm font-bold text-white">Thông tin Web Application (General)</h3>
                                 <button type="button" @click="openRenameDomainModal(selectedEditDomain)"
@@ -64,7 +64,7 @@
                         </div>
 
                         <!-- NHÓM 2: CẤU HÌNH PHP, BĂNG THÔNG & GÓI DỊCH VỤ -->
-                        <div class="bg-[#151c2c] border border-slate-800 rounded-xl overflow-hidden">
+                        <div class="bg-surface-subtle border border-slate-800 rounded-xl overflow-hidden">
                             <div class="px-5 py-3 bg-slate-900/70 border-b border-slate-800">
                                 <h3 class="text-sm font-bold text-white">Cấu hình PHP, Băng thông &amp; Website Plan</h3>
                             </div>
@@ -104,7 +104,7 @@
                         </div>
 
                         <!-- NHÓM 3: RESOURCES -->
-                        <div v-if="currentUser.role === 'admin' || currentUser.role === 'reseller'" class="bg-[#151c2c] border border-slate-800 rounded-xl overflow-hidden">
+                        <div v-if="currentUser.role === 'admin' || currentUser.role === 'reseller'" class="bg-surface-subtle border border-slate-800 rounded-xl overflow-hidden">
                             <div class="px-5 py-3 bg-slate-900/70 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
                                 <div class="flex items-center gap-2">
                                     <h3 class="text-sm font-bold text-white">Resources (CPU, RAM, Disk, I/O &amp; Inodes)</h3>
@@ -246,7 +246,7 @@
                         </div>
 
                         <!-- NHÓM 4: QUYỀN SSH -->
-                        <div class="bg-[#151c2c] border border-slate-800 rounded-xl overflow-hidden">
+                        <div class="bg-surface-subtle border border-slate-800 rounded-xl overflow-hidden">
                             <div class="px-5 py-3 bg-slate-900/70 border-b border-slate-800">
                                 <h3 class="text-sm font-bold text-white">Quyền SSH (Shell Access)</h3>
                             </div>

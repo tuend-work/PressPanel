@@ -1,16 +1,16 @@
                 <!-- VIEW: TRANG TẠO / CHỈNH SỬA GÓI DỊCH VỤ (SERVICE PLAN EDITOR - WHM STYLE) -->
-                <div v-if="currentTab === 'plan_editor'" class="space-y-5 max-w-4xl mx-auto pb-12">
+                <div v-if="currentTab === 'plan_editor'" class="space-y-5 max-w-7xl mx-auto pb-12">
                     <!-- Header Bar -->
-                    <div class="flex flex-wrap items-center justify-between gap-3 bg-[#151c2c] border border-slate-800 rounded-xl p-4 shadow-lg">
+                    <div class="flex flex-wrap items-center justify-between gap-3 bg-surface-subtle border border-slate-800 rounded-xl p-4 shadow-lg">
                         <div class="flex items-center gap-3">
                             <button type="button" @click="closePlanEditor"
                                 class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition flex items-center gap-1.5">
                                 <span>←</span> Quay lại
                             </button>
                             <div>
-                                <h2 class="text-base sm:text-lg font-bold text-white">
+                                <h1 class="ui-h1 text-base sm:text-lg font-bold text-white">
                                     {{ planEditorMode === 'edit' ? 'Chỉnh sửa Gói: ' + (editPlanForm.name || '') : 'Tạo Gói Dịch Vụ Mới' }}
-                                </h2>
+                                </h1>
                                 <p class="text-[11px] text-slate-400">Cấu hình tài nguyên theo từng nhóm (chọn giá trị cụ thể hoặc Unlimited)</p>
                             </div>
                         </div>
@@ -29,7 +29,7 @@
 
                     <form @submit.prevent="planEditorMode === 'edit' ? handleUpdatePlan() : handleAddPlan()" class="space-y-6 text-xs">
                         <!-- NHÓM 1: THÔNG TIN CHUNG -->
-                        <div class="bg-[#151c2c] border border-slate-800 rounded-xl overflow-hidden">
+                        <div class="bg-surface-subtle border border-slate-800 rounded-xl overflow-hidden">
                             <div class="px-5 py-3 bg-slate-900/70 border-b border-slate-800">
                                 <h3 class="text-sm font-bold text-white">Thông tin gói (General)</h3>
                             </div>
@@ -51,7 +51,7 @@
                         </div>
 
                         <!-- NHÓM 2: RESOURCES (CGROUP V2 / QUOTA) -->
-                        <div class="bg-[#151c2c] border border-slate-800 rounded-xl overflow-hidden">
+                        <div class="bg-surface-subtle border border-slate-800 rounded-xl overflow-hidden">
                             <div class="px-5 py-3 bg-slate-900/70 border-b border-slate-800">
                                 <h3 class="text-sm font-bold text-white">Resources (CPU, RAM, Disk, I/O &amp; Inodes)</h3>
                             </div>
@@ -187,7 +187,7 @@
                         </div>
 
                         <!-- NHÓM 3: WEBSITES, DATABASES & SERVICES -->
-                        <div class="bg-[#151c2c] border border-slate-800 rounded-xl overflow-hidden">
+                        <div class="bg-surface-subtle border border-slate-800 rounded-xl overflow-hidden">
                             <div class="px-5 py-3 bg-slate-900/70 border-b border-slate-800">
                                 <h3 class="text-sm font-bold text-white">Domains, Databases &amp; Services</h3>
                             </div>
@@ -356,7 +356,7 @@
                         </div>
 
                         <!-- NHÓM 4: MYSQL RESOURCE CONTROLLER LIMITS -->
-                        <div class="bg-[#151c2c] border border-slate-800 rounded-xl overflow-hidden">
+                        <div class="bg-surface-subtle border border-slate-800 rounded-xl overflow-hidden">
                             <div class="px-5 py-3 bg-slate-900/70 border-b border-slate-800">
                                 <h3 class="text-sm font-bold text-white">MySQL Resource Controller Limits</h3>
                             </div>

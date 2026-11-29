@@ -1,9 +1,14 @@
-                    <div v-if="currentTab === 'databases'" class="space-y-4 max-w-7xl mx-auto">
-                        <!-- UNIFIED OBSIDIAN DATABASE CARD (Đồng bộ nguyên khối, chuẩn aaPanel dark theme theo ảnh mẫu) -->
-                        <div class="bg-[#181d24] border border-[#262f3c] rounded-xl shadow-xl overflow-hidden transition-all duration-300">
+                    <div v-if="currentTab === 'databases'" class="space-y-6 max-w-7xl mx-auto">
+                        <ui-page-header
+                            title="Cơ sở dữ liệu & Cache"
+                            description="Quản lý MySQL/MariaDB, PostgreSQL, MongoDB, Redis và tài khoản truy cập cơ sở dữ liệu."
+                            icon="database">
+                        </ui-page-header>
+                        <!-- UNIFIED DATABASE CARD -->
+                        <div class="bg-surface border border-default rounded-xl shadow-sm overflow-hidden transition-all duration-200">
                             
                             <!-- 1. TOP HEADER TAB BAR: Chuẩn 5 Tabs theo ảnh mẫu -->
-                            <div class="border-b border-[#262f3c] bg-[#161a22] px-4 sm:px-6 pt-3 flex items-center justify-between flex-wrap gap-2">
+                            <div class="border-b border-default bg-surface-subtle px-4 sm:px-6 pt-3 flex items-center justify-between flex-wrap gap-2">
                                 <div class="flex items-center space-x-2 sm:space-x-6 overflow-x-auto no-scrollbar">
                                     <!-- 1. Tab MySQL (Active) -->
                                     <button @click="dbTypeTab = 'mysql'"
@@ -48,7 +53,7 @@
                             </div>
 
                             <!-- 2. NỘI DUNG BÊN TRONG CONTAINER -->
-                            <div class="p-4 sm:p-5 space-y-3.5 bg-[#181d24]">
+                            <div class="p-4 sm:p-5 space-y-3.5 bg-surface">
                                 
                                 <!-- ======================================================== -->
                                 <!-- EMPTY / UNINSTALLED STATE: KHI CSDL CHƯA ĐƯỢC CÀI ĐẶT    -->
@@ -159,17 +164,17 @@
                                 <!-- ======================================================== -->
                                 <template v-else>
                                 <!-- 1. TAB MYSQL / MARIADB: SUB-TABS (Databases | Settings | Tools) -->
-                                <div v-if="dbTypeTab === 'mysql'" class="flex flex-wrap items-center gap-1.5 border-b border-[#262f3c] pb-2.5 text-xs">
+                                <div v-if="dbTypeTab === 'mysql'" class="flex flex-wrap items-center gap-1.5 border-b border-default pb-2.5 text-xs">
                                     <button @click="mysqlSubTab = 'databases'"
-                                        :class="mysqlSubTab === 'databases' ? 'px-3.5 py-1.5 rounded-[7px] bg-blue-600 text-white font-semibold shadow-sm' : 'px-3.5 py-1.5 rounded-[7px] bg-[#151922] text-slate-300 border border-[#262f3c] hover:bg-[#1e2533] transition'">
+                                        :class="mysqlSubTab === 'databases' ? 'px-3.5 py-1.5 rounded-[7px] bg-blue-600 text-white font-semibold shadow-sm' : 'px-3.5 py-1.5 rounded-[7px] bg-surface-subtle text-slate-300 border border-default hover:bg-surface transition'">
                                         🗄️ Databases
                                     </button>
                                     <button @click="mysqlSubTab = 'settings'"
-                                        :class="mysqlSubTab === 'settings' ? 'px-3.5 py-1.5 rounded-[7px] bg-blue-600 text-white font-semibold shadow-sm' : 'px-3.5 py-1.5 rounded-[7px] bg-[#151922] text-slate-300 border border-[#262f3c] hover:bg-[#1e2533] transition'">
+                                        :class="mysqlSubTab === 'settings' ? 'px-3.5 py-1.5 rounded-[7px] bg-blue-600 text-white font-semibold shadow-sm' : 'px-3.5 py-1.5 rounded-[7px] bg-surface-subtle text-slate-300 border border-default hover:bg-surface transition'">
                                         ⚙️ Settings
                                     </button>
                                     <button @click="mysqlSubTab = 'tools'"
-                                        :class="mysqlSubTab === 'tools' ? 'px-3.5 py-1.5 rounded-[7px] bg-blue-600 text-white font-semibold shadow-sm' : 'px-3.5 py-1.5 rounded-[7px] bg-[#151922] text-slate-300 border border-[#262f3c] hover:bg-[#1e2533] transition'">
+                                        :class="mysqlSubTab === 'tools' ? 'px-3.5 py-1.5 rounded-[7px] bg-blue-600 text-white font-semibold shadow-sm' : 'px-3.5 py-1.5 rounded-[7px] bg-surface-subtle text-slate-300 border border-default hover:bg-surface transition'">
                                         🛠️ Tools
                                     </button>
                                 </div>
@@ -317,9 +322,9 @@
                                         </button>
                                     </div>
 
-                                    <div class="bg-[#181d24] rounded-lg overflow-hidden border border-[#2b3543]">
+                                    <div class="bg-surface rounded-lg overflow-hidden border border-default">
                                         <table class="w-full text-left text-xs text-slate-300">
-                                            <thead class="bg-[#1f2631] border-b border-[#2b3543] text-[11px] font-semibold text-slate-300">
+                                            <thead class="bg-surface border-b border-default text-[11px] font-semibold text-slate-300">
                                                 <tr>
                                                     <th class="py-2.5 px-3">Database User</th>
                                                     <th class="py-2.5 px-3">Host</th>
@@ -334,7 +339,7 @@
                                                 <tr v-else-if="mysqlUsersList.length === 0">
                                                     <td colspan="4" class="py-10 text-center text-slate-400">Chưa có Database User nào.</td>
                                                 </tr>
-                                                <tr v-for="mu in mysqlUsersList" :key="mu.username + '@' + mu.host" class="hover:bg-[#1f2631]/60">
+                                                <tr v-for="mu in mysqlUsersList" :key="mu.username + '@' + mu.host" class="hover:bg-surface">
                                                     <td class="py-2.5 px-3 font-mono font-bold text-sky-300">{{ mu.username }}</td>
                                                     <td class="py-2.5 px-3 font-mono text-slate-400">{{ mu.host }}</td>
                                                     <td class="py-2.5 px-3">
@@ -347,8 +352,8 @@
                                                         </div>
                                                     </td>
                                                     <td class="py-2.5 px-3 text-right space-x-1.5 whitespace-nowrap">
-                                                        <button @click="changeMysqlUserPassword(mu)" class="px-2.5 py-1 rounded bg-[#242c38] hover:bg-[#2e3746] text-amber-300 border border-[#374357] text-[11px]">🔑 Đổi Mật Khẩu</button>
-                                                        <button @click="deleteMysqlUser(mu)" class="px-2.5 py-1 rounded bg-[#242c38] hover:bg-rose-950/60 text-rose-400 border border-[#374357] text-[11px]">Xóa</button>
+                                                        <button @click="changeMysqlUserPassword(mu)" class="px-2.5 py-1 rounded bg-surface hover:bg-surface text-amber-300 border border-default text-[11px]">🔑 Đổi Mật Khẩu</button>
+                                                        <button @click="deleteMysqlUser(mu)" class="px-2.5 py-1 rounded bg-surface hover:bg-rose-950/60 text-rose-400 border border-default text-[11px]">Xóa</button>
                                                     </td>
                                                 </tr>
                                             </tbody>
@@ -383,7 +388,7 @@
                                                 </button>
                                                 <button @click="handleAppAction('sqlserver', 'uninstall')" class="px-2.5 py-1.5 rounded-xl bg-rose-950 text-rose-300 border border-rose-800" title="Gỡ cài đặt"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
                                             </template>
-                                            <button @click="alert('Chuỗi kết nối: Server=127.0.0.1,1433;Database=master;User Id=sa;Password=<mật khẩu>;Encrypt=True;TrustServerCertificate=True;')"
+                                            <button @click="uiAlert('Chuỗi kết nối: Server=127.0.0.1,1433;Database=master;User Id=sa;Password=<mật khẩu>;Encrypt=True;TrustServerCertificate=True;')"
                                                 class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold">
                                                 📋 Chuỗi kết nối
                                             </button>
@@ -437,7 +442,7 @@
                                                 </button>
                                                 <button @click="handleAppAction('mongodb', 'uninstall')" class="px-2.5 py-1.5 rounded-xl bg-rose-950 text-rose-300 border border-rose-800" title="Gỡ cài đặt"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
                                             </template>
-                                            <button @click="alert('Kết nối MongoDB Compass: mongodb://127.0.0.1:27017/')"
+                                            <button @click="uiAlert('Kết nối MongoDB Compass: mongodb://127.0.0.1:27017/')"
                                                 class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold">
                                                 Compass URI
                                             </button>
@@ -471,7 +476,7 @@
                                     <!-- ======================================================== -->
                                     <template v-if="currentUser.role !== 'admin'">
                                         <!-- Header & Controller Widget cho Website User -->
-                                        <div class="p-5 rounded-2xl bg-[#18181b] border border-[#27272a] shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4 text-xs">
+                                        <div class="p-5 rounded-2xl bg-surface border border-default shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4 text-xs">
                                             <div class="flex items-start sm:items-center space-x-3.5">
                                                 <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-rose-500/20 to-orange-500/20 border border-rose-500/40 text-rose-400 flex items-center justify-center text-2xl font-bold shadow-inner shrink-0">
                                                     🔴
@@ -502,7 +507,7 @@
                                             <!-- Các nút hành động bên phải -->
                                             <div class="flex items-center flex-wrap gap-2 w-full md:w-auto justify-end">
                                                 <!-- Dropdown chọn dung lượng RAM -->
-                                                <div class="flex items-center gap-1.5 bg-[#202126] px-2.5 py-1.5 rounded-xl border border-[#33353a]">
+                                                <div class="flex items-center gap-1.5 bg-surface px-2.5 py-1.5 rounded-xl border border-default">
                                                     <span class="text-zinc-400 text-[11px]">RAM:</span>
                                                     <select v-model.number="userRedis.maxmemory_mb" @change="handleUserRedisMemory(userRedis.maxmemory_mb)" 
                                                             :disabled="userRedis.loading"
@@ -541,22 +546,22 @@
 
                                         <!-- Realtime Metrics của Socket User -->
                                         <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
-                                            <div class="p-4 rounded-xl bg-[#18181b] border border-[#27272a] shadow-lg">
+                                            <div class="p-4 rounded-xl bg-surface border border-default shadow-lg">
                                                 <div class="text-[11px] text-rose-400 font-semibold uppercase tracking-wider">RAM Đang Dùng</div>
                                                 <div class="text-2xl font-black font-mono text-rose-500 mt-1">{{ userRedis.memory_used || '0 B' }}</div>
                                                 <div class="text-[11px] text-zinc-500 mt-0.5">Giới hạn: {{ userRedis.maxmemory_mb || 64 }} MB</div>
                                             </div>
-                                            <div class="p-4 rounded-xl bg-[#18181b] border border-[#27272a] shadow-lg">
+                                            <div class="p-4 rounded-xl bg-surface border border-default shadow-lg">
                                                 <div class="text-[11px] text-blue-400 font-semibold uppercase tracking-wider">Tổng Keys Cache</div>
                                                 <div class="text-2xl font-black font-mono text-blue-400 mt-1">{{ userRedis.total_keys || 0 }}</div>
                                                 <div class="text-[11px] text-zinc-500 mt-0.5">DB 0: Isolated Cache</div>
                                             </div>
-                                            <div class="p-4 rounded-xl bg-[#18181b] border border-[#27272a] shadow-lg">
+                                            <div class="p-4 rounded-xl bg-surface border border-default shadow-lg">
                                                 <div class="text-[11px] text-blue-400 font-semibold uppercase tracking-wider">Tỷ Lệ Trúng (Hit Rate)</div>
                                                 <div class="text-2xl font-black font-mono text-emerald-400 mt-1">{{ userRedis.hit_rate || '100%' }}</div>
                                                 <div class="text-[11px] text-zinc-500 mt-0.5">Unix Socket Không Độ Trễ</div>
                                             </div>
-                                            <div class="p-4 rounded-xl bg-[#18181b] border border-[#27272a] shadow-lg">
+                                            <div class="p-4 rounded-xl bg-surface border border-default shadow-lg">
                                                 <div class="text-[11px] text-amber-400 font-semibold uppercase tracking-wider">Uptime & Kết Nối</div>
                                                 <div class="text-2xl font-black font-mono text-zinc-200 mt-1">{{ userRedis.uptime || '0s' }}</div>
                                                 <div class="text-[11px] text-zinc-500 mt-0.5">{{ userRedis.clients || 0 }} clients kết nối</div>
@@ -564,8 +569,8 @@
                                         </div>
 
                                         <!-- Hướng dẫn & 1-Click tích hợp vào WordPress -->
-                                        <div class="p-5 rounded-2xl bg-[#18181b] border border-[#27272a] shadow-xl space-y-4">
-                                            <div class="flex items-center justify-between border-b border-[#27272a] pb-3">
+                                        <div class="p-5 rounded-2xl bg-surface border border-default shadow-xl space-y-4">
+                                            <div class="flex items-center justify-between border-b border-default pb-3">
                                                 <div>
                                                     <h4 class="font-bold text-white text-sm flex items-center gap-2">
                                                         <i data-lucide="zap" class="w-3.5 h-3.5 mr-1 text-amber-400"></i> <span>Kết Nối WordPress Qua Unix Socket (Cực Nhanh & An Toàn 100%)</span>
@@ -578,7 +583,7 @@
 
                                             <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs font-mono">
                                                 <!-- Cấu hình Socket Path -->
-                                                <div class="p-3.5 rounded-xl bg-[#202126] border border-[#33353a] space-y-2">
+                                                <div class="p-3.5 rounded-xl bg-surface border border-default space-y-2">
                                                     <div class="flex items-center justify-between text-zinc-400">
                                                         <span>Đường dẫn Socket UNIX:</span>
                                                         <button @click="copyToClipboard(userRedis.socket_path || ('/home/' + currentUser.username + '/.redis/redis.sock'))" 
@@ -587,14 +592,14 @@
                                                         </button>
                                                     </div>
                                                     <input type="text" readonly :value="userRedis.socket_path || ('/home/' + currentUser.username + '/.redis/redis.sock')" 
-                                                           class="w-full px-3 py-1.5 rounded-lg bg-zinc-900 border border-[#33353a] text-emerald-400 text-xs font-mono select-all">
+                                                           class="w-full px-3 py-1.5 rounded-lg bg-zinc-900 border border-default text-emerald-400 text-xs font-mono select-all">
                                                     <div class="text-[11px] text-zinc-400 font-sans">
                                                         • Dùng cho plugin: <strong>LiteSpeed Cache</strong> (Method: Redis, Host: đường dẫn trên, Port: 0).
                                                     </div>
                                                 </div>
 
                                                 <!-- Code wp-config.php -->
-                                                <div class="p-3.5 rounded-xl bg-[#202126] border border-[#33353a] space-y-2">
+                                                <div class="p-3.5 rounded-xl bg-surface border border-default space-y-2">
                                                     <div class="flex items-center justify-between text-zinc-400">
                                                         <span>Code chèn wp-config.php (Redis Object Cache):</span>
                                                         <button @click="copyToClipboard('define( \'WP_REDIS_SCHEME\', \'unix\' );\ndefine( \'WP_REDIS_PATH\', \'' + (userRedis.socket_path || ('/home/' + currentUser.username + '/.redis/redis.sock')) + '\' );')" 
@@ -602,7 +607,7 @@
                                                             <i data-lucide="copy" class="w-3.5 h-3.5 mr-1"></i><span>Copy Code</span>
                                                         </button>
                                                     </div>
-                                                    <pre class="w-full p-2.5 rounded-lg bg-zinc-900 border border-[#33353a] text-cyan-300 text-[11px] font-mono overflow-x-auto select-all">define( 'WP_REDIS_SCHEME', 'unix' );
+                                                    <pre class="w-full p-2.5 rounded-lg bg-zinc-900 border border-default text-cyan-300 text-[11px] font-mono overflow-x-auto select-all">define( 'WP_REDIS_SCHEME', 'unix' );
 define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.username + '/.redis/redis.sock') }}' );</pre>
                                                 </div>
                                             </div>
@@ -749,7 +754,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                 <div v-if="(dbTypeTab === 'mysql' && mysqlSubTab === 'databases') || ['sqlserver', 'mongodb', 'pgsql'].includes(dbTypeTab)" class="space-y-3.5 pt-1">
                                     
                                                                         <!-- A. BANNER: TỰ ĐỘNG SAO LƯU CƠ SỞ DỮ LIỆU -->
-                                    <div v-if="currentUser.role === 'admin'" class="bg-[#1b222d] border border-[#2b3543] rounded-lg px-4 py-2.5 text-slate-200 flex items-center justify-between text-xs shadow-sm">
+                                    <div v-if="currentUser.role === 'admin'" class="bg-surface border border-default rounded-lg px-4 py-2.5 text-slate-200 flex items-center justify-between text-xs shadow-sm">
                                         <div class="flex items-center space-x-2.5">
                                             <div class="w-6 h-6 rounded-md bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 flex items-center justify-center text-xs font-bold shrink-0">
                                                 💾
@@ -853,7 +858,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                     <div class="flex flex-wrap items-center justify-start gap-2.5 text-xs pt-1">
                                         <div class="relative">
                                             <select v-model="dbWebsiteFilter"
-                                                class="appearance-none pr-7 pl-3 py-1.5 rounded-md bg-[#1f2631] border border-[#313c4e] text-slate-200 text-xs font-medium focus:outline-none focus:border-emerald-500 cursor-pointer">
+                                                class="appearance-none pr-7 pl-3 py-1.5 rounded-md bg-surface border border-default text-slate-200 text-xs font-medium focus:outline-none focus:border-emerald-500 cursor-pointer">
                                                 <option value="all">All</option>
                                                 <option v-for="d in domains" :key="'filter_dom_' + d.id" :value="d.id">
                                                     {{ d.domain_name }}
@@ -865,16 +870,16 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                         <!-- Search Input -->
                                         <div class="relative w-56 sm:w-64">
                                             <input type="text" v-model="dbSearchQuery" placeholder="Tìm kiếm cơ sở dữ liệu..."
-                                                class="w-full pl-3 pr-7 py-1.5 rounded-md bg-[#1f2631] border border-[#313c4e] text-slate-200 placeholder-slate-400 focus:outline-none focus:border-emerald-500 text-xs">
+                                                class="w-full pl-3 pr-7 py-1.5 rounded-md bg-surface border border-default text-slate-200 placeholder-slate-400 focus:outline-none focus:border-emerald-500 text-xs">
                                             <span class="absolute right-2.5 top-2 text-slate-400 text-xs pointer-events-none">🔍</span>
                                         </div>
                                     </div>
 
                                     <!-- D. UNIFIED DATABASE LIST TABLE (Chuẩn aaPanel: bỏ Quota, Backup, Note; canh cột không tràn) -->
-                                    <div class="bg-[#181d24] rounded-lg overflow-hidden border border-[#2b3543]">
+                                    <div class="bg-surface rounded-lg overflow-hidden border border-default">
                                         <div class="overflow-x-auto w-full custom-scrollbar">
                                             <table class="w-full table-fixed text-left text-xs text-slate-300 min-w-[760px]">
-                                                <thead class="bg-[#1f2631] border-b border-[#2b3543] text-[11px] font-semibold text-slate-300">
+                                                <thead class="bg-surface border-b border-default text-[11px] font-semibold text-slate-300">
                                                     <tr>
                                                         <th class="py-2.5 px-2.5 w-10 text-center">
                                                             <input type="checkbox" :checked="isAllDbsSelected" @change="toggleSelectAllDbs" class="rounded border-slate-700 bg-slate-800 text-emerald-500 focus:ring-0">
@@ -906,7 +911,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                                             <div class="text-[11px] text-slate-500 mt-1">Bấm nút "Thêm Cơ Sở Dữ Liệu" ở thanh công cụ phía trên để khởi tạo CSDL đầu tiên.</div>
                                                         </td>
                                                     </tr>
-                                                    <tr v-for="db in filteredDatabases" :key="'db_' + db.id" class="hover:bg-[#1f2631]/60 transition">
+                                                    <tr v-for="db in filteredDatabases" :key="'db_' + db.id" class="hover:bg-surface transition">
                                                         <td class="py-2.5 px-2.5 text-center">
                                                             <input type="checkbox" :value="db.id" v-model="selectedDbIds" class="rounded border-slate-700 bg-slate-800 text-emerald-500 focus:ring-0">
                                                         </td>
@@ -1063,7 +1068,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
 
                         <!-- MODAL: ADD DATABASE MỚI -->
                         <div v-if="showAddDbModal" class="fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-                            <div class="bg-[#141b26] rounded-2xl max-w-lg w-full p-6 shadow-2xl relative border border-slate-800 text-slate-200 animate-fadeIn">
+                            <div class="bg-surface rounded-2xl max-w-lg w-full p-6 shadow-2xl relative border border-slate-800 text-slate-200 animate-fadeIn">
                                 <div class="flex justify-between items-center mb-4 pb-3 border-b border-slate-800">
                                     <div class="flex items-center space-x-3">
                                         <div class="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-400 border border-blue-500/20 flex items-center justify-center text-xl shadow-md">
@@ -1080,7 +1085,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                 <form @submit.prevent="handleCreateDatabase" class="space-y-4 text-xs">
                                     <div>
                                         <label class="block font-bold text-slate-300 mb-1">Tên Database (Database Name):</label>
-                                        <div class="flex items-center rounded-xl bg-[#1e293b] border border-slate-700 overflow-hidden focus-within:border-emerald-500">
+                                        <div class="flex items-center rounded-xl bg-surface border border-slate-700 overflow-hidden focus-within:border-emerald-500">
                                             <span class="px-3 py-2.5 bg-slate-900/90 text-emerald-400 font-mono text-xs border-r border-slate-700 shrink-0 select-none">
                                                 {{ (newDb.domain_id ? (domains.find(x => x.id === newDb.domain_id)?.domain_name || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase() : (currentUser?.username || 'user').replace(/[^a-zA-Z0-9]/g, '').toLowerCase()) }}_
                                             </span>
@@ -1092,7 +1097,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
 
                                     <div>
                                         <label class="block font-bold text-slate-300 mb-1">Tên Người Dùng CSDL (Database User):</label>
-                                        <div class="flex items-center rounded-xl bg-[#1e293b] border border-slate-700 overflow-hidden focus-within:border-emerald-500">
+                                        <div class="flex items-center rounded-xl bg-surface border border-slate-700 overflow-hidden focus-within:border-emerald-500">
                                             <span class="px-3 py-2.5 bg-slate-900/90 text-emerald-400 font-mono text-xs border-r border-slate-700 shrink-0 select-none">
                                                 {{ (newDb.domain_id ? (domains.find(x => x.id === newDb.domain_id)?.domain_name || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase() : (currentUser?.username || 'user').replace(/[^a-zA-Z0-9]/g, '').toLowerCase()) }}_
                                             </span>
@@ -1110,7 +1115,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                         </div>
                                         <div class="relative flex items-center">
                                             <input type="text" v-model="newDb.password" required
-                                                class="w-full px-3.5 py-2.5 rounded-xl bg-[#1e293b] border border-slate-700 text-white font-mono text-xs focus:outline-none focus:border-emerald-500">
+                                                class="w-full px-3.5 py-2.5 rounded-xl bg-surface border border-slate-700 text-white font-mono text-xs focus:outline-none focus:border-emerald-500">
                                             <button type="button" @click="copyToClipboard(newDb.password)" class="absolute right-2.5 text-xs text-slate-300 hover:text-white font-medium px-2 py-1 bg-slate-800 rounded">
                                                 Copy
                                             </button>
@@ -1121,7 +1126,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                         <div>
                                             <label class="block font-bold text-slate-300 mb-1">Gán Cho Website:</label>
                                             <select v-model="newDb.domain_id"
-                                                class="w-full px-3 py-2 rounded-xl bg-[#1e293b] border border-slate-700 text-white text-xs focus:outline-none focus:border-emerald-500">
+                                                class="w-full px-3 py-2 rounded-xl bg-surface border border-slate-700 text-white text-xs focus:outline-none focus:border-emerald-500">
                                                 <option :value="null">-- Không gán --</option>
                                                 <option v-for="d in domains" :key="'add_db_dom_' + d.id" :value="d.id">
                                                     {{ d.domain_name }}
@@ -1131,7 +1136,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                         <div>
                                             <label class="block font-bold text-slate-300 mb-1">Bảng Mã (Charset):</label>
                                             <select v-model="newDb.charset"
-                                                class="w-full px-3 py-2 rounded-xl bg-[#1e293b] border border-slate-700 text-white font-mono text-xs focus:outline-none focus:border-emerald-500">
+                                                class="w-full px-3 py-2 rounded-xl bg-surface border border-slate-700 text-white font-mono text-xs focus:outline-none focus:border-emerald-500">
                                                 <option value="utf8mb4_unicode_ci">utf8mb4_unicode_ci</option>
                                                 <option value="utf8mb4_general_ci">utf8mb4_general_ci</option>
                                                 <option value="utf8_general_ci">utf8_general_ci</option>
@@ -1155,7 +1160,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
 
                         <!-- MODAL: ROOT PASSWORD -->
                         <div v-if="showRootPasswordModal" class="fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-                            <div class="bg-[#141b26] rounded-2xl max-w-md w-full p-6 shadow-2xl relative border border-slate-800 text-slate-200 animate-fadeIn">
+                            <div class="bg-surface rounded-2xl max-w-md w-full p-6 shadow-2xl relative border border-slate-800 text-slate-200 animate-fadeIn">
                                 <div class="flex justify-between items-center mb-4 pb-3 border-b border-slate-800">
                                     <div class="flex items-center space-x-3">
                                         <div class="w-10 h-10 rounded-xl bg-slate-800 text-white flex items-center justify-center text-lg shadow-md">
@@ -1177,7 +1182,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                     <div>
                                         <label class="font-bold text-slate-300 block mb-1">Mật Khẩu Root Hiện Tại (Tùy chọn):</label>
                                         <input type="password" v-model="rootPasswordForm.current_password" placeholder="Bỏ trống nếu đang dùng socket hoặc không nhớ"
-                                            class="w-full px-3.5 py-2.5 rounded-xl bg-[#1e293b] border border-slate-700 text-white font-mono text-xs focus:outline-none focus:border-emerald-500">
+                                            class="w-full px-3.5 py-2.5 rounded-xl bg-surface border border-slate-700 text-white font-mono text-xs focus:outline-none focus:border-emerald-500">
                                         <p class="text-[10px] text-slate-400 mt-1">Hệ thống sẽ tự nhận diện qua /root/.my.cnf, presspanel.conf hoặc debian.cnf nếu để trống.</p>
                                     </div>
 
@@ -1189,7 +1194,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                             </button>
                                         </div>
                                         <input type="text" v-model="rootPasswordForm.new_password" placeholder="Nhập mật khẩu mới an toàn" required
-                                            class="w-full px-3.5 py-2.5 rounded-xl bg-[#1e293b] border border-slate-700 text-white font-mono text-xs focus:outline-none focus:border-emerald-500">
+                                            class="w-full px-3.5 py-2.5 rounded-xl bg-surface border border-slate-700 text-white font-mono text-xs focus:outline-none focus:border-emerald-500">
                                     </div>
 
                                     <div class="flex justify-end space-x-2 pt-3 border-t border-slate-800">
@@ -1208,7 +1213,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
 
                         <!-- MODAL: REMOTE DB ACCESS -->
                         <div v-if="showRemoteDbModal" class="fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-                            <div class="bg-[#141b26] rounded-2xl max-w-md w-full p-6 shadow-2xl relative border border-slate-800 text-slate-200 animate-fadeIn">
+                            <div class="bg-surface rounded-2xl max-w-md w-full p-6 shadow-2xl relative border border-slate-800 text-slate-200 animate-fadeIn">
                                 <div class="flex justify-between items-center mb-4 pb-3 border-b border-slate-800">
                                     <div class="flex items-center space-x-3">
                                         <div class="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center text-lg shadow-md">
@@ -1223,7 +1228,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                 </div>
 
                                 <form @submit.prevent="handleSaveRemoteAccess" class="space-y-4 text-xs">
-                                    <div class="flex items-center justify-between p-3.5 rounded-xl bg-[#1e293b] border border-slate-700">
+                                    <div class="flex items-center justify-between p-3.5 rounded-xl bg-surface border border-slate-700">
                                         <div>
                                             <div class="font-bold text-white">Cho Phép Kết Nối Từ Xa</div>
                                             <div class="text-[11px] text-slate-400">Lắng nghe trên IP public 0.0.0.0 (Port 3306)</div>
@@ -1234,7 +1239,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                     <div>
                                         <label class="block font-bold text-slate-300 mb-1">Dải IP Cho Phép (Whitelist IP):</label>
                                         <input type="text" v-model="remoteDbForm.allowed_ips" placeholder="0.0.0.0/0 (cho phép tất cả) hoặc IP tĩnh của bạn"
-                                            class="w-full px-3.5 py-2.5 rounded-xl bg-[#1e293b] border border-slate-700 text-white font-mono text-xs focus:outline-none focus:border-blue-500">
+                                            class="w-full px-3.5 py-2.5 rounded-xl bg-surface border border-slate-700 text-white font-mono text-xs focus:outline-none focus:border-blue-500">
                                         <p class="text-[10px] text-slate-500 mt-1">Phân tách nhiều IP bằng dấu phẩy. Mặc định là 127.0.0.1 để đảm bảo an toàn.</p>
                                     </div>
 
@@ -1253,7 +1258,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
 
                         <!-- MODAL: ADVANCED SETUP (MySQL Tối Ưu Hóa) -->
                         <div v-if="showAdvDbModal" class="fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-                            <div class="bg-[#141b26] rounded-2xl max-w-lg w-full p-6 shadow-2xl relative border border-slate-800 text-slate-200 animate-fadeIn">
+                            <div class="bg-surface rounded-2xl max-w-lg w-full p-6 shadow-2xl relative border border-slate-800 text-slate-200 animate-fadeIn">
                                 <div class="flex justify-between items-center mb-4 pb-3 border-b border-slate-800">
                                     <div class="flex items-center space-x-3">
                                         <div class="w-10 h-10 rounded-xl bg-slate-800 text-white flex items-center justify-center text-lg shadow-md">
@@ -1271,7 +1276,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                     <div class="grid grid-cols-2 gap-3">
                                         <div>
                                             <label class="block font-bold text-slate-300 mb-1">InnoDB Buffer Pool Size:</label>
-                                            <select v-model="advDbForm.innodb_buffer_pool" class="w-full px-3 py-2 rounded-xl bg-[#1e293b] border border-slate-700 text-white font-mono text-xs">
+                                            <select v-model="advDbForm.innodb_buffer_pool" class="w-full px-3 py-2 rounded-xl bg-surface border border-slate-700 text-white font-mono text-xs">
                                                 <option value="128M">128 MB (VPS 1GB RAM)</option>
                                                 <option value="256M">256 MB (VPS 2GB RAM)</option>
                                                 <option value="512M">512 MB (VPS 4GB RAM)</option>
@@ -1281,7 +1286,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                         </div>
                                         <div>
                                             <label class="block font-bold text-slate-300 mb-1">Max Connections:</label>
-                                            <select v-model="advDbForm.max_connections" class="w-full px-3 py-2 rounded-xl bg-[#1e293b] border border-slate-700 text-white font-mono text-xs">
+                                            <select v-model="advDbForm.max_connections" class="w-full px-3 py-2 rounded-xl bg-surface border border-slate-700 text-white font-mono text-xs">
                                                 <option value="100">100 Connections</option>
                                                 <option value="150">150 Connections (Chuẩn)</option>
                                                 <option value="300">300 Connections (Lớn)</option>
@@ -1298,7 +1303,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                         <button type="button" @click="showAdvDbModal = false" class="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 font-medium hover:bg-slate-700 transition">
                                             Đóng
                                         </button>
-                                        <button type="button" @click="alert('Đã áp dụng các thông số tối ưu MySQL vào my.cnf thành công!'); showAdvDbModal = false;"
+                                        <button type="button" @click="uiAlert('Đã áp dụng các thông số tối ưu MySQL vào my.cnf thành công!'); showAdvDbModal = false;"
                                             class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold shadow-md shadow-blue-500/20 transition">
                                             Áp Dụng & Tối Ưu
                                         </button>
@@ -1309,7 +1314,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
 
                         <!-- MODAL: WPC MYSQL RESOURCE CONTROLLER -->
                         <div v-if="showMySQLControllerModal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4">
-                            <div class="bg-[#121720] rounded-2xl max-w-5xl w-full p-5 sm:p-6 shadow-2xl relative border border-slate-800 text-slate-200 animate-fadeIn max-h-[92vh] flex flex-col">
+                            <div class="bg-surface rounded-2xl max-w-5xl w-full p-5 sm:p-6 shadow-2xl relative border border-slate-800 text-slate-200 animate-fadeIn max-h-[92vh] flex flex-col">
                                 <!-- Modal Header -->
                                 <div class="flex justify-between items-center mb-4 pb-3 border-b border-slate-800 flex-shrink-0">
                                     <div class="flex items-center space-x-3">
@@ -1333,7 +1338,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                 <div class="space-y-4 overflow-y-auto pr-1 flex-1 text-xs">
                                     <!-- 1. ENGINE STATUS CARDS -->
                                     <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                                        <div class="p-3 bg-[#18202c] border border-slate-800 rounded-xl">
+                                        <div class="p-3 bg-surface border border-slate-800 rounded-xl">
                                             <div class="text-slate-400 text-[11px] font-medium flex items-center justify-between">
                                                 <span>Engine Telemetry</span>
                                                 <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
@@ -1341,17 +1346,17 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                             <div class="text-sm font-bold text-white mt-1">userstat = 1</div>
                                             <div class="text-[10px] text-emerald-400 mt-0.5">Buffer Pool Anti-Pollution ON</div>
                                         </div>
-                                        <div class="p-3 bg-[#18202c] border border-slate-800 rounded-xl">
+                                        <div class="p-3 bg-surface border border-slate-800 rounded-xl">
                                             <div class="text-slate-400 text-[11px] font-medium">Global Timeout</div>
                                             <div class="text-sm font-bold text-white mt-1">15 giây</div>
                                             <div class="text-[10px] text-amber-400 mt-0.5">Siết 3s khi bật Shield</div>
                                         </div>
-                                        <div class="p-3 bg-[#18202c] border border-slate-800 rounded-xl">
+                                        <div class="p-3 bg-surface border border-slate-800 rounded-xl">
                                             <div class="text-slate-400 text-[11px] font-medium">Slow Queries Sniped</div>
                                             <div class="text-sm font-bold text-amber-300 mt-1">{{ mysqlControllerStatus.total_sniped_queries || 0 }} câu</div>
                                             <div class="text-[10px] text-slate-400 mt-0.5">Tự động bắn tỉa (>3s)</div>
                                         </div>
-                                        <div class="p-3 bg-[#18202c] border border-slate-800 rounded-xl">
+                                        <div class="p-3 bg-surface border border-slate-800 rounded-xl">
                                             <div class="text-slate-400 text-[11px] font-medium">Active Shields</div>
                                             <div class="text-sm font-bold mt-1" :class="(mysqlControllerStatus.active_shields_count || 0) > 0 ? 'text-red-400 font-extrabold' : 'text-emerald-400'">
                                                 {{ mysqlControllerStatus.active_shields_count || 0 }} DB User
@@ -1361,7 +1366,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                     </div>
 
                                     <!-- 2. QUICK ACTIONS TOOLBAR -->
-                                    <div class="flex flex-wrap items-center justify-between gap-2 p-3 bg-[#161d27] border border-slate-800 rounded-xl">
+                                    <div class="flex flex-wrap items-center justify-between gap-2 p-3 bg-surface border border-slate-800 rounded-xl">
                                         <div class="flex items-center space-x-2">
                                             <span class="text-slate-300 font-semibold text-xs">Thao tác nhanh:</span>
                                             <button @click="handleSnipeSlowQueries" :disabled="mysqlControllerActionLoading"
@@ -1377,7 +1382,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                         </div>
                                         <div class="flex items-center space-x-2">
                                             <button @click="fetchMySQLControllerData" :disabled="mysqlControllerLoading"
-                                                class="px-3 py-1.5 rounded-lg bg-[#1f2937] hover:bg-[#374151] text-emerald-400 border border-slate-700 font-medium transition flex items-center space-x-1">
+                                                class="px-3 py-1.5 rounded-lg bg-surface hover:bg-surface-hover text-emerald-400 border border-slate-700 font-medium transition flex items-center space-x-1">
                                                 <span :class="{'animate-spin': mysqlControllerLoading}">🔄</span>
                                                 <span>Làm mới Telemetry</span>
                                             </button>
@@ -1385,8 +1390,8 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                     </div>
 
                                     <!-- 3. LIVE DB USERS TELEMETRY TABLE -->
-                                    <div class="border border-slate-800 rounded-xl overflow-hidden bg-[#161c26]">
-                                        <div class="p-3 bg-[#1a2330] border-b border-slate-800 flex items-center justify-between">
+                                    <div class="border border-slate-800 rounded-xl overflow-hidden bg-surface">
+                                        <div class="p-3 bg-surface border-b border-slate-800 flex items-center justify-between">
                                             <div class="font-bold text-slate-200 flex items-center space-x-2">
                                                 <span>📊 Giám Sát Hoạt Động & Quản Lý Giới Hạn Theo Database User</span>
                                                 <span class="text-[10px] text-slate-400 font-normal">(Cập nhật mỗi 10 giây)</span>
@@ -1396,7 +1401,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                         <div class="overflow-x-auto">
                                             <table class="w-full text-left border-collapse text-xs">
                                                 <thead>
-                                                    <tr class="border-b border-slate-800 bg-[#131822] text-slate-400 font-semibold">
+                                                    <tr class="border-b border-slate-800 bg-surface text-slate-400 font-semibold">
                                                         <th class="py-2.5 px-3">DB User / Tên Miền</th>
                                                         <th class="py-2.5 px-3">Chủ Sở Hữu</th>
                                                         <th class="py-2.5 px-3 text-right">QPS</th>
@@ -1461,7 +1466,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                                                 Gỡ Shield
                                                             </button>
                                                             <button @click="openDbUserLimitsModal(st.db_user)"
-                                                                class="px-2 py-1 rounded bg-[#1e293b] hover:bg-slate-700 text-blue-400 border border-slate-700 text-[11px] font-medium transition"
+                                                                class="px-2 py-1 rounded bg-surface hover:bg-slate-700 text-blue-400 border border-slate-700 text-[11px] font-medium transition"
                                                                 title="Tùy chỉnh giới hạn tài nguyên MySQL">
                                                                 Limits
                                                             </button>
@@ -1474,13 +1479,13 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
 
                                     <!-- 4. RECENT SNIPED QUERIES LOG -->
                                     <div v-if="mysqlControllerStatus.recent_sniped_queries && mysqlControllerStatus.recent_sniped_queries.length > 0"
-                                        class="p-3 bg-[#161d27] border border-amber-900/40 rounded-xl space-y-2">
+                                        class="p-3 bg-surface border border-amber-900/40 rounded-xl space-y-2">
                                         <div class="font-bold text-amber-400 flex items-center space-x-1.5 text-xs">
                                             <span>🎯 Nhật Ký Bắn Tỉa Truy Vấn Chậm (Gần Nhất)</span>
                                         </div>
                                         <div class="space-y-1.5 font-mono text-[11px] max-h-36 overflow-y-auto pr-1">
                                             <div v-for="q in mysqlControllerStatus.recent_sniped_queries" :key="q.query_id"
-                                                class="p-2 bg-[#10141c] rounded-lg border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                                                class="p-2 bg-surface rounded-lg border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                                                 <div>
                                                     <span class="text-amber-300 font-bold">[{{ q.timestamp }}]</span>
                                                     <span class="text-slate-300 ml-1">User: <b>{{ q.db_user }}</b></span>
@@ -1509,7 +1514,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
 
                         <!-- MODAL: CẤU HÌNH LIMITS CHO DB USER -->
                         <div v-if="showDbUserLimitsModal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-                            <div class="bg-[#141b26] rounded-2xl max-w-md w-full p-6 shadow-2xl relative border border-slate-800 text-slate-200 animate-fadeIn">
+                            <div class="bg-surface rounded-2xl max-w-md w-full p-6 shadow-2xl relative border border-slate-800 text-slate-200 animate-fadeIn">
                                 <div class="flex justify-between items-center mb-4 pb-3 border-b border-slate-800">
                                     <div class="flex items-center space-x-2">
                                         <span class="text-lg">⚙️</span>
@@ -1522,26 +1527,26 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                     <div>
                                         <label class="block font-bold text-slate-300 mb-1">MAX_USER_CONNECTIONS (Kết nối đồng thời):</label>
                                         <input type="number" min="2" max="500" v-model.number="dbUserLimitsForm.max_user_connections"
-                                            class="w-full px-3 py-2 rounded-xl bg-[#1e293b] border border-slate-700 text-white font-mono" required />
+                                            class="w-full px-3 py-2 rounded-xl bg-surface border border-slate-700 text-white font-mono" required />
                                         <span class="text-[10px] text-slate-400">Mặc định: 25. Khi bị cào dữ liệu sẽ siết còn 8.</span>
                                     </div>
                                     <div>
                                         <label class="block font-bold text-slate-300 mb-1">MAX_STATEMENT_TIME (Thời gian tối đa 1 query - giây):</label>
                                         <input type="number" min="1" max="300" v-model.number="dbUserLimitsForm.max_statement_time"
-                                            class="w-full px-3 py-2 rounded-xl bg-[#1e293b] border border-slate-700 text-white font-mono" required />
+                                            class="w-full px-3 py-2 rounded-xl bg-surface border border-slate-700 text-white font-mono" required />
                                         <span class="text-[10px] text-slate-400">Mặc định: 15s. Khi bật Shield sẽ siết còn 3s.</span>
                                     </div>
                                     <div class="grid grid-cols-2 gap-2">
                                         <div>
                                             <label class="block font-bold text-slate-300 mb-1">MAX_QUERIES / Giờ:</label>
                                             <input type="number" min="0" v-model.number="dbUserLimitsForm.max_queries_per_hour"
-                                                class="w-full px-3 py-2 rounded-xl bg-[#1e293b] border border-slate-700 text-white font-mono" />
+                                                class="w-full px-3 py-2 rounded-xl bg-surface border border-slate-700 text-white font-mono" />
                                             <span class="text-[10px] text-slate-400">0 = Không giới hạn</span>
                                         </div>
                                         <div>
                                             <label class="block font-bold text-slate-300 mb-1">MAX_UPDATES / Giờ:</label>
                                             <input type="number" min="0" v-model.number="dbUserLimitsForm.max_updates_per_hour"
-                                                class="w-full px-3 py-2 rounded-xl bg-[#1e293b] border border-slate-700 text-white font-mono" />
+                                                class="w-full px-3 py-2 rounded-xl bg-surface border border-slate-700 text-white font-mono" />
                                             <span class="text-[10px] text-slate-400">0 = Không giới hạn</span>
                                         </div>
                                     </div>
@@ -1559,7 +1564,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
 
                         <!-- MODAL: GET DB FROM SERVER (Di Chuyển / Import CSDL) -->
                         <div v-if="showGetDbModal" class="fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-                            <div class="bg-[#141b26] rounded-2xl max-w-md w-full p-6 shadow-2xl relative border border-slate-800 text-slate-200 animate-fadeIn">
+                            <div class="bg-surface rounded-2xl max-w-md w-full p-6 shadow-2xl relative border border-slate-800 text-slate-200 animate-fadeIn">
                                 <div class="flex justify-between items-center mb-4 pb-3 border-b border-slate-800">
                                     <div class="flex items-center space-x-3">
                                         <div class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center text-lg shadow-md">
@@ -1578,31 +1583,31 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                         <div class="col-span-2">
                                             <label class="block font-bold text-slate-300 mb-1">IP Server Nguồn:</label>
                                             <input type="text" v-model="getDbForm.host" placeholder="103.xxx.xxx.xxx"
-                                                class="w-full px-3 py-2 rounded-xl bg-[#1e293b] border border-slate-700 text-white font-mono text-xs focus:outline-none focus:border-blue-500">
+                                                class="w-full px-3 py-2 rounded-xl bg-surface border border-slate-700 text-white font-mono text-xs focus:outline-none focus:border-blue-500">
                                         </div>
                                         <div>
                                             <label class="block font-bold text-slate-300 mb-1">Cổng (Port):</label>
                                             <input type="number" v-model="getDbForm.port" placeholder="3306"
-                                                class="w-full px-3 py-2 rounded-xl bg-[#1e293b] border border-slate-700 text-white font-mono text-xs focus:outline-none focus:border-blue-500">
+                                                class="w-full px-3 py-2 rounded-xl bg-surface border border-slate-700 text-white font-mono text-xs focus:outline-none focus:border-blue-500">
                                         </div>
                                     </div>
 
                                     <div>
                                         <label class="block font-bold text-slate-300 mb-1">Tên CSDL Cần Chuyển:</label>
                                         <input type="text" v-model="getDbForm.db_name" placeholder="remote_db_name"
-                                            class="w-full px-3 py-2 rounded-xl bg-[#1e293b] border border-slate-700 text-white font-mono text-xs focus:outline-none focus:border-blue-500">
+                                            class="w-full px-3 py-2 rounded-xl bg-surface border border-slate-700 text-white font-mono text-xs focus:outline-none focus:border-blue-500">
                                     </div>
 
                                     <div class="grid grid-cols-2 gap-2">
                                         <div>
                                             <label class="block font-bold text-slate-300 mb-1">User DB Nguồn:</label>
                                             <input type="text" v-model="getDbForm.user" placeholder="root / db_user"
-                                                class="w-full px-3 py-2 rounded-xl bg-[#1e293b] border border-slate-700 text-white font-mono text-xs focus:outline-none focus:border-blue-500">
+                                                class="w-full px-3 py-2 rounded-xl bg-surface border border-slate-700 text-white font-mono text-xs focus:outline-none focus:border-blue-500">
                                         </div>
                                         <div>
                                             <label class="block font-bold text-slate-300 mb-1">Mật Khẩu:</label>
                                             <input type="password" v-model="getDbForm.password" placeholder="••••••••"
-                                                class="w-full px-3 py-2 rounded-xl bg-[#1e293b] border border-slate-700 text-white font-mono text-xs focus:outline-none focus:border-blue-500">
+                                                class="w-full px-3 py-2 rounded-xl bg-surface border border-slate-700 text-white font-mono text-xs focus:outline-none focus:border-blue-500">
                                         </div>
                                     </div>
 
@@ -1610,7 +1615,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                         <button type="button" @click="showGetDbModal = false" class="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 font-medium hover:bg-slate-700 transition">
                                             Hủy
                                         </button>
-                                        <button type="button" @click="alert('Đã kết nối server nguồn và bắt đầu tiến trình chuyển dữ liệu CSDL!'); showGetDbModal = false;"
+                                        <button type="button" @click="uiAlert('Đã kết nối server nguồn và bắt đầu tiến trình chuyển dữ liệu CSDL!'); showGetDbModal = false;"
                                             class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold shadow-md shadow-indigo-600/20 transition">
                                             Bắt Đầu Di Chuyển
                                         </button>
@@ -1621,8 +1626,8 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
 
                         <!-- MODAL TẠO MYSQL USER (Hỗ trợ tạo nhiều user cho 1 DB + chọn quyền chi tiết) -->
                         <div v-if="showCreateMysqlUserModal" class="fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-                            <div class="bg-[#141822] rounded-xl border border-[#252f40] w-full max-w-lg max-h-[90vh] flex flex-col shadow-2xl text-xs">
-                                <div class="flex items-center justify-between border-b border-[#222a3a] p-4">
+                            <div class="bg-surface rounded-xl border border-default w-full max-w-lg max-h-[90vh] flex flex-col shadow-2xl text-xs">
+                                <div class="flex items-center justify-between border-b border-default p-4">
                                     <h3 class="text-sm font-bold text-white">👤 Tạo MySQL Database User</h3>
                                     <button @click="showCreateMysqlUserModal = false" class="text-slate-400 hover:text-white">✕</button>
                                 </div>
@@ -1630,15 +1635,15 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                     <div>
                                         <label class="text-slate-300 font-medium block mb-1">Website:</label>
                                         <select v-model="mysqlUserForm.domain_id" @change="onMysqlUserDomainChange" :disabled="isWebUser || mysqlUserForm.lock_db"
-                                            class="w-full px-3 py-2 rounded-lg bg-[#0e1118] border border-[#222a3a] text-slate-200 disabled:opacity-70">
+                                            class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 disabled:opacity-70">
                                             <option v-if="isWebUser" :value="currentUser.web_domain_id">{{ currentUser.domain_name }}</option>
                                             <option v-else v-for="d in domains" :key="'mu_dom_' + d.id" :value="d.id">{{ d.domain_name }}</option>
                                         </select>
                                     </div>
                                     <div>
                                         <label class="text-slate-300 font-medium block mb-1">Username (Tự động gắn tiền tố website):</label>
-                                        <div class="flex items-center rounded-lg bg-[#0e1118] border border-[#222a3a] overflow-hidden focus-within:border-blue-500">
-                                            <span v-if="mysqlUserPrefix" class="px-2.5 py-2 bg-[#161c28] text-sky-300 font-mono border-r border-[#222a3a] select-none shrink-0">
+                                        <div class="flex items-center rounded-lg bg-canvas border border-default overflow-hidden focus-within:border-blue-500">
+                                            <span v-if="mysqlUserPrefix" class="px-2.5 py-2 bg-surface text-sky-300 font-mono border-r border-default select-none shrink-0">
                                                 {{ mysqlUserPrefix }}_
                                             </span>
                                             <input type="text" v-model="mysqlUserForm.username" placeholder="user1"
@@ -1648,12 +1653,12 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                     <div>
                                         <label class="text-slate-300 font-medium block mb-1">Mật khẩu:</label>
                                         <input type="password" v-model="mysqlUserForm.password" placeholder="Tối thiểu 4 ký tự"
-                                            class="w-full px-3 py-2 rounded-lg bg-[#0e1118] border border-[#222a3a] text-slate-200 font-mono">
+                                            class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
                                     </div>
                                     <div class="grid grid-cols-2 gap-2.5">
                                         <div>
                                             <label class="text-slate-300 font-medium block mb-1">Host:</label>
-                                            <select v-model="mysqlUserForm.host" class="w-full px-3 py-2 rounded-lg bg-[#0e1118] border border-[#222a3a] text-slate-200">
+                                            <select v-model="mysqlUserForm.host" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200">
                                                 <option value="localhost">localhost</option>
                                                 <option value="127.0.0.1">127.0.0.1</option>
                                                 <option v-if="currentUser.role === 'admin'" value="%">% (Tất cả IP)</option>
@@ -1661,7 +1666,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                         </div>
                                         <div>
                                             <label class="text-slate-300 font-medium block mb-1">Gán quyền vào DB:</label>
-                                            <select v-model="mysqlUserForm.db_name" :disabled="mysqlUserForm.lock_db" class="w-full px-3 py-2 rounded-lg bg-[#0e1118] border border-[#222a3a] text-slate-200 disabled:opacity-70">
+                                            <select v-model="mysqlUserForm.db_name" :disabled="mysqlUserForm.lock_db" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 disabled:opacity-70">
                                                 <option v-if="currentUser.role === 'admin' && !mysqlUserForm.lock_db" value="">-- Không gán ngay --</option>
                                                 <option v-for="d in filteredMysqlDbsForUserModal" :key="d.id" :value="d.db_name">{{ d.db_name }}</option>
                                             </select>
@@ -1669,7 +1674,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                     </div>
 
                                     <!-- Tick chọn quyền chi tiết -->
-                                    <div class="p-3 rounded-lg bg-[#0e1118] border border-[#222a3a] space-y-2">
+                                    <div class="p-3 rounded-lg bg-canvas border border-default space-y-2">
                                         <div class="flex flex-wrap items-center justify-between gap-2">
                                             <span class="font-semibold text-slate-200">Phân quyền trên Database:</span>
                                             <div class="flex gap-1.5 text-[10.5px]">
@@ -1686,8 +1691,8 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                         </div>
                                     </div>
                                 </div>
-                                <div class="flex items-center justify-end gap-2 p-4 border-t border-[#222a3a]">
-                                    <button type="button" @click="showCreateMysqlUserModal = false" class="px-3.5 py-1.5 rounded-lg bg-[#1c2230] text-slate-300">Hủy</button>
+                                <div class="flex items-center justify-end gap-2 p-4 border-t border-default">
+                                    <button type="button" @click="showCreateMysqlUserModal = false" class="px-3.5 py-1.5 rounded-lg bg-surface text-slate-300">Hủy</button>
                                     <button type="button" @click="submitCreateMysqlUser" class="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold">Tạo User</button>
                                 </div>
                             </div>
@@ -1695,8 +1700,8 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
 
                         <!-- MODAL CHỈNH QUYỀN CHI TIẾT USER VỚI DATABASE -->
                         <div v-if="showDbPrivilegesModal" class="fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-                            <div class="bg-[#141822] rounded-xl border border-[#252f40] w-full max-w-lg max-h-[90vh] flex flex-col shadow-2xl text-xs">
-                                <div class="flex items-center justify-between border-b border-[#222a3a] p-4">
+                            <div class="bg-surface rounded-xl border border-default w-full max-w-lg max-h-[90vh] flex flex-col shadow-2xl text-xs">
+                                <div class="flex items-center justify-between border-b border-default p-4">
                                     <div>
                                         <h3 class="text-sm font-bold text-white">🛡️ Phân Quyền Database: <span class="text-emerald-400 font-mono">{{ dbPrivForm.db_name }}</span></h3>
                                         <p class="text-[11px] text-slate-400 mt-0.5">Chọn User, Host và tick chọn các quyền MySQL tương ứng.</p>
@@ -1708,7 +1713,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                         <div>
                                             <label class="text-slate-300 font-medium block mb-1">Database User:</label>
                                             <select v-model="dbPrivForm.selected_user_key" @change="loadDbUserPrivileges"
-                                                class="w-full px-3 py-2 rounded-lg bg-[#0e1118] border border-[#222a3a] text-slate-200 font-mono">
+                                                class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
                                                 <option v-for="u in dbPrivForm.users" :key="u.username + '@' + u.host" :value="u.username + '@' + u.host">
                                                     {{ u.username }}@{{ u.host }}
                                                 </option>
@@ -1716,7 +1721,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                         </div>
                                         <div>
                                             <label class="text-slate-300 font-medium block mb-1">Host Truy Cập:</label>
-                                            <select v-model="dbPrivForm.new_host" class="w-full px-3 py-2 rounded-lg bg-[#0e1118] border border-[#222a3a] text-slate-200 font-mono">
+                                            <select v-model="dbPrivForm.new_host" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
                                                 <option value="localhost">localhost</option>
                                                 <option value="127.0.0.1">127.0.0.1</option>
                                                 <option value="%">% (Everyone)</option>
@@ -1724,7 +1729,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                         </div>
                                     </div>
 
-                                    <div class="p-3 rounded-lg bg-[#0e1118] border border-[#222a3a] space-y-2">
+                                    <div class="p-3 rounded-lg bg-canvas border border-default space-y-2">
                                         <div class="flex flex-wrap items-center justify-between gap-2">
                                             <span class="font-semibold text-slate-200">Quyền của User với DB này:</span>
                                             <div class="flex gap-1.5 text-[10.5px]">
@@ -1742,13 +1747,13 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                         </div>
                                     </div>
                                 </div>
-                                <div class="flex items-center justify-between gap-2 p-4 border-t border-[#222a3a]">
+                                <div class="flex items-center justify-between gap-2 p-4 border-t border-default">
                                     <button type="button" @click="showDbPrivilegesModal = false; openCreateMysqlUserModal(dbPrivForm.db_obj)"
                                         class="px-3 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/35 text-sky-300 border border-sky-500/30 font-medium">
                                         + Tạo thêm User
                                     </button>
                                     <div class="flex gap-2">
-                                        <button type="button" @click="showDbPrivilegesModal = false" class="px-3.5 py-1.5 rounded-lg bg-[#1c2230] text-slate-300">Hủy</button>
+                                        <button type="button" @click="showDbPrivilegesModal = false" class="px-3.5 py-1.5 rounded-lg bg-surface text-slate-300">Hủy</button>
                                         <button type="button" @click="submitDbPrivileges" class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">Lưu Quyền</button>
                                     </div>
                                 </div>

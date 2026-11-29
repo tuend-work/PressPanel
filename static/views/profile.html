@@ -7,9 +7,9 @@
             </div>
             <div>
                 <div class="flex items-center gap-2.5">
-                    <h2 class="text-base sm:text-lg font-bold text-white tracking-tight">
+                    <h1 class="ui-h1 text-base sm:text-lg font-bold text-white tracking-tight">
                         {{ profileData.full_name || profileData.username }}
-                    </h2>
+                    </h1>
                     <span class="text-[11px] font-mono px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider"
                         :class="{
                             'bg-purple-50 text-purple-700 border border-purple-200': profileData.role === 'admin',
@@ -356,10 +356,7 @@
                             <span>Đang ở chế độ xem dưới quyền Website User.</span>
                         </div>
                         <button @click="exitImpersonation" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-black text-white font-bold text-xs transition flex items-center gap-1.5">
-                            <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                                <polyline points="9 14 4 9 9 4"></polyline>
-                                <path d="M20 20v-7a4 4 0 0 0-4-4H4"></path>
-                            </svg>
+                            <i data-lucide="corner-up-left" class="w-4 h-4 shrink-0" stroke-width="1.75"></i>
                             <span>Back to {{ impersonatorTitle }}</span>
                         </button>
                     </div>

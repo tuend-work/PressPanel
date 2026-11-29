@@ -6,7 +6,7 @@
                 <i data-lucide="cloud-lightning" class="w-5 h-5"></i>
             </div>
             <div>
-                <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+                <h1 class="ui-h1 text-base sm:text-lg font-bold text-white flex items-center gap-2">
                     <span>Cloudflare Intelligent</span>
                     <span v-if="cfConfig?.zone_id" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-semibold">
                         Connected: {{ cfConfig.zone_name }}
@@ -14,7 +14,7 @@
                     <span v-else class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700 font-semibold">
                         Chưa kết nối
                     </span>
-                </h2>
+                </h1>
                 <p class="text-[12px] text-slate-400">Quản lý API Token, DNS Records, Fail2ban Auto-Sync, Chặn IP chủ động, Xóa Cache & Bảo mật SSL/WAF</p>
             </div>
         </div>
@@ -31,7 +31,7 @@
                 <span>{{ cfZoneSettings.security_level === 'under_attack' ? "Under Attack: ĐANG BẬT (Tắt)" : "Bật Under Attack!" }}</span>
             </button>
             <select v-model="cfSelectedDomainId" @change="fetchCloudflareConfig(cfSelectedDomainId)"
-                class="px-3 py-2 rounded-xl bg-[#111827] border border-slate-700 text-white text-xs font-mono focus:outline-none focus:border-blue-500">
+                class="px-3 py-2 rounded-xl bg-surface border border-slate-700 text-white text-xs font-mono focus:outline-none focus:border-blue-500">
                 <option v-for="d in cfDomains" :key="'cf_dom_' + d.id" :value="d.id">{{ d.domain_name }}</option>
             </select>
             <button type="button" @click="fetchCloudflareConfig(cfSelectedDomainId)"
@@ -92,7 +92,7 @@
     </div>
 
     <!-- TAB 1: API TOKEN CONNECTION -->
-    <div v-if="cfActiveTab === 'connect'" class="bg-[#111827] border border-slate-800 rounded-2xl p-5 space-y-4">
+    <div v-if="cfActiveTab === 'connect'" class="bg-surface border border-slate-800 rounded-2xl p-5 space-y-4">
         <div v-if="!(cfConfig?.has_token && cfConfig?.zone_id)" class="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 flex items-center gap-2">
             <i data-lucide="lock" class="w-4 h-4 text-amber-400 shrink-0"></i>
             <span>Domain này chưa kết nối Cloudflare API Token. Các tab <strong>Quản lý DNS, Fail2ban Sync, Xóa Cache, Under Attack & Chống DDoS/Bot</strong> sẽ được mở khóa sau khi bạn xác thực API Token thành công.</span>
@@ -108,12 +108,12 @@
                     <label class="block font-semibold text-slate-300 mb-1.5">Cloudflare API Token (Bearer) *</label>
                     <input type="password" v-model="cfConnectForm.api_token"
                         :placeholder="cfConfig?.has_token ? ('Đã lưu: ' + cfConfig.token_preview + ' (nhập mới để thay đổi)') : 'Nhập Cloudflare API Token...'"
-                        class="w-full px-3.5 py-2.5 rounded-xl bg-[#0b1120] border border-slate-700 text-white font-mono focus:outline-none focus:border-blue-500">
+                        class="w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-slate-700 text-white font-mono focus:outline-none focus:border-blue-500">
                 </div>
                 <div>
                     <label class="block font-semibold text-slate-300 mb-1.5">Zone ID (Tự động tìm theo domain nếu để trống)</label>
                     <input type="text" v-model="cfConnectForm.zone_id" placeholder="Tự động nhận diện hoặc nhập Zone ID..."
-                        class="w-full px-3.5 py-2.5 rounded-xl bg-[#0b1120] border border-slate-700 text-white font-mono focus:outline-none focus:border-blue-500">
+                        class="w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-slate-700 text-white font-mono focus:outline-none focus:border-blue-500">
                 </div>
             </div>
 
@@ -134,12 +134,12 @@
 
     <!-- TAB 2: DNS RECORDS -->
     <div v-if="cfActiveTab === 'dns' && cfConfig?.has_token && cfConfig?.zone_id" class="space-y-4">
-        <div class="bg-[#111827] border border-slate-800 rounded-2xl p-4 space-y-3">
+        <div class="bg-surface border border-slate-800 rounded-2xl p-4 space-y-3">
             <div class="text-xs font-bold text-white">Thêm bản ghi DNS mới</div>
             <form @submit.prevent="addCfDnsRecord" class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 text-xs items-end">
                 <div class="sm:col-span-2">
                     <label class="block text-slate-400 mb-1">Type</label>
-                    <select v-model="cfDnsForm.type" class="w-full px-2.5 py-2 rounded-lg bg-[#0b1120] border border-slate-700 text-white font-mono">
+                    <select v-model="cfDnsForm.type" class="w-full px-2.5 py-2 rounded-lg bg-canvas border border-slate-700 text-white font-mono">
                         <option value="A">A</option>
                         <option value="AAAA">AAAA</option>
                         <option value="CNAME">CNAME</option>
@@ -150,12 +150,12 @@
                 <div class="sm:col-span-3">
                     <label class="block text-slate-400 mb-1">Name (@ hoặc subdomain)</label>
                     <input type="text" v-model="cfDnsForm.name" required placeholder="@ hoặc www"
-                        class="w-full px-3 py-2 rounded-lg bg-[#0b1120] border border-slate-700 text-white font-mono">
+                        class="w-full px-3 py-2 rounded-lg bg-canvas border border-slate-700 text-white font-mono">
                 </div>
                 <div class="sm:col-span-4">
                     <label class="block text-slate-400 mb-1">Content (IP / Target)</label>
                     <input type="text" v-model="cfDnsForm.content" required placeholder="103.195.239.107"
-                        class="w-full px-3 py-2 rounded-lg bg-[#0b1120] border border-slate-700 text-white font-mono">
+                        class="w-full px-3 py-2 rounded-lg bg-canvas border border-slate-700 text-white font-mono">
                 </div>
                 <div class="sm:col-span-1 flex items-center gap-1.5 pb-2">
                     <input type="checkbox" v-model="cfDnsForm.proxied" id="cfProxiedNew" class="w-4 h-4 rounded text-amber-500">
@@ -169,10 +169,10 @@
             </form>
         </div>
 
-        <div class="bg-[#111827] border border-slate-800 rounded-2xl overflow-hidden">
+        <div class="bg-surface border border-slate-800 rounded-2xl overflow-hidden">
             <div class="overflow-x-auto">
                 <table class="w-full text-left text-xs text-slate-300">
-                    <thead class="bg-[#0f1624] text-slate-400 border-b border-slate-800">
+                    <thead class="bg-surface text-slate-400 border-b border-slate-800">
                         <tr>
                             <th class="px-4 py-2.5">Type</th>
                             <th class="px-4 py-2.5">Name</th>
@@ -213,7 +213,7 @@
     <div v-if="cfActiveTab === 'fail2ban' && cfConfig?.has_token && cfConfig?.zone_id" class="space-y-4">
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <!-- Fail2ban Auto-Sync Config -->
-            <div class="bg-[#111827] border border-slate-800 rounded-2xl p-5 space-y-3.5 text-xs">
+            <div class="bg-surface border border-slate-800 rounded-2xl p-5 space-y-3.5 text-xs">
                 <div class="flex items-center justify-between border-b border-slate-800 pb-2.5">
                     <div>
                         <h3 class="text-sm font-bold text-white">Fail2ban &rarr; Cloudflare Auto-Sync</h3>
@@ -224,7 +224,7 @@
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
                         <label class="block text-slate-400 mb-1">Tần suất đồng bộ</label>
-                        <select v-model.number="cfF2bForm.interval_sec" class="w-full px-3 py-2 rounded-lg bg-[#0b1120] border border-slate-700 text-white">
+                        <select v-model.number="cfF2bForm.interval_sec" class="w-full px-3 py-2 rounded-lg bg-canvas border border-slate-700 text-white">
                             <option :value="30">Mỗi 30 giây</option>
                             <option :value="60">Mỗi 1 phút</option>
                             <option :value="300">Mỗi 5 phút</option>
@@ -233,7 +233,7 @@
                     </div>
                     <div>
                         <label class="block text-slate-400 mb-1">Hành động trên CF</label>
-                        <select v-model="cfF2bForm.ban_mode" class="w-full px-3 py-2 rounded-lg bg-[#0b1120] border border-slate-700 text-white">
+                        <select v-model="cfF2bForm.ban_mode" class="w-full px-3 py-2 rounded-lg bg-canvas border border-slate-700 text-white">
                             <option value="block">Block (Chặn tuyệt đối)</option>
                             <option value="managed_challenge">Managed Challenge</option>
                             <option value="js_challenge">JS Challenge</option>
@@ -242,7 +242,7 @@
                     <div>
                         <label class="block text-slate-400 mb-1">Số IP tối đa / lần</label>
                         <input type="number" v-model.number="cfF2bForm.max_ips" min="1" max="500"
-                            class="w-full px-3 py-2 rounded-lg bg-[#0b1120] border border-slate-700 text-white font-mono">
+                            class="w-full px-3 py-2 rounded-lg bg-canvas border border-slate-700 text-white font-mono">
                     </div>
                 </div>
                 <div class="flex items-center justify-between pt-2 border-t border-slate-800">
@@ -264,7 +264,7 @@
             </div>
 
             <!-- Manual Push IP to CF -->
-            <div class="bg-[#111827] border border-slate-800 rounded-2xl p-5 space-y-3.5 text-xs">
+            <div class="bg-surface border border-slate-800 rounded-2xl p-5 space-y-3.5 text-xs">
                 <div class="border-b border-slate-800 pb-2.5">
                     <h3 class="text-sm font-bold text-white">Chủ động gửi IP lên chặn trên Cloudflare</h3>
                     <p class="text-[11px] text-slate-400">Chặn hoặc thử thách (Captcha/JS) ngay một địa chỉ IP hoặc dải IP trên Edge Cloudflare</p>
@@ -274,11 +274,11 @@
                         <div>
                             <label class="block text-slate-400 mb-1">Địa chỉ IP / CIDR *</label>
                             <input type="text" v-model="cfBlockIpForm.ip" required placeholder="VD: 1.2.3.4"
-                                class="w-full px-3 py-2 rounded-lg bg-[#0b1120] border border-slate-700 text-white font-mono">
+                                class="w-full px-3 py-2 rounded-lg bg-canvas border border-slate-700 text-white font-mono">
                         </div>
                         <div>
                             <label class="block text-slate-400 mb-1">Chế độ</label>
-                            <select v-model="cfBlockIpForm.mode" class="w-full px-3 py-2 rounded-lg bg-[#0b1120] border border-slate-700 text-white">
+                            <select v-model="cfBlockIpForm.mode" class="w-full px-3 py-2 rounded-lg bg-canvas border border-slate-700 text-white">
                                 <option value="block">Block (Chặn)</option>
                                 <option value="managed_challenge">Managed Challenge</option>
                                 <option value="js_challenge">JS Challenge</option>
@@ -289,7 +289,7 @@
                     <div>
                         <label class="block text-slate-400 mb-1">Ghi chú</label>
                         <input type="text" v-model="cfBlockIpForm.note" placeholder="Lý do chặn IP..."
-                            class="w-full px-3 py-2 rounded-lg bg-[#0b1120] border border-slate-700 text-white">
+                            class="w-full px-3 py-2 rounded-lg bg-canvas border border-slate-700 text-white">
                     </div>
                     <div class="flex justify-end">
                         <button type="submit" :disabled="cfSaving" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold">
@@ -301,13 +301,13 @@
         </div>
 
         <!-- Cloudflare Active IP Rules Table -->
-        <div class="bg-[#111827] border border-slate-800 rounded-2xl overflow-hidden">
+        <div class="bg-surface border border-slate-800 rounded-2xl overflow-hidden">
             <div class="px-4 py-3 border-b border-slate-800 text-xs font-bold text-white flex justify-between items-center">
                 <span>Danh sách IP Rules đang áp dụng trên Cloudflare ({{ cfIpRules.length }})</span>
             </div>
             <div class="overflow-x-auto">
                 <table class="w-full text-left text-xs text-slate-300">
-                    <thead class="bg-[#0f1624] text-slate-400 border-b border-slate-800">
+                    <thead class="bg-surface text-slate-400 border-b border-slate-800">
                         <tr>
                             <th class="px-4 py-2.5">IP</th>
                             <th class="px-4 py-2.5">Mode</th>
@@ -341,9 +341,9 @@
 
     <!-- TAB 4: CACHE MANAGEMENT -->
     <div v-if="cfActiveTab === 'cache' && cfConfig?.has_token && cfConfig?.zone_id" class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-        <div class="bg-[#111827] border border-slate-800 rounded-2xl p-5 space-y-4">
+        <div class="bg-surface border border-slate-800 rounded-2xl p-5 space-y-4">
             <h3 class="text-sm font-bold text-white">Xóa Cache Cloudflare</h3>
-            <div class="p-4 rounded-xl bg-[#0b1120] border border-slate-800 flex items-center justify-between gap-3">
+            <div class="p-4 rounded-xl bg-canvas border border-slate-800 flex items-center justify-between gap-3">
                 <div>
                     <div class="font-bold text-white">Purge Everything (Xóa toàn bộ Cache)</div>
                     <div class="text-[11px] text-slate-400 mt-0.5">Xóa ngay toàn bộ file tĩnh/cache trên mọi POP Cloudflare toàn cầu.</div>
@@ -356,7 +356,7 @@
             <div class="space-y-2">
                 <label class="block font-semibold text-slate-300">Hoặc xóa theo danh sách URL cụ thể (mỗi dòng 1 URL, tối đa 30):</label>
                 <textarea v-model="cfPurgeUrlsText" rows="4" placeholder="https://example.com/style.css&#10;https://example.com/app.js"
-                    class="w-full p-3 rounded-xl bg-[#0b1120] border border-slate-700 text-white font-mono focus:outline-none focus:border-blue-500"></textarea>
+                    class="w-full p-3 rounded-xl bg-canvas border border-slate-700 text-white font-mono focus:outline-none focus:border-blue-500"></textarea>
                 <div class="flex justify-end">
                     <button type="button" @click="purgeCfCache(false)" :disabled="cfSaving"
                         class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-semibold border border-slate-700">
@@ -366,10 +366,10 @@
             </div>
         </div>
 
-        <div class="bg-[#111827] border border-slate-800 rounded-2xl p-5 space-y-4">
+        <div class="bg-surface border border-slate-800 rounded-2xl p-5 space-y-4">
             <h3 class="text-sm font-bold text-white">Chế độ Nhà phát triển (Development Mode)</h3>
             <p class="text-slate-400">Tạm thời bỏ qua lớp Edge Cache của Cloudflare trong 3 giờ để bạn sửa code/CSS thấy thay đổi ngay lập tức.</p>
-            <div class="p-4 rounded-xl bg-[#0b1120] border border-slate-800 flex items-center justify-between">
+            <div class="p-4 rounded-xl bg-canvas border border-slate-800 flex items-center justify-between">
                 <div>
                     <div class="font-bold text-white">Development Mode</div>
                     <div class="text-[11px] text-slate-400 mt-0.5">Trạng thái: <strong :class="cfZoneSettings.development_mode === 'on' ? 'text-amber-400' : 'text-slate-300'">{{ cfZoneSettings.development_mode === 'on' ? 'Đang BẬT' : 'Đang TẮT' }}</strong></div>
@@ -387,7 +387,7 @@
         <!-- Quick Under Attack & Bot Fight Mode Banner -->
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div :class="['rounded-2xl p-5 border flex items-center justify-between gap-4 transition',
-                cfZoneSettings.security_level === 'under_attack' ? 'bg-rose-950/30 border-rose-500/50' : 'bg-[#111827] border-slate-800']">
+                cfZoneSettings.security_level === 'under_attack' ? 'bg-rose-950/30 border-rose-500/50' : 'bg-surface border-slate-800']">
                 <div class="space-y-1">
                     <div class="flex items-center gap-2">
                         <span class="text-sm font-bold text-white">I'm Under Attack! Mode</span>
@@ -402,7 +402,7 @@
                 </button>
             </div>
 
-            <div class="bg-[#111827] border border-slate-800 rounded-2xl p-5 flex items-center justify-between gap-4">
+            <div class="bg-surface border border-slate-800 rounded-2xl p-5 flex items-center justify-between gap-4">
                 <div class="space-y-1">
                     <div class="flex items-center gap-2">
                         <span class="text-sm font-bold text-white">Bot Fight Mode (Chống Bot)</span>
@@ -417,7 +417,7 @@
         </div>
 
         <!-- Detailed DDoS, Bot & SSL Settings -->
-        <div class="bg-[#111827] border border-slate-800 rounded-2xl p-5 space-y-4">
+        <div class="bg-surface border border-slate-800 rounded-2xl p-5 space-y-4">
             <div class="border-b border-slate-800 pb-3">
                 <h3 class="text-sm font-bold text-white">Cấu hình Chống DDoS, Chống Bot, SSL/TLS & Tối ưu</h3>
                 <p class="text-[11px] text-slate-400 mt-0.5">Điều chỉnh các lớp bảo vệ Edge WAF, kiểm tra trình duyệt, TTL thử thách và tối ưu tốc độ.</p>
@@ -426,7 +426,7 @@
             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 <div>
                     <label class="block font-semibold text-slate-300 mb-1.5">Security Level / Chống DDoS</label>
-                    <select v-model="cfZoneSettings.security_level" class="w-full px-3 py-2.5 rounded-xl bg-[#0b1120] border border-slate-700 text-white">
+                    <select v-model="cfZoneSettings.security_level" class="w-full px-3 py-2.5 rounded-xl bg-canvas border border-slate-700 text-white">
                         <option value="essentially_off">Essentially Off</option>
                         <option value="low">Low</option>
                         <option value="medium">Medium (Mặc định)</option>
@@ -436,14 +436,14 @@
                 </div>
                 <div>
                     <label class="block font-semibold text-slate-300 mb-1.5">Browser Integrity Check (Chặn Tool/Bot)</label>
-                    <select v-model="cfZoneSettings.browser_check" class="w-full px-3 py-2.5 rounded-xl bg-[#0b1120] border border-slate-700 text-white">
+                    <select v-model="cfZoneSettings.browser_check" class="w-full px-3 py-2.5 rounded-xl bg-canvas border border-slate-700 text-white">
                         <option value="on">Bật (Chặn HTTP Header giả mạo)</option>
                         <option value="off">Tắt</option>
                     </select>
                 </div>
                 <div>
                     <label class="block font-semibold text-slate-300 mb-1.5">Challenge Passage TTL</label>
-                    <select v-model.number="cfZoneSettings.challenge_ttl" class="w-full px-3 py-2.5 rounded-xl bg-[#0b1120] border border-slate-700 text-white">
+                    <select v-model.number="cfZoneSettings.challenge_ttl" class="w-full px-3 py-2.5 rounded-xl bg-canvas border border-slate-700 text-white">
                         <option :value="300">5 phút</option>
                         <option :value="900">15 phút</option>
                         <option :value="1800">30 phút (Khuyên dùng)</option>
@@ -454,21 +454,21 @@
                 </div>
                 <div>
                     <label class="block font-semibold text-slate-300 mb-1.5">Hotlink Protection (Chống ăn cắp băng thông)</label>
-                    <select v-model="cfZoneSettings.hotlink_protection" class="w-full px-3 py-2.5 rounded-xl bg-[#0b1120] border border-slate-700 text-white">
+                    <select v-model="cfZoneSettings.hotlink_protection" class="w-full px-3 py-2.5 rounded-xl bg-canvas border border-slate-700 text-white">
                         <option value="on">Bật</option>
                         <option value="off">Tắt</option>
                     </select>
                 </div>
                 <div>
                     <label class="block font-semibold text-slate-300 mb-1.5">Email Obfuscation (Ẩn email khỏi Bot cào)</label>
-                    <select v-model="cfZoneSettings.email_obfuscation" class="w-full px-3 py-2.5 rounded-xl bg-[#0b1120] border border-slate-700 text-white">
+                    <select v-model="cfZoneSettings.email_obfuscation" class="w-full px-3 py-2.5 rounded-xl bg-canvas border border-slate-700 text-white">
                         <option value="on">Bật (Khuyên dùng)</option>
                         <option value="off">Tắt</option>
                     </select>
                 </div>
                 <div>
                     <label class="block font-semibold text-slate-300 mb-1.5">Chế độ SSL/TLS</label>
-                    <select v-model="cfZoneSettings.ssl" class="w-full px-3 py-2.5 rounded-xl bg-[#0b1120] border border-slate-700 text-white">
+                    <select v-model="cfZoneSettings.ssl" class="w-full px-3 py-2.5 rounded-xl bg-canvas border border-slate-700 text-white">
                         <option value="off">Off (Không khuyến nghị)</option>
                         <option value="flexible">Flexible (CF HTTPS &rarr; VPS HTTP)</option>
                         <option value="full">Full (CF HTTPS &rarr; VPS HTTPS)</option>
@@ -477,21 +477,21 @@
                 </div>
                 <div>
                     <label class="block font-semibold text-slate-300 mb-1.5">Always Use HTTPS</label>
-                    <select v-model="cfZoneSettings.always_use_https" class="w-full px-3 py-2.5 rounded-xl bg-[#0b1120] border border-slate-700 text-white">
+                    <select v-model="cfZoneSettings.always_use_https" class="w-full px-3 py-2.5 rounded-xl bg-canvas border border-slate-700 text-white">
                         <option value="on">Bật (Tự chuyển HTTP &rarr; HTTPS)</option>
                         <option value="off">Tắt</option>
                     </select>
                 </div>
                 <div>
                     <label class="block font-semibold text-slate-300 mb-1.5">Nén Brotli trên Edge</label>
-                    <select v-model="cfZoneSettings.brotli" class="w-full px-3 py-2.5 rounded-xl bg-[#0b1120] border border-slate-700 text-white">
+                    <select v-model="cfZoneSettings.brotli" class="w-full px-3 py-2.5 rounded-xl bg-canvas border border-slate-700 text-white">
                         <option value="on">Bật (Khuyên dùng)</option>
                         <option value="off">Tắt</option>
                     </select>
                 </div>
                 <div>
                     <label class="block font-semibold text-slate-300 mb-1.5">Browser Cache TTL</label>
-                    <select v-model.number="cfZoneSettings.browser_cache_ttl" class="w-full px-3 py-2.5 rounded-xl bg-[#0b1120] border border-slate-700 text-white">
+                    <select v-model.number="cfZoneSettings.browser_cache_ttl" class="w-full px-3 py-2.5 rounded-xl bg-canvas border border-slate-700 text-white">
                         <option :value="0">Respect Existing Headers</option>
                         <option :value="14400">4 giờ</option>
                         <option :value="86400">1 ngày</option>

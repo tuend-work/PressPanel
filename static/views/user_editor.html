@@ -1,16 +1,16 @@
                 <!-- VIEW: TRANG CHỈNH SỬA HOSTING USER (MODIFY USER - WHM STYLE) -->
-                <div v-if="currentTab === 'user_editor'" class="space-y-5 max-w-4xl mx-auto pb-12">
+                <div v-if="currentTab === 'user_editor'" class="space-y-5 max-w-7xl mx-auto pb-12">
                     <!-- Header Bar -->
-                    <div class="flex flex-wrap items-center justify-between gap-3 bg-[#151c2c] border border-slate-800 rounded-xl p-4 shadow-lg">
+                    <div class="flex flex-wrap items-center justify-between gap-3 bg-surface-subtle border border-slate-800 rounded-xl p-4 shadow-lg">
                         <div class="flex items-center gap-3">
                             <button type="button" @click="closeUserEditor"
                                 class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition flex items-center gap-1.5">
                                 <span>←</span> Quay lại
                             </button>
                             <div>
-                                <h2 class="text-base sm:text-lg font-bold text-white">
+                                <h1 class="ui-h1 text-base sm:text-lg font-bold text-white">
                                     Modify User: <span class="text-blue-400 font-mono">@{{ editingCustomer.username }}</span>
-                                </h2>
+                                </h1>
                                 <p class="text-[11px] text-slate-400">Chỉnh sửa thông tin tài khoản, giới hạn tài nguyên &amp; MySQL Resource Controller</p>
                             </div>
                         </div>
@@ -28,7 +28,7 @@
 
                     <form @submit.prevent="handleSaveCustomerEdit" class="space-y-6 text-xs">
                         <!-- NHÓM 1: THÔNG TIN TÀI KHOẢN -->
-                        <div class="bg-[#151c2c] border border-slate-800 rounded-xl overflow-hidden">
+                        <div class="bg-surface-subtle border border-slate-800 rounded-xl overflow-hidden">
                             <div class="px-5 py-3 bg-slate-900/70 border-b border-slate-800">
                                 <h3 class="text-sm font-bold text-white">Thông tin tài khoản (Account Info)</h3>
                             </div>
@@ -76,7 +76,7 @@
                         </div>
 
                         <!-- NHÓM 2: RESOURCES -->
-                        <div class="bg-[#151c2c] border border-slate-800 rounded-xl overflow-hidden">
+                        <div class="bg-surface-subtle border border-slate-800 rounded-xl overflow-hidden">
                             <div class="px-5 py-3 bg-slate-900/70 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
                                 <h3 class="text-sm font-bold text-white">Resources (CPU, RAM, Disk, I/O &amp; Inodes)</h3>
                                 <div class="flex items-center gap-1 text-[10px]">
@@ -192,7 +192,7 @@
                         </div>
 
                         <!-- NHÓM 3: MYSQL RESOURCE CONTROLLER -->
-                        <div class="bg-[#151c2c] border border-slate-800 rounded-xl overflow-hidden">
+                        <div class="bg-surface-subtle border border-slate-800 rounded-xl overflow-hidden">
                             <div class="px-5 py-3 bg-slate-900/70 border-b border-slate-800">
                                 <h3 class="text-sm font-bold text-white">MySQL Resource Controller</h3>
                             </div>
@@ -253,7 +253,7 @@
                         </div>
 
                         <!-- NHÓM 4: DOMAINS, DATABASES & SSH -->
-                        <div class="bg-[#151c2c] border border-slate-800 rounded-xl overflow-hidden">
+                        <div class="bg-surface-subtle border border-slate-800 rounded-xl overflow-hidden">
                             <div class="px-5 py-3 bg-slate-900/70 border-b border-slate-800">
                                 <h3 class="text-sm font-bold text-white">Domains, Databases &amp; SSH</h3>
                             </div>
@@ -303,7 +303,7 @@
                         </div>
 
                         <!-- NHÓM 5: ĐỔI MẬT KHẨU -->
-                        <div class="bg-[#151c2c] border border-slate-800 rounded-xl overflow-hidden">
+                        <div class="bg-surface-subtle border border-slate-800 rounded-xl overflow-hidden">
                             <div class="px-5 py-3 bg-slate-900/70 border-b border-slate-800">
                                 <h3 class="text-sm font-bold text-amber-300">Đặt Lại Mật Khẩu (Password)</h3>
                             </div>

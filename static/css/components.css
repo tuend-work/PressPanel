@@ -1,0 +1,516 @@
+/* ==========================================================================
+   PressPanel Design System — Core Component & Utility Styles
+   Version: 0.8.0
+   ========================================================================== */
+
+html {
+    font-size: 16px;
+    -webkit-text-size-adjust: 100%;
+    font-family: var(--font-sans);
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+}
+
+body {
+    font-family: var(--font-sans);
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+code, pre, .font-mono {
+    font-family: var(--font-mono);
+}
+
+main {
+    min-width: 0;
+}
+
+.overflow-x-auto {
+    max-width: 100%;
+}
+
+/* Focus Accessibility */
+:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+}
+
+/* Custom Scrollbar */
+.custom-scrollbar::-webkit-scrollbar,
+.sidebar-scrollbar::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+.custom-scrollbar::-webkit-scrollbar-track,
+.sidebar-scrollbar::-webkit-scrollbar-track {
+    background: transparent;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+    background: var(--border-strong);
+    border-radius: var(--radius-full);
+}
+.sidebar-scrollbar::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.2);
+    border-radius: var(--radius-full);
+}
+
+/* --------------------------------------------------------------------------
+   1. Typography Scale
+   -------------------------------------------------------------------------- */
+.ui-h1 {
+    font-size: 1.5rem;
+    line-height: 2rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--text-primary);
+}
+.ui-h2 {
+    font-size: 1.125rem;
+    line-height: 1.625rem;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    color: var(--text-primary);
+}
+.ui-h3 {
+    font-size: 0.9375rem;
+    line-height: 1.375rem;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+.ui-body {
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    color: var(--text-primary);
+}
+.ui-small {
+    font-size: 0.75rem;
+    line-height: 1.125rem;
+    color: var(--text-secondary);
+}
+.ui-caption {
+    font-size: 0.6875rem;
+    line-height: 1rem;
+    font-weight: 500;
+    color: var(--text-muted);
+}
+
+/* --------------------------------------------------------------------------
+   2. Buttons
+   -------------------------------------------------------------------------- */
+.ui-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    font-weight: 500;
+    border-radius: var(--radius-md);
+    border: 1px solid transparent;
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+    transition: background-color var(--duration-fast) var(--ease-standard),
+                border-color var(--duration-fast) var(--ease-standard),
+                color var(--duration-fast) var(--ease-standard),
+                transform var(--duration-fast) var(--ease-standard);
+}
+.ui-btn:active:not(:disabled) {
+    transform: scale(0.98);
+}
+.ui-btn:disabled,
+.ui-btn.ui-btn-loading {
+    opacity: 0.55;
+    cursor: not-allowed;
+    pointer-events: none;
+}
+
+/* Sizes */
+.ui-btn-sm { height: 2rem; padding: 0 0.75rem; font-size: 0.75rem; border-radius: var(--radius-sm); }
+.ui-btn-md { height: 2.25rem; padding: 0 1rem; font-size: 0.875rem; }
+.ui-btn-lg { height: 2.5rem; padding: 0 1.25rem; font-size: 0.875rem; font-weight: 600; }
+
+/* Variants */
+.ui-btn-primary {
+    background-color: var(--color-primary);
+    color: var(--text-inverse);
+}
+.ui-btn-primary:hover:not(:disabled) {
+    background-color: var(--color-primary-hover);
+}
+.ui-btn-secondary {
+    background-color: var(--bg-surface-subtle);
+    color: var(--text-primary);
+    border-color: var(--border-default);
+}
+.ui-btn-secondary:hover:not(:disabled) {
+    background-color: var(--bg-surface-hover);
+    border-color: var(--border-strong);
+}
+.ui-btn-outline {
+    background-color: transparent;
+    color: var(--text-primary);
+    border-color: var(--border-default);
+}
+.ui-btn-outline:hover:not(:disabled) {
+    background-color: var(--bg-surface-hover);
+    border-color: var(--border-strong);
+}
+.ui-btn-ghost {
+    background-color: transparent;
+    color: var(--text-secondary);
+}
+.ui-btn-ghost:hover:not(:disabled) {
+    background-color: var(--bg-surface-hover);
+    color: var(--text-primary);
+}
+.ui-btn-danger {
+    background-color: var(--color-error);
+    color: var(--text-inverse);
+}
+.ui-btn-danger:hover:not(:disabled) {
+    filter: brightness(0.92);
+}
+
+/* --------------------------------------------------------------------------
+   3. Form Controls
+   -------------------------------------------------------------------------- */
+.ui-label {
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    margin-bottom: 0.375rem;
+}
+
+.ui-input,
+.ui-select,
+.ui-textarea {
+    width: 100%;
+    background-color: var(--bg-surface-subtle);
+    color: var(--text-primary);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-sm);
+    font-size: 0.875rem;
+    transition: border-color var(--duration-fast) var(--ease-standard),
+                box-shadow var(--duration-fast) var(--ease-standard),
+                background-color var(--duration-fast) var(--ease-standard);
+}
+
+.ui-input,
+.ui-select {
+    height: 2.375rem; /* 38px */
+    padding: 0 0.75rem;
+}
+.ui-input-sm,
+.ui-select-sm {
+    height: 2rem; /* 32px */
+    padding: 0 0.625rem;
+    font-size: 0.75rem;
+}
+.ui-input-lg,
+.ui-select-lg {
+    height: 2.75rem; /* 44px */
+    padding: 0 0.875rem;
+}
+.ui-textarea {
+    padding: 0.625rem 0.75rem;
+    min-height: 5.5rem;
+}
+
+.ui-input::placeholder,
+.ui-textarea::placeholder {
+    color: var(--text-muted);
+}
+
+.ui-input:focus,
+.ui-select:focus,
+.ui-textarea:focus {
+    outline: none;
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 3px var(--color-primary-soft);
+    background-color: var(--bg-surface);
+}
+
+.ui-input:disabled,
+.ui-select:disabled,
+.ui-textarea:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.ui-input-error {
+    border-color: var(--color-error) !important;
+}
+.ui-field-error {
+    margin-top: 0.25rem;
+    font-size: 0.75rem;
+    color: var(--color-error);
+}
+
+.ui-checkbox,
+.ui-radio {
+    width: 1rem;
+    height: 1rem;
+    accent-color: var(--color-primary);
+    cursor: pointer;
+}
+
+/* Switch */
+.ui-switch {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    width: 2.25rem;
+    height: 1.25rem;
+    border-radius: var(--radius-full);
+    background-color: var(--border-strong);
+    transition: background-color var(--duration-fast) var(--ease-standard);
+    cursor: pointer;
+    border: none;
+    padding: 2px;
+}
+.ui-switch[data-checked="true"] {
+    background-color: var(--color-primary);
+}
+.ui-switch-thumb {
+    width: 1rem;
+    height: 1rem;
+    border-radius: var(--radius-full);
+    background-color: #ffffff;
+    box-shadow: var(--shadow-sm);
+    transition: transform var(--duration-fast) var(--ease-standard);
+}
+.ui-switch[data-checked="true"] .ui-switch-thumb {
+    transform: translateX(1rem);
+}
+
+/* --------------------------------------------------------------------------
+   4. Data Display (Card, Table, Badge, Avatar)
+   -------------------------------------------------------------------------- */
+.ui-card,
+.wp-card,
+.glass-card,
+.WPC-card {
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-lg);
+    color: var(--text-primary);
+    box-shadow: var(--shadow-sm);
+}
+
+.ui-card-hover {
+    transition: border-color var(--duration-fast) var(--ease-standard),
+                box-shadow var(--duration-fast) var(--ease-standard);
+}
+.ui-card-hover:hover {
+    border-color: var(--border-strong);
+    box-shadow: var(--shadow-md);
+}
+
+.ui-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-lg);
+    background-color: var(--bg-surface);
+}
+.ui-table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+    font-size: 0.875rem;
+}
+.ui-table thead th {
+    background-color: var(--bg-surface-subtle);
+    color: var(--text-muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid var(--border-default);
+    white-space: nowrap;
+}
+.ui-table tbody td {
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid var(--border-default);
+    color: var(--text-primary);
+}
+.ui-table tbody tr:last-child td {
+    border-bottom: none;
+}
+.ui-table tbody tr:hover {
+    background-color: var(--bg-surface-hover);
+}
+
+.ui-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.125rem 0.625rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    border-radius: var(--radius-full);
+    border: 1px solid transparent;
+    white-space: nowrap;
+}
+.ui-badge-neutral { background: var(--bg-surface-subtle); color: var(--text-secondary); border-color: var(--border-default); }
+.ui-badge-success { background: var(--color-success-soft); color: var(--color-success); border-color: rgba(16, 185, 129, 0.25); }
+.ui-badge-warning { background: var(--color-warning-soft); color: var(--color-warning); border-color: rgba(245, 158, 11, 0.25); }
+.ui-badge-error   { background: var(--color-error-soft); color: var(--color-error); border-color: rgba(239, 68, 68, 0.25); }
+.ui-badge-info    { background: var(--color-info-soft); color: var(--color-info); border-color: rgba(14, 165, 233, 0.25); }
+
+.ui-avatar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--radius-full);
+    background-color: var(--color-primary-soft);
+    color: var(--color-primary);
+    font-weight: 700;
+    overflow: hidden;
+    flex-shrink: 0;
+}
+
+/* --------------------------------------------------------------------------
+   5. Feedback & Overlays (Alert, Skeleton, Empty State, Modal, Drawer, Swal2)
+   -------------------------------------------------------------------------- */
+.ui-alert {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    padding: 0.875rem 1rem;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-default);
+    font-size: 0.875rem;
+}
+.ui-alert-info    { background: var(--color-info-soft); border-color: rgba(14, 165, 233, 0.3); color: var(--text-primary); }
+.ui-alert-success { background: var(--color-success-soft); border-color: rgba(16, 185, 129, 0.3); color: var(--text-primary); }
+.ui-alert-warning { background: var(--color-warning-soft); border-color: rgba(245, 158, 11, 0.3); color: var(--text-primary); }
+.ui-alert-error   { background: var(--color-error-soft); border-color: rgba(239, 68, 68, 0.3); color: var(--text-primary); }
+
+.ui-skeleton {
+    background-color: var(--bg-surface-hover);
+    border-radius: var(--radius-sm);
+    animation: uiPulse 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+@keyframes uiPulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.45; }
+}
+
+.ui-empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 3rem 1.5rem;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius-lg);
+    background-color: var(--bg-surface-subtle);
+}
+
+.ui-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-modal);
+    background-color: rgba(0, 0, 0, 0.6);
+    backdrop-filter: blur(4px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+}
+.ui-modal-panel {
+    width: 100%;
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
+    color: var(--text-primary);
+    max-height: 90vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    animation: uiModalIn var(--duration-normal) var(--ease-out-expo);
+}
+@keyframes uiModalIn {
+    from { opacity: 0; transform: scale(0.97) translateY(6px); }
+    to   { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+/* SweetAlert2 Theme Alignment */
+.swal2-container {
+    z-index: var(--z-toast) !important;
+}
+.swal2-popup {
+    background: var(--bg-surface) !important;
+    color: var(--text-primary) !important;
+    border: 1px solid var(--border-default) !important;
+    border-radius: var(--radius-lg) !important;
+    box-shadow: var(--shadow-lg) !important;
+    font-family: var(--font-sans) !important;
+}
+.swal2-title,
+.swal2-html-container {
+    color: var(--text-primary) !important;
+}
+.swal2-styled.swal2-confirm {
+    background-color: var(--color-primary) !important;
+    border-radius: var(--radius-md) !important;
+}
+.swal2-styled.swal2-cancel {
+    background-color: var(--bg-surface-subtle) !important;
+    color: var(--text-primary) !important;
+    border: 1px solid var(--border-default) !important;
+    border-radius: var(--radius-md) !important;
+}
+
+/* --------------------------------------------------------------------------
+   6. Light Mode Compatibility Bridge (for legacy Tailwind dark utility classes)
+   -------------------------------------------------------------------------- */
+html.light main .text-white,
+html.light main .text-slate-100,
+html.light main .text-slate-200 {
+    color: var(--text-primary);
+}
+html.light main .text-slate-300,
+html.light main .text-slate-400 {
+    color: var(--text-secondary);
+}
+html.light main .text-slate-500 {
+    color: var(--text-muted);
+}
+html.light main .bg-slate-900,
+html.light main .bg-slate-900\/80,
+html.light main .bg-slate-900\/60,
+html.light main .bg-slate-900\/40,
+html.light main .bg-slate-800,
+html.light main .bg-slate-800\/80,
+html.light main .bg-slate-800\/60,
+html.light main .bg-slate-800\/50,
+html.light main .bg-slate-800\/40 {
+    background-color: var(--bg-surface-subtle);
+    border-color: var(--border-default);
+}
+html.light main .border-slate-800,
+html.light main .border-slate-700 {
+    border-color: var(--border-default);
+}
+/* Keep white text inside solid colored buttons/badges in Light Mode */
+html.light main button[class*="bg-blue-"] .text-white,
+html.light main button[class*="bg-blue-"],
+html.light main button[class*="bg-emerald-"],
+html.light main button[class*="bg-rose-"],
+html.light main button[class*="bg-red-"],
+html.light main button[class*="bg-amber-6"],
+html.light main button[class*="bg-indigo-"],
+html.light main button[class*="bg-sky-"],
+html.light main .ui-btn-primary,
+html.light main .ui-btn-danger,
+html.light main .bg-primary {
+    color: #ffffff !important;
+}

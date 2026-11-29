@@ -6,10 +6,10 @@
                 <i data-lucide="layers" class="w-5 h-5"></i>
             </div>
             <div>
-                <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+                <h1 class="ui-h1 text-base sm:text-lg font-bold text-white flex items-center gap-2">
                     <span>WordPress Manager</span>
                     <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-blue-950/50 text-blue-400 border border-blue-800/60 font-semibold">PressPanel Engine</span>
-                </h2>
+                </h1>
                 <p class="text-[11.5px] text-slate-400">1-Click Magic Login SSO, Direct ZIP Reinstall, Lockdown bất biến & WPC Optimize MU-Plugins</p>
             </div>
         </div>
@@ -27,7 +27,7 @@
     </div>
 
     <!-- UNIFIED ACTION & SEARCH TOOLBAR (Ultimate WP Manager Style) -->
-    <div v-if="wpMainTab === 'sites'" class="flex flex-wrap items-center justify-between gap-2.5 bg-[#111827]/90 p-3 rounded-xl border border-slate-800 shadow-sm">
+    <div v-if="wpMainTab === 'sites'" class="flex flex-wrap items-center justify-between gap-2.5 bg-surface p-3 rounded-xl border border-slate-800 shadow-sm">
         <div class="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
             <button type="button" @click="openWpInstallModal()" class="px-3.5 py-2 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white transition flex items-center gap-1.5 shadow-sm shadow-blue-500/20">
                 <i data-lucide="plus" class="w-3.5 h-3.5"></i>
@@ -40,7 +40,7 @@
             <div class="relative flex-1 min-w-[200px] max-w-sm">
                 <i data-lucide="search" class="w-3.5 h-3.5 absolute left-3 top-2.5 text-slate-400"></i>
                 <input v-model="wpSearchQuery" type="text" placeholder="Search by name, URL, path..."
-                    class="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg bg-[#0b1120] border border-slate-700/80 text-slate-100 placeholder-slate-500 focus:outline-none focus:border-blue-500" />
+                    class="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg bg-canvas border border-slate-700/80 text-slate-100 placeholder-slate-500 focus:outline-none focus:border-blue-500" />
             </div>
         </div>
         <div class="flex items-center gap-3">
@@ -57,7 +57,7 @@
     <!-- VIEW 1: ACCORDION LIST OF WORDPRESS INSTALLATIONS -->
     <div v-if="wpMainTab === 'sites'" class="space-y-3">
         <!-- Empty State -->
-        <div v-if="filteredWpInstances.length === 0" class="text-center py-16 bg-[#111827]/90 border border-slate-800 rounded-xl shadow-sm">
+        <div v-if="filteredWpInstances.length === 0" class="text-center py-16 bg-surface border border-slate-800 rounded-xl shadow-sm">
             <div class="w-12 h-12 mx-auto rounded-full bg-slate-800 text-slate-400 flex items-center justify-center mb-3">
                 <i data-lucide="layers" class="w-6 h-6"></i>
             </div>
@@ -70,7 +70,7 @@
 
         <!-- Stacked Full-Width Accordion Cards -->
         <div v-for="inst in filteredWpInstances" :key="inst.id"
-            class="bg-[#111827]/95 border rounded-xl overflow-hidden shadow-sm transition"
+            class="bg-surface border rounded-xl overflow-hidden shadow-sm transition"
             :class="(selectedWpInstance && selectedWpInstance.id === inst.id) ? 'border-blue-500/60 ring-1 ring-blue-500/20' : 'border-slate-800 hover:border-slate-700'">
 
             <!-- CARD HEADER (Click to expand/collapse) -->
@@ -118,7 +118,7 @@
             </div>
 
             <!-- QUICK ACTION BAR (Always visible inside each card) -->
-            <div class="px-4 py-2.5 bg-[#0d1320] border-t border-slate-800/80 flex flex-wrap items-center gap-2">
+            <div class="px-4 py-2.5 bg-surface border-t border-slate-800/80 flex flex-wrap items-center gap-2">
                 <button type="button" @click.stop="magicLoginWp(inst.id)"
                     class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white transition inline-flex items-center gap-1.5 shadow-sm">
                     <i data-lucide="log-in" class="w-3.5 h-3.5"></i>
@@ -162,46 +162,46 @@
             </div>
 
             <!-- EXPANDED INLINE 8-TAB PANEL -->
-            <div v-if="selectedWpInstance && selectedWpInstance.id === inst.id" class="border-t border-slate-800 bg-[#0b101b]">
+            <div v-if="selectedWpInstance && selectedWpInstance.id === inst.id" class="border-t border-slate-800 bg-surface">
                 <!-- 8 Horizontal Tabs -->
-                <div class="flex border-b border-slate-800 bg-[#0f1624] px-3 overflow-x-auto custom-scrollbar">
+                <div class="flex border-b border-slate-800 bg-surface px-3 overflow-x-auto custom-scrollbar">
                     <button type="button" @click="wpSubTab = 'overview'"
-                        :class="['px-3.5 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition flex items-center gap-1.5', wpSubTab === 'overview' ? 'border-blue-500 text-blue-400 bg-[#151e30]' : 'border-transparent text-slate-400 hover:text-slate-200']">
+                        :class="['px-3.5 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition flex items-center gap-1.5', wpSubTab === 'overview' ? 'border-blue-500 text-blue-400 bg-surface' : 'border-transparent text-slate-400 hover:text-slate-200']">
                         <i data-lucide="info" class="w-3.5 h-3.5"></i>
                         <span>Overview & Details</span>
                     </button>
                     <button type="button" @click="wpSubTab = 'security'"
-                        :class="['px-3.5 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition flex items-center gap-1.5', wpSubTab === 'security' ? 'border-blue-500 text-blue-400 bg-[#151e30]' : 'border-transparent text-slate-400 hover:text-slate-200']">
+                        :class="['px-3.5 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition flex items-center gap-1.5', wpSubTab === 'security' ? 'border-blue-500 text-blue-400 bg-surface' : 'border-transparent text-slate-400 hover:text-slate-200']">
                         <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
                         <span>Security & Protection</span>
                     </button>
                     <button type="button" @click="wpSubTab = 'defines'"
-                        :class="['px-3.5 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition flex items-center gap-1.5', wpSubTab === 'defines' ? 'border-blue-500 text-blue-400 bg-[#151e30]' : 'border-transparent text-slate-400 hover:text-slate-200']">
+                        :class="['px-3.5 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition flex items-center gap-1.5', wpSubTab === 'defines' ? 'border-blue-500 text-blue-400 bg-surface' : 'border-transparent text-slate-400 hover:text-slate-200']">
                         <i data-lucide="code" class="w-3.5 h-3.5"></i>
                         <span>WordPress Define</span>
                     </button>
                     <button type="button" @click="wpSubTab = 'optimize'"
-                        :class="['px-3.5 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition flex items-center gap-1.5', wpSubTab === 'optimize' ? 'border-blue-500 text-blue-400 bg-[#151e30]' : 'border-transparent text-slate-400 hover:text-slate-200']">
+                        :class="['px-3.5 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition flex items-center gap-1.5', wpSubTab === 'optimize' ? 'border-blue-500 text-blue-400 bg-surface' : 'border-transparent text-slate-400 hover:text-slate-200']">
                         <i data-lucide="gauge" class="w-3.5 h-3.5"></i>
                         <span>WPC Optimize</span>
                     </button>
                     <button type="button" @click="openWpPluginsTab()"
-                        :class="['px-3.5 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition flex items-center gap-1.5', wpSubTab === 'plugins' ? 'border-blue-500 text-blue-400 bg-[#151e30]' : 'border-transparent text-slate-400 hover:text-slate-200']">
+                        :class="['px-3.5 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition flex items-center gap-1.5', wpSubTab === 'plugins' ? 'border-blue-500 text-blue-400 bg-surface' : 'border-transparent text-slate-400 hover:text-slate-200']">
                         <i data-lucide="plug" class="w-3.5 h-3.5"></i>
                         <span>Plugins</span>
                     </button>
                     <button type="button" @click="openWpThemesTab()"
-                        :class="['px-3.5 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition flex items-center gap-1.5', wpSubTab === 'themes' ? 'border-blue-500 text-blue-400 bg-[#151e30]' : 'border-transparent text-slate-400 hover:text-slate-200']">
+                        :class="['px-3.5 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition flex items-center gap-1.5', wpSubTab === 'themes' ? 'border-blue-500 text-blue-400 bg-surface' : 'border-transparent text-slate-400 hover:text-slate-200']">
                         <i data-lucide="palette" class="w-3.5 h-3.5"></i>
                         <span>Themes</span>
                     </button>
                     <button type="button" @click="openWpUsersTab()"
-                        :class="['px-3.5 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition flex items-center gap-1.5', wpSubTab === 'users' ? 'border-blue-500 text-blue-400 bg-[#151e30]' : 'border-transparent text-slate-400 hover:text-slate-200']">
+                        :class="['px-3.5 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition flex items-center gap-1.5', wpSubTab === 'users' ? 'border-blue-500 text-blue-400 bg-surface' : 'border-transparent text-slate-400 hover:text-slate-200']">
                         <i data-lucide="users" class="w-3.5 h-3.5"></i>
                         <span>Users</span>
                     </button>
                     <button type="button" @click="openWpLogsTab()"
-                        :class="['px-3.5 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition flex items-center gap-1.5', wpSubTab === 'logs' ? 'border-blue-500 text-blue-400 bg-[#151e30]' : 'border-transparent text-slate-400 hover:text-slate-200']">
+                        :class="['px-3.5 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition flex items-center gap-1.5', wpSubTab === 'logs' ? 'border-blue-500 text-blue-400 bg-surface' : 'border-transparent text-slate-400 hover:text-slate-200']">
                         <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
                         <span>Task & Logs</span>
                     </button>
@@ -212,33 +212,33 @@
                     <!-- TAB 1: OVERVIEW & DETAILS -->
                     <div v-if="wpSubTab === 'overview'" class="space-y-4">
                         <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-                            <div class="bg-[#111827] border border-slate-800 rounded-xl p-3">
+                            <div class="bg-surface border border-slate-800 rounded-xl p-3">
                                 <span class="text-[11px] text-slate-400">Tổng Dung Lượng</span>
                                 <div class="text-base font-bold text-blue-400 mt-0.5">{{ wpDetail?.weight?.total_mb || 0 }} MB</div>
                             </div>
-                            <div class="bg-[#111827] border border-slate-800 rounded-xl p-3">
+                            <div class="bg-surface border border-slate-800 rounded-xl p-3">
                                 <span class="text-[11px] text-slate-400">Cơ Sở Dữ Liệu</span>
                                 <div class="text-base font-bold text-indigo-400 mt-0.5">{{ wpDetail?.weight?.db_mb || 0 }} MB</div>
                             </div>
-                            <div class="bg-[#111827] border border-slate-800 rounded-xl p-3">
+                            <div class="bg-surface border border-slate-800 rounded-xl p-3">
                                 <span class="text-[11px] text-slate-400">Uploads / Media</span>
                                 <div class="text-base font-bold text-amber-400 mt-0.5">{{ wpDetail?.weight?.uploads_mb || 0 }} MB</div>
                             </div>
-                            <div class="bg-[#111827] border border-slate-800 rounded-xl p-3">
+                            <div class="bg-surface border border-slate-800 rounded-xl p-3">
                                 <span class="text-[11px] text-slate-400">Mã Nguồn Core</span>
                                 <div class="text-base font-bold text-slate-200 mt-0.5">{{ wpDetail?.weight?.core_mb || 0 }} MB</div>
                             </div>
-                            <div class="bg-[#111827] border border-slate-800 rounded-xl p-3">
+                            <div class="bg-surface border border-slate-800 rounded-xl p-3">
                                 <span class="text-[11px] text-slate-400">Plugins</span>
                                 <div class="text-base font-bold text-emerald-400 mt-0.5">{{ wpDetail?.weight?.plugins_mb || 0 }} MB</div>
                             </div>
-                            <div class="bg-[#111827] border border-slate-800 rounded-xl p-3">
+                            <div class="bg-surface border border-slate-800 rounded-xl p-3">
                                 <span class="text-[11px] text-slate-400">Themes</span>
                                 <div class="text-base font-bold text-purple-400 mt-0.5">{{ wpDetail?.weight?.themes_mb || 0 }} MB</div>
                             </div>
                         </div>
 
-                        <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs bg-[#111827] border border-slate-800 rounded-xl p-3.5">
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs bg-surface border border-slate-800 rounded-xl p-3.5">
                             <div><span class="text-slate-400">Database Name:</span> <code class="text-cyan-300 ml-1">{{ inst.db_name || '-' }}</code></div>
                             <div><span class="text-slate-400">Database User:</span> <code class="text-cyan-300 ml-1">{{ inst.db_user || '-' }}</code></div>
                             <div><span class="text-slate-400">Table Prefix:</span> <code class="text-cyan-300 ml-1">{{ inst.db_prefix || 'wp_' }}</code></div>
@@ -260,7 +260,7 @@
                     </div>
 
                     <!-- TAB 2: SECURITY & PROTECTION -->
-                    <div v-if="wpSubTab === 'security'" class="bg-[#111827] border border-slate-800 rounded-xl p-4 space-y-4">
+                    <div v-if="wpSubTab === 'security'" class="bg-surface border border-slate-800 rounded-xl p-4 space-y-4">
                         <div class="border-b border-slate-800 pb-3">
                             <h3 class="text-sm font-bold text-white flex items-center gap-2">
                                 <i data-lucide="shield" class="w-4 h-4 text-rose-400"></i>
@@ -268,7 +268,7 @@
                             </h3>
                             <p class="text-xs text-slate-400 mt-1">Gắn cờ bất biến cấp kernel cho `wp-config.php`, `wp-admin` và `wp-includes` (0444), ngăn chặn mã độc ghi đè file core.</p>
                         </div>
-                        <div class="flex items-center justify-between p-3.5 rounded-xl bg-[#0d1320] border border-slate-800">
+                        <div class="flex items-center justify-between p-3.5 rounded-xl bg-surface border border-slate-800">
                             <div>
                                 <div class="text-xs font-bold text-white">Trạng thái Lockdown: {{ wpDetail?.is_locked ? 'Đang Khóa An Toàn' : 'Đang Mở Khóa' }}</div>
                                 <div class="text-[11px] text-slate-400 mt-0.5">{{ wpDetail?.is_locked ? 'Tệp core và wp-config.php đang được bảo vệ bất biến.' : 'Tệp tin có thể chỉnh sửa và cập nhật bình thường.' }}</div>
@@ -281,40 +281,40 @@
                     </div>
 
                     <!-- TAB 3: WORDPRESS DEFINE -->
-                    <div v-if="wpSubTab === 'defines'" class="bg-[#111827] border border-slate-800 rounded-xl p-4 space-y-4">
+                    <div v-if="wpSubTab === 'defines'" class="bg-surface border border-slate-800 rounded-xl p-4 space-y-4">
                         <div class="border-b border-slate-800 pb-2.5">
                             <h3 class="text-sm font-bold text-white">Trình Quản Lý Tham Số wp-config.php (WP Defines)</h3>
                         </div>
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-                            <label class="p-3.5 rounded-xl border border-slate-800 bg-[#0d1320] flex items-center justify-between cursor-pointer">
+                            <label class="p-3.5 rounded-xl border border-slate-800 bg-surface flex items-center justify-between cursor-pointer">
                                 <div>
                                     <div class="text-xs font-bold text-white font-mono">WP_DEBUG</div>
                                     <div class="text-[11px] text-slate-400">Bật/Tắt chế độ gỡ lỗi PHP</div>
                                 </div>
                                 <input type="checkbox" :checked="wpDetail?.defines?.WP_DEBUG === 'true'" @change="handleSaveDefine('WP_DEBUG', $event.target.checked ? 'true' : 'false', true)" class="w-4 h-4 text-blue-600 rounded" />
                             </label>
-                            <label class="p-3.5 rounded-xl border border-slate-800 bg-[#0d1320] flex items-center justify-between cursor-pointer">
+                            <label class="p-3.5 rounded-xl border border-slate-800 bg-surface flex items-center justify-between cursor-pointer">
                                 <div>
                                     <div class="text-xs font-bold text-white font-mono">WP_DEBUG_LOG</div>
                                     <div class="text-[11px] text-slate-400">Ghi log lỗi vào wp-content/debug.log</div>
                                 </div>
                                 <input type="checkbox" :checked="wpDetail?.defines?.WP_DEBUG_LOG === 'true'" @change="handleSaveDefine('WP_DEBUG_LOG', $event.target.checked ? 'true' : 'false', true)" class="w-4 h-4 text-blue-600 rounded" />
                             </label>
-                            <label class="p-3.5 rounded-xl border border-slate-800 bg-[#0d1320] flex items-center justify-between cursor-pointer">
+                            <label class="p-3.5 rounded-xl border border-slate-800 bg-surface flex items-center justify-between cursor-pointer">
                                 <div>
                                     <div class="text-xs font-bold text-white font-mono">DISALLOW_FILE_EDIT</div>
                                     <div class="text-[11px] text-slate-400">Khóa trình sửa code Theme/Plugin trong wp-admin</div>
                                 </div>
                                 <input type="checkbox" :checked="wpDetail?.defines?.DISALLOW_FILE_EDIT === 'true'" @change="handleSaveDefine('DISALLOW_FILE_EDIT', $event.target.checked ? 'true' : 'false', true)" class="w-4 h-4 text-blue-600 rounded" />
                             </label>
-                            <label class="p-3.5 rounded-xl border border-slate-800 bg-[#0d1320] flex items-center justify-between cursor-pointer">
+                            <label class="p-3.5 rounded-xl border border-slate-800 bg-surface flex items-center justify-between cursor-pointer">
                                 <div>
                                     <div class="text-xs font-bold text-white font-mono">WP_CACHE</div>
                                     <div class="text-[11px] text-slate-400">Bật cờ cache hệ thống WordPress</div>
                                 </div>
                                 <input type="checkbox" :checked="wpDetail?.defines?.WP_CACHE === 'true'" @change="handleSaveDefine('WP_CACHE', $event.target.checked ? 'true' : 'false', true)" class="w-4 h-4 text-blue-600 rounded" />
                             </label>
-                            <div class="p-3.5 rounded-xl border border-slate-800 bg-[#0d1320] flex items-center justify-between">
+                            <div class="p-3.5 rounded-xl border border-slate-800 bg-surface flex items-center justify-between">
                                 <div>
                                     <div class="text-xs font-bold text-white font-mono">WP_MEMORY_LIMIT</div>
                                     <div class="text-[11px] text-slate-400">Giới hạn RAM PHP cho WordPress</div>
@@ -326,7 +326,7 @@
                                     <option value="1024M">1024M</option>
                                 </select>
                             </div>
-                            <div class="p-3.5 rounded-xl border border-slate-800 bg-[#0d1320] flex items-center justify-between">
+                            <div class="p-3.5 rounded-xl border border-slate-800 bg-surface flex items-center justify-between">
                                 <div>
                                     <div class="text-xs font-bold text-white font-mono">AUTOSAVE_INTERVAL</div>
                                     <div class="text-[11px] text-slate-400">Tần suất tự lưu bài viết (giây)</div>
@@ -357,7 +357,7 @@
                                 { key: 'frontend', file: 'wpc-optimize-frontend.php', title: 'WPC Optimize - Frontend', desc: 'Loại bỏ query string, tắt emoji script, tối ưu tải CSS/JS ở ngoài giao diện.' },
                                 { key: 'flatsome', file: 'wpc-optimize-flatsome.php', title: 'WPC Optimize - Flatsome', desc: 'Ẩn thông báo License Key & Maintenance Mode của theme Flatsome, giảm query thừa.' }
                             ]" :key="opt.key"
-                                class="p-3.5 rounded-xl border border-slate-800 bg-[#111827] flex items-center justify-between gap-4 cursor-pointer hover:border-slate-700 transition">
+                                class="p-3.5 rounded-xl border border-slate-800 bg-surface flex items-center justify-between gap-4 cursor-pointer hover:border-slate-700 transition">
                                 <div>
                                     <div class="text-xs font-bold text-white flex items-center gap-2">
                                         <span>{{ opt.title }}</span>
@@ -407,12 +407,12 @@
 
                         <!-- Sub-tab: Installed Plugins -->
                         <template v-if="wpPluginStoreTab === 'installed'">
-                            <div v-if="wpPlugins.length === 0" class="p-8 text-center text-xs text-slate-400 bg-[#111827] border border-slate-800 rounded-xl">
+                            <div v-if="wpPlugins.length === 0" class="p-8 text-center text-xs text-slate-400 bg-surface border border-slate-800 rounded-xl">
                                 Chưa có plugin nào hoặc đang tải...
                             </div>
                             <div v-else class="space-y-2">
                                 <div v-for="p in wpPlugins" :key="p.slug"
-                                    class="p-3.5 rounded-xl bg-[#111827] border border-slate-800 hover:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition">
+                                    class="p-3.5 rounded-xl bg-surface border border-slate-800 hover:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition">
                                     <div class="min-w-0">
                                         <div class="text-xs font-bold text-white">{{ p.name }}</div>
                                         <div class="text-[11px] text-slate-400 font-mono truncate mt-0.5">{{ p.file }}</div>
@@ -448,14 +448,14 @@
                             <div class="flex items-center gap-2">
                                 <input v-model="wpStoreSearch" @keyup.enter="fetchWpStorePopular('plugins', wpStoreSearch)" type="text"
                                     placeholder="Tìm plugin trên WordPress.org (vd: yoast, woocommerce, litespeed)..."
-                                    class="flex-1 px-3 py-1.5 rounded-lg bg-[#111827] border border-slate-700 text-white text-xs focus:outline-none focus:border-blue-500">
+                                    class="flex-1 px-3 py-1.5 rounded-lg bg-surface border border-slate-700 text-white text-xs focus:outline-none focus:border-blue-500">
                                 <button type="button" @click="fetchWpStorePopular('plugins', wpStoreSearch)"
                                     class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold">Tìm kiếm</button>
                             </div>
                             <div v-if="loadingWpStore" class="p-8 text-center text-xs text-slate-400">Đang tải danh sách từ WordPress.org...</div>
                             <div v-else class="space-y-2">
                                 <div v-for="item in wpPopularPlugins" :key="item.slug"
-                                    class="p-3.5 rounded-xl bg-[#111827] border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                    class="p-3.5 rounded-xl bg-surface border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                     <div class="min-w-0">
                                         <div class="text-xs font-bold text-white">{{ item.name }} <span class="text-[10px] font-mono text-slate-400 font-normal">v{{ item.version }}</span></div>
                                         <p class="text-[11px] text-slate-400 mt-0.5 line-clamp-2">{{ item.description }}</p>
@@ -476,7 +476,7 @@
                             <div v-else-if="wpPremiumStore.plugins.length === 0" class="p-8 text-center text-xs text-slate-400">Chưa có plugin Premium nào.</div>
                             <div v-else class="space-y-2">
                                 <div v-for="item in wpPremiumStore.plugins" :key="item.name"
-                                    class="p-3.5 rounded-xl bg-[#111827] border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                    class="p-3.5 rounded-xl bg-surface border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                     <div class="min-w-0">
                                         <div class="text-xs font-bold text-white">{{ item.name }}</div>
                                         <p class="text-[11px] text-slate-400 mt-0.5">{{ item.description }}</p>
@@ -520,7 +520,7 @@
                         <template v-if="wpThemeStoreTab === 'installed'">
                             <div class="space-y-2">
                                 <div v-for="th in wpThemes" :key="th.slug"
-                                    class="p-3.5 rounded-xl bg-[#111827] border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                    class="p-3.5 rounded-xl bg-surface border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                     <div class="min-w-0">
                                         <div class="flex items-center gap-2">
                                             <span class="text-xs font-bold text-white">{{ th.name }}</span>
@@ -547,14 +547,14 @@
                             <div class="flex items-center gap-2">
                                 <input v-model="wpStoreSearch" @keyup.enter="fetchWpStorePopular('themes', wpStoreSearch)" type="text"
                                     placeholder="Tìm theme trên WordPress.org (vd: astra, generatepress, kadence)..."
-                                    class="flex-1 px-3 py-1.5 rounded-lg bg-[#111827] border border-slate-700 text-white text-xs focus:outline-none focus:border-blue-500">
+                                    class="flex-1 px-3 py-1.5 rounded-lg bg-surface border border-slate-700 text-white text-xs focus:outline-none focus:border-blue-500">
                                 <button type="button" @click="fetchWpStorePopular('themes', wpStoreSearch)"
                                     class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold">Tìm kiếm</button>
                             </div>
                             <div v-if="loadingWpStore" class="p-8 text-center text-xs text-slate-400">Đang tải danh sách từ WordPress.org...</div>
                             <div v-else class="space-y-2">
                                 <div v-for="item in wpPopularThemes" :key="item.slug"
-                                    class="p-3.5 rounded-xl bg-[#111827] border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                    class="p-3.5 rounded-xl bg-surface border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                     <div class="min-w-0">
                                         <div class="text-xs font-bold text-white">{{ item.name }} <span class="text-[10px] font-mono text-slate-400 font-normal">v{{ item.version }}</span></div>
                                         <p class="text-[11px] text-slate-400 mt-0.5 line-clamp-2">{{ item.description }}</p>
@@ -573,7 +573,7 @@
                             <div v-else-if="wpPremiumStore.themes.length === 0" class="p-8 text-center text-xs text-slate-400">Chưa có theme Premium nào.</div>
                             <div v-else class="space-y-2">
                                 <div v-for="item in wpPremiumStore.themes" :key="item.name"
-                                    class="p-3.5 rounded-xl bg-[#111827] border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                    class="p-3.5 rounded-xl bg-surface border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                     <div class="min-w-0">
                                         <div class="text-xs font-bold text-white">{{ item.name }}</div>
                                         <p class="text-[11px] text-slate-400 mt-0.5">{{ item.description }}</p>
@@ -604,9 +604,9 @@
                                 </button>
                             </div>
                         </div>
-                        <div class="bg-[#111827] border border-slate-800 rounded-xl overflow-hidden">
+                        <div class="bg-surface border border-slate-800 rounded-xl overflow-hidden">
                             <table class="w-full text-left text-xs text-slate-300">
-                                <thead class="bg-[#0f1624] text-slate-400 border-b border-slate-800">
+                                <thead class="bg-surface text-slate-400 border-b border-slate-800">
                                     <tr>
                                         <th class="px-4 py-2.5">ID</th>
                                         <th class="px-4 py-2.5">Username</th>
@@ -659,7 +659,7 @@
                                 <button type="button" @click="fetchWpLogs(inst.id)" class="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-semibold">Làm mới</button>
                             </div>
                         </div>
-                        <div class="bg-[#070b14] border border-slate-800 rounded-xl p-4 font-mono text-[11px] max-h-80 overflow-y-auto text-slate-300">
+                        <div class="bg-surface border border-slate-800 rounded-xl p-4 font-mono text-[11px] max-h-80 overflow-y-auto text-slate-300">
                             <div v-if="wpLogs.length === 0" class="text-center py-8 text-slate-500">Không có lỗi PHP nào được ghi nhận.</div>
                             <div v-else class="space-y-1.5">
                                 <div v-for="(lg, idx) in wpLogs" :key="idx" class="border-b border-slate-800/60 pb-1.5">
@@ -679,7 +679,7 @@
 
     <!-- VIEW 2: GLOBAL PLUGINS (ADMIN SERVER-WIDE) -->
     <div v-if="wpMainTab === 'global_plugins'" class="space-y-4">
-        <div class="bg-[#111827] p-4 rounded-xl border border-slate-800 shadow-sm flex items-center justify-between">
+        <div class="bg-surface p-4 rounded-xl border border-slate-800 shadow-sm flex items-center justify-between">
             <div>
                 <h3 class="text-sm font-bold text-white">Quản lý Plugins Tập Trung Toàn Server</h3>
                 <p class="text-xs text-slate-400">Gom nhóm toàn bộ Plugins trên tất cả website. Cho phép Admin cập nhật và làm sạch mã độc hàng loạt bằng Direct ZIP.</p>
@@ -690,10 +690,10 @@
             </button>
         </div>
 
-        <div class="bg-[#111827] rounded-xl border border-slate-800 overflow-hidden shadow-sm">
+        <div class="bg-surface rounded-xl border border-slate-800 overflow-hidden shadow-sm">
             <div class="overflow-x-auto">
                 <table class="w-full text-left text-xs text-slate-300">
-                    <thead class="bg-[#0f1624] text-slate-400 font-semibold border-b border-slate-800">
+                    <thead class="bg-surface text-slate-400 font-semibold border-b border-slate-800">
                         <tr>
                             <th class="px-4 py-3">Tên Plugin / Slug</th>
                             <th class="px-4 py-3">Số Website Sử Dụng</th>

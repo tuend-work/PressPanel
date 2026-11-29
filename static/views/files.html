@@ -3,12 +3,18 @@
      @dragover.prevent="isDraggingFiles = true"
      @dragleave.prevent="isDraggingFiles = false"
      @drop.prevent="handleDropUpload($event)"
-     class="relative space-y-3.5 max-w-7xl mx-auto font-sans text-xs pb-10">
+     class="relative space-y-4 max-w-7xl mx-auto font-sans text-xs pb-10">
+
+    <ui-page-header
+        title="Trình quản lý tệp tin"
+        description="Duyệt thư mục, chỉnh sửa mã nguồn, nén/giải nén và phân quyền an toàn trên máy chủ."
+        icon="folder-open">
+    </ui-page-header>
 
     <!-- DRAG & DROP OVERLAY -->
     <div v-if="isDraggingFiles"
-         class="fixed inset-0 z-50 bg-blue-950/70 backdrop-blur-sm border-4 border-dashed border-blue-400 flex items-center justify-center pointer-events-none">
-        <div class="bg-[#0f172a] border border-blue-500/50 rounded-2xl px-8 py-6 text-center shadow-2xl">
+         class="fixed inset-0 z-modal bg-blue-950/70 backdrop-blur-sm border-4 border-dashed border-blue-400 flex items-center justify-center pointer-events-none">
+        <div class="bg-surface-subtle border border-blue-500/50 rounded-2xl px-8 py-6 text-center shadow-2xl">
             <div class="text-4xl mb-2">📤</div>
             <div class="text-base font-bold text-white">Thả tệp tin vào đây để tải lên máy chủ</div>
             <div class="text-xs text-blue-300 mt-1 font-mono">Đích: {{ fileAbsolutePath || ('/' + (fileCurrentPath || '')) }}</div>
@@ -16,23 +22,23 @@
     </div>
 
     <!-- BAR 1: PATH NAVIGATION, SCOPE BADGE & SEARCH -->
-    <div class="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5 bg-[#111827] p-3 rounded-2xl border border-slate-800 shadow-lg">
+    <div class="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5 bg-surface p-3 rounded-2xl border border-slate-800 shadow-lg">
 
         <!-- Left: Up + Home + Breadcrumb + Absolute Path -->
         <div class="flex items-center gap-2 flex-1 min-w-0">
             <button type="button" @click="goUpDirectory" :disabled="!fileCurrentPath"
-                class="w-8 h-8 rounded-xl bg-[#0b1120] border border-slate-700 hover:bg-slate-800 text-slate-300 hover:text-white disabled:opacity-30 flex items-center justify-center transition shrink-0"
+                class="w-8 h-8 rounded-xl bg-canvas border border-slate-700 hover:bg-slate-800 text-slate-300 hover:text-white disabled:opacity-30 flex items-center justify-center transition shrink-0"
                 title="Quay lại thư mục cha">
                 <i data-lucide="arrow-left" class="w-4 h-4"></i>
             </button>
             <button type="button" @click="fetchFilesList('')"
-                class="w-8 h-8 rounded-xl bg-[#0b1120] border border-slate-700 hover:bg-slate-800 text-amber-400 hover:text-amber-300 flex items-center justify-center transition shrink-0"
+                class="w-8 h-8 rounded-xl bg-canvas border border-slate-700 hover:bg-slate-800 text-amber-400 hover:text-amber-300 flex items-center justify-center transition shrink-0"
                 title="Về thư mục gốc">
                 <i data-lucide="home" class="w-4 h-4"></i>
             </button>
 
             <!-- Address Bar (Full Copyable Path /home/user/... + Clickable Segments, No Extra Slash) -->
-            <div class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0b1120] border border-slate-700 flex-1 overflow-x-auto min-w-0 font-mono text-[11px] text-slate-200 custom-scrollbar select-text">
+            <div class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-canvas border border-slate-700 flex-1 overflow-x-auto min-w-0 font-mono text-[11px] text-slate-200 custom-scrollbar select-text">
                 <span class="text-emerald-400 shrink-0 mr-1" :title="'Scope: ' + (fileTargetUser || currentUser.username)">🔒</span>
                 <input type="text"
                     :value="fileAbsolutePath || ((currentUser.role === 'admin' && !fileTargetUser) ? '/' : ('/home/' + (fileTargetUser || currentUser.username)))"
@@ -57,7 +63,7 @@
         <div class="flex flex-wrap items-center gap-2 shrink-0">
             <select v-if="currentUser.role === 'admin' && customers.length > 0"
                 v-model="fileTargetUser" @change="fetchFilesList('')"
-                class="px-2.5 py-1.5 rounded-xl bg-[#0b1120] border border-slate-700 text-slate-200 font-mono text-[11px] focus:outline-none focus:border-blue-500"
+                class="px-2.5 py-1.5 rounded-xl bg-canvas border border-slate-700 text-slate-200 font-mono text-[11px] focus:outline-none focus:border-blue-500"
                 title="Chuyển nhanh thư mục Hosting User">
                 <option value="">/home (Tất cả)</option>
                 <option v-for="c in customers" :key="'fu_' + c.id" :value="c.username">/home/{{ c.username }}</option>
@@ -65,7 +71,7 @@
 
             <div class="relative flex items-center">
                 <input type="text" v-model="fileSearchQuery" @keyup.enter="handleFileSearch" placeholder="Tìm tên tệp..."
-                    class="w-40 sm:w-48 pl-3 pr-7 py-1.5 rounded-xl bg-[#0b1120] border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 text-xs">
+                    class="w-40 sm:w-48 pl-3 pr-7 py-1.5 rounded-xl bg-canvas border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 text-xs">
                 <button v-if="fileSearchQuery" type="button" @click="fileSearchQuery = ''; handleFileSearch()"
                     class="absolute right-2 text-slate-500 hover:text-white text-xs">&times;</button>
             </div>
@@ -84,7 +90,7 @@
     </div>
 
     <!-- BAR 2: TOOLBAR ACTIONS -->
-    <div class="flex flex-wrap items-center justify-between gap-2 bg-[#111827] px-3.5 py-2.5 rounded-2xl border border-slate-800 shadow-lg">
+    <div class="flex flex-wrap items-center justify-between gap-2 bg-surface px-3.5 py-2.5 rounded-2xl border border-slate-800 shadow-lg">
 
         <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <!-- Upload -->
@@ -96,33 +102,33 @@
 
             <!-- Remote Download -->
             <button type="button" @click="showRemoteDownloadModal = true"
-                class="px-3 py-1.5 rounded-xl bg-[#0b1120] hover:bg-slate-800 text-slate-200 border border-slate-700 font-medium text-xs transition flex items-center gap-1.5">
+                class="px-3 py-1.5 rounded-xl bg-canvas hover:bg-slate-800 text-slate-200 border border-slate-700 font-medium text-xs transition flex items-center gap-1.5">
                 <i data-lucide="cloud-download" class="w-3.5 h-3.5 text-cyan-400"></i>
                 <span>Tải từ URL</span>
             </button>
 
             <!-- New File / Folder -->
             <button type="button" @click="openCreateItemModal('file')"
-                class="px-3 py-1.5 rounded-xl bg-[#0b1120] hover:bg-slate-800 text-slate-200 border border-slate-700 font-medium text-xs transition flex items-center gap-1.5">
+                class="px-3 py-1.5 rounded-xl bg-canvas hover:bg-slate-800 text-slate-200 border border-slate-700 font-medium text-xs transition flex items-center gap-1.5">
                 <i data-lucide="file-plus" class="w-3.5 h-3.5 text-emerald-400"></i>
                 <span>+ Tệp mới</span>
             </button>
             <button type="button" @click="openCreateItemModal('folder')"
-                class="px-3 py-1.5 rounded-xl bg-[#0b1120] hover:bg-slate-800 text-slate-200 border border-slate-700 font-medium text-xs transition flex items-center gap-1.5">
+                class="px-3 py-1.5 rounded-xl bg-canvas hover:bg-slate-800 text-slate-200 border border-slate-700 font-medium text-xs transition flex items-center gap-1.5">
                 <i data-lucide="folder-plus" class="w-3.5 h-3.5 text-amber-400"></i>
                 <span>+ Thư mục</span>
             </button>
 
             <!-- Search File Content -->
             <button type="button" @click="showSearchContentModal = true"
-                class="px-3 py-1.5 rounded-xl bg-[#0b1120] hover:bg-slate-800 text-slate-200 border border-slate-700 font-medium text-xs transition flex items-center gap-1.5">
+                class="px-3 py-1.5 rounded-xl bg-canvas hover:bg-slate-800 text-slate-200 border border-slate-700 font-medium text-xs transition flex items-center gap-1.5">
                 <i data-lucide="file-search" class="w-3.5 h-3.5 text-indigo-400"></i>
                 <span>Tìm trong Code</span>
             </button>
 
             <!-- Fix Permissions (Real 755/644 Security Action) -->
             <button type="button" @click="handleFixPermissions"
-                class="px-3 py-1.5 rounded-xl bg-[#0b1120] hover:bg-slate-800 text-slate-200 border border-slate-700 font-medium text-xs transition flex items-center gap-1.5"
+                class="px-3 py-1.5 rounded-xl bg-canvas hover:bg-slate-800 text-slate-200 border border-slate-700 font-medium text-xs transition flex items-center gap-1.5"
                 title="Chuẩn hóa quyền thư mục 755 / tệp 644 và đồng bộ chủ sở hữu">
                 <i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-400"></i>
                 <span>Chuẩn hóa quyền (755/644)</span>
@@ -130,7 +136,7 @@
 
             <!-- Recycle Bin -->
             <button type="button" @click="openRecycleBinModal"
-                class="px-3 py-1.5 rounded-xl bg-[#0b1120] hover:bg-slate-800 text-slate-200 border border-slate-700 font-medium text-xs transition flex items-center gap-1.5">
+                class="px-3 py-1.5 rounded-xl bg-canvas hover:bg-slate-800 text-slate-200 border border-slate-700 font-medium text-xs transition flex items-center gap-1.5">
                 <i data-lucide="trash-2" class="w-3.5 h-3.5 text-rose-400"></i>
                 <span>Thùng rác</span>
                 <span v-if="recycleBinCount > 0" class="px-1.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[10px] font-mono">
@@ -143,7 +149,7 @@
         <div class="flex flex-wrap items-center gap-2">
             <!-- Batch Actions when items selected -->
             <div v-if="selectedFileNames.length > 0"
-                class="flex flex-wrap items-center gap-1.5 bg-[#0b1120] p-1 rounded-xl border border-blue-500/40">
+                class="flex flex-wrap items-center gap-1.5 bg-canvas p-1 rounded-xl border border-blue-500/40">
                 <span class="px-2 text-[11px] font-mono text-blue-300 font-bold">Đã chọn {{ selectedFileNames.length }}</span>
                 <button type="button" @click="handleBatchAction('copy')"
                     class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-medium flex items-center gap-1">
@@ -168,7 +174,7 @@
             </div>
 
             <!-- View Mode Toggle -->
-            <div class="flex items-center border border-slate-700 rounded-xl overflow-hidden bg-[#0b1120]">
+            <div class="flex items-center border border-slate-700 rounded-xl overflow-hidden bg-canvas">
                 <button type="button" @click="fileViewMode = 'grid'"
                     :class="fileViewMode === 'grid' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'"
                     class="p-1.5 transition" title="Hiển thị dạng Lưới (Grid)">
@@ -203,12 +209,12 @@
     </div>
 
     <!-- MAIN CONTENT CONTAINER (LIST OR GRID VIEW) -->
-    <div class="bg-[#111827] rounded-2xl border border-slate-800 overflow-hidden shadow-2xl">
+    <div class="bg-surface rounded-2xl border border-slate-800 overflow-hidden shadow-2xl">
 
         <!-- LIST VIEW -->
         <div v-if="fileViewMode === 'list'" class="overflow-x-auto">
             <table class="w-full text-left text-xs text-slate-300">
-                <thead class="bg-[#0b1120] text-slate-400 font-semibold border-b border-slate-800 text-[11px] select-none">
+                <thead class="bg-canvas text-slate-400 font-semibold border-b border-slate-800 text-[11px] select-none">
                     <tr>
                         <th class="py-3 px-3.5 w-10 text-center">
                             <input type="checkbox" :checked="isAllFilesSelected" @change="toggleSelectAllFiles"
@@ -241,7 +247,7 @@
 
                     <!-- Thư mục đầu tiên: Quay về thư mục ngoài (..) -->
                     <tr v-if="!loadingFiles && fileCurrentPath" @click="goUpDirectory"
-                        class="hover:bg-slate-800/45 cursor-pointer transition-colors text-[11px] bg-[#0e1525]">
+                        class="hover:bg-slate-800/45 cursor-pointer transition-colors text-[11px] bg-surface">
                         <td class="py-2.5 px-3.5 text-center text-slate-600">-</td>
                         <td class="py-2.5 px-3" colspan="5">
                             <div class="flex items-center gap-2 font-mono font-semibold text-amber-300 hover:text-blue-400">
@@ -305,7 +311,7 @@
 
                         <td class="py-2.5 px-3 font-mono text-[11px] whitespace-nowrap">
                             <button type="button" @click="openChmodModal(item.name, item.mode)"
-                                :class="['px-2 py-0.5 rounded border transition', item.mode === '777' ? 'bg-rose-500/15 text-rose-300 border-rose-500/40' : 'bg-[#0b1120] hover:bg-slate-800 text-slate-300 border-slate-700']"
+                                :class="['px-2 py-0.5 rounded border transition', item.mode === '777' ? 'bg-rose-500/15 text-rose-300 border-rose-500/40' : 'bg-canvas hover:bg-slate-800 text-slate-300 border-slate-700']"
                                 title="Click để phân quyền Chmod">
                                 {{ item.mode }} <span class="text-slate-500">/ {{ item.owner || 'root' }}</span>
                             </button>
@@ -370,14 +376,14 @@
             </div>
             <div v-else class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
                 <div v-if="fileCurrentPath" @click="goUpDirectory"
-                    class="p-3 rounded-xl border border-slate-800 bg-[#0e1525] hover:border-blue-500/60 cursor-pointer transition flex flex-col items-center justify-center text-center gap-1">
+                    class="p-3 rounded-xl border border-slate-800 bg-surface hover:border-blue-500/60 cursor-pointer transition flex flex-col items-center justify-center text-center gap-1">
                     <div class="text-3xl">📁</div>
                     <div class="font-mono text-xs text-amber-300 font-bold">..</div>
                     <div class="text-[10px] text-slate-400">Quay về thư mục ngoài</div>
                 </div>
                 <div v-for="item in paginatedFiles" :key="'grid_' + item.name"
                     :class="['relative p-3 rounded-xl border transition group flex flex-col justify-between gap-2',
-                        selectedFileNames.includes(item.name) ? 'bg-blue-950/35 border-blue-500/60' : 'bg-[#0b1120] border-slate-800 hover:border-slate-600']">
+                        selectedFileNames.includes(item.name) ? 'bg-blue-950/35 border-blue-500/60' : 'bg-canvas border-slate-800 hover:border-slate-600']">
                     <div class="flex items-start justify-between">
                         <input type="checkbox" :value="item.name" v-model="selectedFileNames"
                             class="w-4 h-4 rounded bg-slate-900 border-slate-700 accent-blue-500 cursor-pointer">
@@ -416,7 +422,7 @@
         </div>
 
         <!-- BAR 4: FOOTER STATS & PAGINATION -->
-        <div class="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 bg-[#0b1120] border-t border-slate-800 text-slate-400 text-xs">
+        <div class="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 bg-canvas border-t border-slate-800 text-slate-400 text-xs">
             <div class="flex flex-wrap items-center gap-2">
                 <span>Tổng: <strong class="text-white">{{ directoryCount }}</strong> thư mục, <strong class="text-white">{{ fileCount }}</strong> tệp tin</span>
                 <span class="text-slate-600">|</span>
@@ -429,19 +435,19 @@
             <div class="flex items-center gap-3">
                 <div class="flex items-center gap-1">
                     <button type="button" @click="fileCurrentPage = Math.max(1, fileCurrentPage - 1)" :disabled="fileCurrentPage <= 1"
-                        class="w-7 h-7 rounded-lg bg-[#111827] border border-slate-700 hover:bg-slate-800 text-slate-300 disabled:opacity-30 flex items-center justify-center transition">
+                        class="w-7 h-7 rounded-lg bg-surface border border-slate-700 hover:bg-slate-800 text-slate-300 disabled:opacity-30 flex items-center justify-center transition">
                         &lt;
                     </button>
                     <span class="w-7 h-7 rounded-lg bg-blue-600/20 border border-blue-500/40 text-blue-300 font-bold flex items-center justify-center font-mono">
                         {{ fileCurrentPage }}
                     </span>
                     <button type="button" @click="fileCurrentPage = Math.min(maxFilePages, fileCurrentPage + 1)" :disabled="fileCurrentPage >= maxFilePages"
-                        class="w-7 h-7 rounded-lg bg-[#111827] border border-slate-700 hover:bg-slate-800 text-slate-300 disabled:opacity-30 flex items-center justify-center transition">
+                        class="w-7 h-7 rounded-lg bg-surface border border-slate-700 hover:bg-slate-800 text-slate-300 disabled:opacity-30 flex items-center justify-center transition">
                         &gt;
                     </button>
                 </div>
 
-                <select v-model="filePageSize" class="px-2 py-1 rounded-lg bg-[#111827] border border-slate-700 text-slate-300 focus:outline-none focus:border-blue-500 text-xs">
+                <select v-model="filePageSize" class="px-2 py-1 rounded-lg bg-surface border border-slate-700 text-slate-300 focus:outline-none focus:border-blue-500 text-xs">
                     <option :value="20">20 / trang</option>
                     <option :value="50">50 / trang</option>
                     <option :value="100">100 / trang</option>
@@ -452,7 +458,7 @@
                     <span>Đến</span>
                     <input type="number" v-model.number="fileGotoInput" @keyup.enter="fileCurrentPage = Math.max(1, Math.min(maxFilePages, fileGotoInput))"
                         min="1" :max="maxFilePages"
-                        class="w-12 px-2 py-0.5 rounded-lg bg-[#111827] border border-slate-700 text-white text-center font-mono text-xs focus:outline-none focus:border-blue-500">
+                        class="w-12 px-2 py-0.5 rounded-lg bg-surface border border-slate-700 text-white text-center font-mono text-xs focus:outline-none focus:border-blue-500">
                 </div>
 
                 <span class="font-mono text-slate-300">{{ filteredFiles.length }} mục</span>

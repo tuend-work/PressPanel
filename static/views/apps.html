@@ -1,55 +1,55 @@
                     <div v-if="currentTab === 'apps'" class="space-y-4 max-w-7xl mx-auto">
                         <!-- Top Header Bar -->
-                        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-[#13171e] p-4 rounded-xl border border-[#222834]">
+                        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-surface-subtle p-4 rounded-xl border border-default">
                             <div>
-                                <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+                                <h1 class="ui-h1 text-base sm:text-lg font-bold text-white flex items-center gap-2">
                                     <span>Kho Ứng Dụng (App Store)</span>
-                                </h2>
+                                </h1>
                                 <p class="text-[12px] text-slate-400 mt-0.5">Quản lý và triển khai các dịch vụ máy chủ, cơ sở dữ liệu, PHP runtimes và công cụ hệ thống</p>
                             </div>
                             <div class="flex items-center space-x-2 text-[12px]">
                                 <button @click="appsCategory = 'installed'"
-                                    class="px-3 py-1 rounded-lg bg-[#1a202c] hover:bg-[#242e40] border border-[#2a3446] text-slate-300 font-medium transition cursor-pointer"
+                                    class="px-3 py-1 rounded-lg bg-surface hover:bg-surface border border-default text-slate-300 font-medium transition cursor-pointer"
                                     title="Bấm để lọc nhanh ứng dụng đã cài đặt">
                                     Đã cài: <b class="text-emerald-400 font-bold">{{ installedAppsCount }}</b> / {{ appsList.length }} ứng dụng
                                 </button>
-                                <button @click="fetchAppsList" class="p-1.5 rounded-lg bg-[#1a202c] hover:bg-[#242e40] text-slate-300 border border-[#2a3446] transition cursor-pointer" title="Làm mới trạng thái">
+                                <button @click="fetchAppsList" class="p-1.5 rounded-lg bg-surface hover:bg-surface text-slate-300 border border-default transition cursor-pointer" title="Làm mới trạng thái">
                                     <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
                                 </button>
                             </div>
                         </div>
 
                         <!-- Filter Tabs & Quick Search -->
-                        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#222834] pb-3 text-[12px]">
+                        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-default pb-3 text-[12px]">
                             <div class="flex flex-wrap gap-1.5">
                                 <button @click="appsCategory = 'all'"
-                                    :class="appsCategory === 'all' ? 'px-3 py-1 rounded-lg bg-blue-600 text-white font-medium shadow-sm' : 'px-3 py-1 rounded-lg bg-[#151922] text-slate-300 border border-[#222834] hover:bg-[#1c2230]'">
+                                    :class="appsCategory === 'all' ? 'px-3 py-1 rounded-lg bg-blue-600 text-white font-medium shadow-sm' : 'px-3 py-1 rounded-lg bg-surface-subtle text-slate-300 border border-default hover:bg-surface'">
                                     Tất Cả ({{ appsList.length }})
                                 </button>
                                 <button @click="appsCategory = 'installed'"
-                                    :class="appsCategory === 'installed' ? 'px-3 py-1 rounded-lg bg-blue-600 text-white font-medium shadow-sm' : 'px-3 py-1 rounded-lg bg-[#151922] text-slate-300 border border-[#222834] hover:bg-[#1c2230]'">
+                                    :class="appsCategory === 'installed' ? 'px-3 py-1 rounded-lg bg-blue-600 text-white font-medium shadow-sm' : 'px-3 py-1 rounded-lg bg-surface-subtle text-slate-300 border border-default hover:bg-surface'">
                                     <span>Đã Cài Đặt ({{ installedAppsCount }})</span>
                                 </button>
                                 <button @click="appsCategory = 'webserver'"
-                                    :class="appsCategory === 'webserver' ? 'px-3 py-1 rounded-lg bg-blue-600 text-white font-medium shadow-sm' : 'px-3 py-1 rounded-lg bg-[#151922] text-slate-300 border border-[#222834] hover:bg-[#1c2230]'">
+                                    :class="appsCategory === 'webserver' ? 'px-3 py-1 rounded-lg bg-blue-600 text-white font-medium shadow-sm' : 'px-3 py-1 rounded-lg bg-surface-subtle text-slate-300 border border-default hover:bg-surface'">
                                     Web server
                                 </button>
                                 <button @click="appsCategory = 'database'"
-                                    :class="appsCategory === 'database' ? 'px-3 py-1 rounded-lg bg-blue-600 text-white font-medium shadow-sm' : 'px-3 py-1 rounded-lg bg-[#151922] text-slate-300 border border-[#222834] hover:bg-[#1c2230]'">
+                                    :class="appsCategory === 'database' ? 'px-3 py-1 rounded-lg bg-blue-600 text-white font-medium shadow-sm' : 'px-3 py-1 rounded-lg bg-surface-subtle text-slate-300 border border-default hover:bg-surface'">
                                     Database
                                 </button>
                                 <button @click="appsCategory = 'php'"
-                                    :class="appsCategory === 'php' ? 'px-3 py-1 rounded-lg bg-blue-600 text-white font-medium shadow-sm' : 'px-3 py-1 rounded-lg bg-[#151922] text-slate-300 border border-[#222834] hover:bg-[#1c2230]'">
+                                    :class="appsCategory === 'php' ? 'px-3 py-1 rounded-lg bg-blue-600 text-white font-medium shadow-sm' : 'px-3 py-1 rounded-lg bg-surface-subtle text-slate-300 border border-default hover:bg-surface'">
                                     PHP
                                 </button>
                                 <button @click="appsCategory = 'tools'"
-                                    :class="appsCategory === 'tools' ? 'px-3 py-1 rounded-lg bg-blue-600 text-white font-medium shadow-sm' : 'px-3 py-1 rounded-lg bg-[#151922] text-slate-300 border border-[#222834] hover:bg-[#1c2230]'">
+                                    :class="appsCategory === 'tools' ? 'px-3 py-1 rounded-lg bg-blue-600 text-white font-medium shadow-sm' : 'px-3 py-1 rounded-lg bg-surface-subtle text-slate-300 border border-default hover:bg-surface'">
                                     Tools
                                 </button>
                             </div>
                             <div class="relative w-full sm:w-64">
                                 <input type="text" v-model="appsSearchQuery" placeholder="Tìm ứng dụng, phiên bản..."
-                                    class="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#13171e] border border-[#222834] text-slate-200 placeholder-slate-500 text-xs focus:outline-none focus:border-blue-500">
+                                    class="w-full pl-8 pr-3 py-1.5 rounded-lg bg-surface-subtle border border-default text-slate-200 placeholder-slate-500 text-xs focus:outline-none focus:border-blue-500">
                                 <i data-lucide="search" class="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-500"></i>
                             </div>
                         </div>
@@ -70,11 +70,11 @@
                         </div>
 
                         <!-- App Store Table (COMPACT VIEW - NO HORIZONTAL SCROLLBAR) -->
-                        <div class="bg-[#12151c] rounded-xl border border-[#22262e] overflow-hidden shadow-xl w-full">
+                        <div class="bg-surface-subtle rounded-xl border border-default overflow-hidden shadow-xl w-full">
                             <div class="overflow-x-auto">
                                 <table class="w-full text-left text-xs table-fixed min-w-[760px]">
                                     <thead>
-                                        <tr class="border-b border-[#22262e] text-slate-400 font-medium text-[12px] bg-[#161a22]">
+                                        <tr class="border-b border-default text-slate-400 font-medium text-[12px] bg-surface-subtle">
                                             <th class="py-3 px-4 w-56">Ứng Dụng & Dịch Vụ</th>
                                             <th class="py-3 px-3">Mô Tả Chức Năng</th>
                                             <th class="py-3 px-2 w-14 text-center">Thư Mục</th>
@@ -84,11 +84,11 @@
                                         </tr>
                                     </thead>
                                 <tbody class="divide-y divide-[#1e232d] text-[12px]">
-                                    <tr v-for="app in filteredApps" :key="app.id" class="hover:bg-[#161a24] transition duration-150">
+                                    <tr v-for="app in filteredApps" :key="app.id" class="hover:bg-surface-subtle transition duration-150">
                                         <!-- 1. Software Name (Icon + Detailed Version truncated <= 30 chars) -->
                                         <td class="py-3 px-4">
                                             <div class="flex items-center space-x-2.5">
-                                                <div class="w-7 h-7 rounded-lg bg-[#1a1f29] border border-[#2a3242] flex items-center justify-center text-sm shrink-0 shadow-inner">
+                                                <div class="w-7 h-7 rounded-lg bg-surface border border-default flex items-center justify-center text-sm shrink-0 shadow-inner">
                                                     <span v-if="app.id === 'nginx'" class="text-emerald-400 font-bold font-mono">N</span>
                                                     <span v-else-if="app.category === 'php'" class="text-indigo-400 font-bold font-mono text-[10px]">php</span>
                                                     <span v-else-if="['mysql', 'mariadb'].includes(app.id)" class="text-sky-400"><i data-lucide="database" class="w-3.5 h-3.5"></i></span>
@@ -141,7 +141,7 @@
                                         <td class="py-3 px-2 text-center">
                                             <label class="relative inline-flex items-center cursor-pointer">
                                                 <input type="checkbox" :checked="isAppOnHome(app.id)" @change="toggleDisplayOnHome(app)" class="sr-only peer">
-                                                <div class="w-8 h-4 bg-[#252b36] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-blue-600"></div>
+                                                <div class="w-8 h-4 bg-surface peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-blue-600"></div>
                                             </label>
                                         </td>
 
