@@ -486,13 +486,17 @@ html.light main .text-slate-500 {
 }
 html.light main .bg-slate-900,
 html.light main .bg-slate-900\/80,
+html.light main .bg-slate-900\/70,
 html.light main .bg-slate-900\/60,
+html.light main .bg-slate-900\/50,
 html.light main .bg-slate-900\/40,
 html.light main .bg-slate-800,
 html.light main .bg-slate-800\/80,
+html.light main .bg-slate-800\/70,
 html.light main .bg-slate-800\/60,
 html.light main .bg-slate-800\/50,
-html.light main .bg-slate-800\/40 {
+html.light main .bg-slate-800\/40,
+html.light main .bg-slate-800\/30 {
     background-color: var(--bg-surface-subtle);
     border-color: var(--border-default);
 }

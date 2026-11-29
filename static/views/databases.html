@@ -781,8 +781,8 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                         <div class="flex flex-wrap items-center gap-2">
                                             <!-- Add DB Button (Primary Action) -->
                                             <button @click="openAddDbModal"
-                                                class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium text-xs transition shadow-sm flex items-center gap-1.5">
-                                                <span>➕</span>
+                                                class="ui-btn ui-btn-primary ui-btn-sm">
+                                                <i data-lucide="plus" class="w-4 h-4 shrink-0" stroke-width="1.75"></i>
                                                 <span>Thêm Cơ Sở Dữ Liệu</span>
                                             </button>
 
@@ -878,17 +878,17 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                     <!-- D. UNIFIED DATABASE LIST TABLE (Chuẩn aaPanel: bỏ Quota, Backup, Note; canh cột không tràn) -->
                                     <div class="bg-surface rounded-lg overflow-hidden border border-default">
                                         <div class="overflow-x-auto w-full custom-scrollbar">
-                                            <table class="w-full table-fixed text-left text-xs text-slate-300 min-w-[760px]">
-                                                <thead class="bg-surface border-b border-default text-[11px] font-semibold text-slate-300">
+                                            <table class="w-full table-fixed text-left text-xs text-sub min-w-[740px]">
+                                                <thead class="bg-surface-subtle border-b border-default text-[11px] font-semibold text-sub">
                                                     <tr>
-                                                        <th class="py-2.5 px-2.5 w-10 text-center">
-                                                            <input type="checkbox" :checked="isAllDbsSelected" @change="toggleSelectAllDbs" class="rounded border-slate-700 bg-slate-800 text-emerald-500 focus:ring-0">
+                                                        <th class="py-2.5 px-2 w-9 text-center">
+                                                            <input type="checkbox" :checked="isAllDbsSelected" @change="toggleSelectAllDbs" class="ui-checkbox">
                                                         </th>
-                                                        <th class="py-2.5 px-2.5 w-[22%]">Database name</th>
-                                                        <th class="py-2.5 px-2.5 w-[20%]">Username</th>
-                                                        <th class="py-2.5 px-2.5 w-[18%]">Password</th>
-                                                        <th class="py-2.5 px-2.5 w-[12%]">Location</th>
-                                                        <th class="py-2.5 px-3 w-[28%] text-right">Operate</th>
+                                                        <th class="py-2.5 px-2 w-[19%]">Database name</th>
+                                                        <th class="py-2.5 px-2 w-[18%]">Username</th>
+                                                        <th class="py-2.5 px-2 w-[17%]">Password</th>
+                                                        <th class="py-2.5 px-2 w-[10%]">Location</th>
+                                                        <th class="py-2.5 px-2.5 w-[36%] text-right">Operate</th>
                                                     </tr>
                                                 </thead>
                                                 <tbody class="divide-y divide-[#26303d]">
