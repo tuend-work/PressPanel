@@ -203,10 +203,15 @@ EOF_SH
 }
 
 ensure_firewall_ports() {
-    if command -v ufw &>/dev/null && ufw status 2>/dev/null | grep -q "Status: active"; then
-        ufw allow 80/tcp 2>/dev/null || true
-        ufw allow 443/tcp 2>/dev/null || true
-        ufw allow 443/udp 2>/dev/null || true
+    [ "${SKIP_FW:-0}" = "1" ] && return 0
+    if command -v ufw &>/dev/null; then
+        local ufw_st
+        ufw_st=$(ufw status 2>/dev/null || true)
+        if echo "$ufw_st" | grep -q "Status: active"; then
+            echo "$ufw_st" | grep -qE "^80/tcp[[:space:]]+ALLOW" || ufw allow 80/tcp 2>/dev/null || true
+            echo "$ufw_st" | grep -qE "^443/tcp[[:space:]]+ALLOW" || ufw allow 443/tcp 2>/dev/null || true
+            echo "$ufw_st" | grep -qE "^443/udp[[:space:]]+ALLOW" || ufw allow 443/udp 2>/dev/null || true
+        fi
     elif command -v firewall-cmd &>/dev/null && systemctl is-active --quiet firewalld 2>/dev/null; then
         firewall-cmd --permanent --add-port=80/tcp 2>/dev/null || true
         firewall-cmd --permanent --add-port=443/tcp 2>/dev/null || true
@@ -1705,21 +1710,24 @@ EOF_VHSSL
             fi
         elif [ "$WEBSERVER" = "nginx" ]; then
             # Tắt OLS và tiêu diệt triệt để toàn bộ tiến trình lshttpd / lsphp để giải phóng port & RAM
-            echo "[+] Dang chuyen sang Nginx: Dung OLS va tat toan bo tien trinh lsphp..."
-            /usr/local/lsws/bin/lswsctrl stop 2>/dev/null || systemctl stop lsws 2>/dev/null || systemctl stop lshttpd 2>/dev/null || true
-            systemctl disable lsws 2>/dev/null || systemctl disable lshttpd 2>/dev/null || true
-            pkill -9 -f "openlitespeed" 2>/dev/null || true
-            pkill -9 -f "lshttpd" 2>/dev/null || true
-            pkill -9 -f "lsphp" 2>/dev/null || true
-            pkill -9 -f "lscgid" 2>/dev/null || true
-            rm -rf /tmp/lshttpd/*.sock 2>/dev/null || true
+            if pgrep -x "litespeed" >/dev/null 2>&1 || pgrep -x "lshttpd" >/dev/null 2>&1 || systemctl is-active --quiet lshttpd 2>/dev/null || systemctl is-active --quiet lsws 2>/dev/null; then
+                echo "[+] Dang chuyen sang Nginx: Dung OLS va tat toan bo tien trinh lsphp..."
+                /usr/local/lsws/bin/lswsctrl stop 2>/dev/null || systemctl stop lsws 2>/dev/null || systemctl stop lshttpd 2>/dev/null || true
+                pkill -9 -f "openlitespeed" 2>/dev/null || true
+                pkill -9 -f "lshttpd" 2>/dev/null || true
+                pkill -9 -f "lsphp" 2>/dev/null || true
+                pkill -9 -f "lscgid" 2>/dev/null || true
+                rm -rf /tmp/lshttpd/*.sock 2>/dev/null || true
+            fi
+            systemctl is-enabled --quiet lsws 2>/dev/null && systemctl disable lsws 2>/dev/null || true
+            systemctl is-enabled --quiet lshttpd 2>/dev/null && systemctl disable lshttpd 2>/dev/null || true
 
             # Chuẩn bị cấu hình Nginx
             mkdir -p /etc/nginx/conf.d /etc/nginx/sites-available /etc/nginx/sites-enabled /etc/nginx/rewrite
             [ ! -f "/etc/nginx/rewrite/$DOMAIN.conf" ] && touch "/etc/nginx/rewrite/$DOMAIN.conf" 2>/dev/null || true
             rm -f /etc/nginx/sites-enabled/default 2>/dev/null || true
 
-            # Chuẩn hóa phân quyền 711 /home
+            # Chuẩn hóa phân quyền 711 /home (bỏ qua ensure_ssl_certs lặp lại nếu SKIP_RELOAD=1 vì add sẽ xử lý từng domain)
             chmod 711 /home 2>/dev/null || true
             for udir in /home/*; do
                 if [ -d "$udir" ]; then
@@ -1727,16 +1735,18 @@ EOF_VHSSL
                     if [ "$u" != "presspanel" ] && [ "$u" != "wpc" ]; then
                         chmod 711 "$udir" 2>/dev/null || true
                         [ -d "$udir/domains" ] && chmod 711 "$udir/domains" 2>/dev/null || true
-                        for ddir in "$udir/domains"/*; do
-                            [ -d "$ddir" ] && chmod 711 "$ddir" 2>/dev/null || true
-                            dname=$(basename "$ddir")
-                            ensure_ssl_certs "$dname" "$u"
-                        done
+                        if [ "${SKIP_RELOAD:-0}" != "1" ]; then
+                            for ddir in "$udir/domains"/*; do
+                                [ -d "$ddir" ] && chmod 711 "$ddir" 2>/dev/null || true
+                                dname=$(basename "$ddir")
+                                ensure_ssl_certs "$dname" "$u"
+                            done
+                        fi
                     fi
                 fi
             done
 
-            systemctl enable openresty 2>/dev/null || systemctl enable nginx 2>/dev/null || true
+            systemctl is-enabled --quiet openresty 2>/dev/null || systemctl enable openresty 2>/dev/null || systemctl is-enabled --quiet nginx 2>/dev/null || systemctl enable nginx 2>/dev/null || true
             if [ "${SKIP_RELOAD:-0}" != "1" ]; then
                 for pver in 5.6 7.0 7.1 7.2 7.3 7.4 8.0 8.1 8.2 8.3 8.4 8.5; do
                     if [ -x "/usr/sbin/php-fpm${pver}" ] || systemctl list-unit-files "php${pver}-fpm.service" &>/dev/null; then

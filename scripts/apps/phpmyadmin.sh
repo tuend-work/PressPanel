@@ -309,13 +309,15 @@ EOF
             fi
         fi
 
-        # 6. Mở cổng tường lửa nếu đang bật (UFW hoặc Firewalld)
-        if command -v ufw &>/dev/null && ufw status 2>/dev/null | grep -q "Status: active"; then
-            ufw allow "$PMA_PORT"/tcp 2>/dev/null || true
-        fi
-        if command -v firewall-cmd &>/dev/null && systemctl is-active --quiet firewalld 2>/dev/null; then
-            firewall-cmd --add-port="$PMA_PORT"/tcp --permanent 2>/dev/null || true
-            firewall-cmd --reload 2>/dev/null || true
+        # 6. Mở cổng tường lửa nếu đang bật (UFW hoặc Firewalld) - bỏ qua khi FAST_SYNC=1
+        if [ "${FAST_SYNC:-0}" != "1" ]; then
+            if command -v ufw &>/dev/null && ufw status 2>/dev/null | grep -q "Status: active"; then
+                ufw allow "$PMA_PORT"/tcp 2>/dev/null || true
+            fi
+            if command -v firewall-cmd &>/dev/null && systemctl is-active --quiet firewalld 2>/dev/null; then
+                firewall-cmd --add-port="$PMA_PORT"/tcp --permanent 2>/dev/null || true
+                firewall-cmd --reload 2>/dev/null || true
+            fi
         fi
 
         # 7. Cấu hình Cgroups v2 phân cấp cho user 'pma' (con của admin)

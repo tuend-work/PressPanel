@@ -2160,15 +2160,16 @@ async def rewrite_webserver_config(
                 pass
         elif ws == "nginx":
             try:
-                subprocess.run(["sudo", "systemctl", "stop", "lshttpd"], check=False)
-                subprocess.run(["sudo", "systemctl", "stop", "lsws"], check=False)
-                subprocess.run(["sudo", "systemctl", "disable", "lshttpd"], check=False)
-                subprocess.run(["sudo", "systemctl", "disable", "lsws"], check=False)
-                subprocess.run(["sudo", "pkill", "-9", "-f", "openlitespeed"], check=False)
-                subprocess.run(["sudo", "pkill", "-9", "-f", "lshttpd"], check=False)
-                subprocess.run(["sudo", "pkill", "-9", "-f", "lsphp"], check=False)
-                subprocess.run(["sudo", "pkill", "-9", "-f", "lscgid"], check=False)
-                subprocess.run(["sudo", "rm", "-rf", "/tmp/lshttpd/*.sock"], check=False)
+                subprocess.run([
+                    "sudo", "bash", "-c",
+                    "if pgrep -x litespeed >/dev/null 2>&1 || pgrep -x lshttpd >/dev/null 2>&1 || systemctl is-active --quiet lshttpd 2>/dev/null || systemctl is-active --quiet lsws 2>/dev/null; then "
+                    "systemctl stop lshttpd lsws 2>/dev/null || true; "
+                    "pkill -9 -f openlitespeed 2>/dev/null || true; pkill -9 -f lshttpd 2>/dev/null || true; "
+                    "pkill -9 -f lsphp 2>/dev/null || true; pkill -9 -f lscgid 2>/dev/null || true; "
+                    "rm -rf /tmp/lshttpd/*.sock 2>/dev/null || true; fi; "
+                    "systemctl is-enabled --quiet lshttpd 2>/dev/null && systemctl disable lshttpd 2>/dev/null || true; "
+                    "systemctl is-enabled --quiet lsws 2>/dev/null && systemctl disable lsws 2>/dev/null || true"
+                ], check=False)
             except Exception:
                 pass
 
@@ -2192,9 +2193,9 @@ async def rewrite_webserver_config(
 
                 success = False
                 err_msg = ""
-                # Ưu tiên gọi trực tiếp script với SKIP_RELOAD=1 để không test/reload Nginx trên từng domain
+                # Ưu tiên gọi trực tiếp script với SKIP_RELOAD=1 & SKIP_FW=1 để không test/reload/ufw trên từng domain
                 if os.path.isfile(script_vhost):
-                    proc = subprocess.run(["sudo", "env", "SKIP_RELOAD=1", script_vhost, "add", u_name, d_name, ws, php_ver, hosting_u],
+                    proc = subprocess.run(["sudo", "env", "SKIP_RELOAD=1", "SKIP_FW=1", script_vhost, "add", u_name, d_name, ws, php_ver, hosting_u],
                                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
                     if proc.returncode == 0:
                         success = True
@@ -2237,7 +2238,7 @@ async def rewrite_webserver_config(
         if ws == "nginx":
             ngx_svc = resolve_app_service("nginx")
             try:
-                subprocess.run(["sudo", "systemctl", "enable", ngx_svc], check=False)
+                subprocess.run(["sudo", "bash", "-c", f"systemctl is-enabled --quiet {ngx_svc} 2>/dev/null || systemctl enable {ngx_svc}"], check=False)
                 test_cmd = ["sudo", "nginx", "-t"]
                 if os.path.exists("/usr/local/openresty/nginx/sbin/nginx"):
                     test_cmd = ["sudo", "/usr/local/openresty/nginx/sbin/nginx", "-t"]
