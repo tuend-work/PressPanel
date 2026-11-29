@@ -9896,12 +9896,21 @@ if ($host ~* ^www\\.(.*)$) {
                     let snippet = '';
                     if (ws === 'nginx') {
                         if (preset === 'wordpress') {
-                            snippet = `# WordPress Permalink Rewrite (Nginx)\nrewrite ^/wp-admin$ /wp-admin/ permanent;\nif (!-e $request_filename) {\n    rewrite ^/(.*)$ /index.php?$1 last;\n}`;
+                            snippet = `# WordPress Permalink Rewrite (Nginx)\nlocation / {\n    try_files $uri $uri/ /index.php?$args;\n}`;
                         } else if (preset === 'wordpress_subfolder') {
                             const subIn = prompt('Nhập tên thư mục con chứa WordPress (vd: blog hoặc shop/wp):', 'blog');
                             if (!subIn) return;
                             const cleanSub = subIn.trim().replace(/^\/+|\/+$/g, '');
                             if (!cleanSub) return;
+                            // Tự động thay thế rule server-level `if (!-e $request_filename)` cũ sang `location /`
+                            // để không chặn các rule `location /subfolder/` trong Nginx
+                            const legacyWpRegex = /(?:# WordPress Permalink Rewrite \(Nginx\)\s*\n)?(?:rewrite \^\/wp-admin\$ \/wp-admin\/ permanent;\s*\n)?if \(!-e \$request_filename\) \{\s*\n\s*rewrite \^\(\.\*\)\$ \/index\.php\?\$1 last;\s*\n\}/g;
+                            if (legacyWpRegex.test(rewriteRulesContent.value || '')) {
+                                rewriteRulesContent.value = (rewriteRulesContent.value || '').replace(
+                                    legacyWpRegex,
+                                    `# WordPress Permalink Rewrite (Nginx)\nlocation / {\n    try_files $uri $uri/ /index.php?$args;\n}`
+                                );
+                            }
                             snippet = `# WordPress Subfolder Rewrite: /${cleanSub}/\nlocation /${cleanSub}/ {\n    try_files $uri $uri/ /${cleanSub}/index.php?$args;\n}`;
                         } else if (preset === 'laravel') {
                             snippet = `# Laravel Public Rewrite (Nginx)\nlocation / {\n    try_files /public$uri /public$uri/ /public/index.php?$query_string;\n}`;
