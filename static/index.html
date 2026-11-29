@@ -7500,6 +7500,79 @@ if ($host ~* ^www\\.(.*)$) {
                 // ==========================================
                 // MYSQL RESOURCE CONTROLLER METHODS
                 // ==========================================
+                // MySQL Sub-tabs (Databases | Database Users | Settings)
+                const mysqlSubTab = ref('databases');
+                const mysqlUsersList = ref([]);
+                const loadingMysqlUsers = ref(false);
+                const showCreateMysqlUserModal = ref(false);
+                const mysqlUserForm = ref({ username: '', password: '', host: 'localhost', db_name: '' });
+
+                const fetchMysqlUsers = async () => {
+                    loadingMysqlUsers.value = true;
+                    try {
+                        const res = await api('/databases/mysql-users');
+                        if (res && res.status === 'ok') {
+                            mysqlUsersList.value = res.users || [];
+                        }
+                    } catch (e) {
+                        console.error('Lỗi tải MySQL users:', e);
+                    } finally {
+                        loadingMysqlUsers.value = false;
+                    }
+                };
+
+                const openCreateMysqlUserModal = () => {
+                    const mysqlDbs = (databasesList.value || []).filter(x => (x.db_type || 'mysql') === 'mysql');
+                    mysqlUserForm.value = {
+                        username: '',
+                        password: '',
+                        host: 'localhost',
+                        db_name: (currentUser.value?.role !== 'admin' && mysqlDbs.length > 0) ? mysqlDbs[0].db_name : ''
+                    };
+                    showCreateMysqlUserModal.value = true;
+                };
+
+                const submitCreateMysqlUser = async () => {
+                    try {
+                        const res = await api('/databases/mysql-users/create', 'POST', mysqlUserForm.value);
+                        if (res && res.status === 'ok') {
+                            showAlert(res.message);
+                            showCreateMysqlUserModal.value = false;
+                            await fetchMysqlUsers();
+                        }
+                    } catch (e) {
+                        showAlert('Lỗi tạo MySQL User: ' + (e.message || e));
+                    }
+                };
+
+                const changeMysqlUserPassword = async (mu) => {
+                    const newPw = prompt(`Nhập mật khẩu mới cho ${mu.username}@${mu.host}:`, '');
+                    if (!newPw) return;
+                    try {
+                        const res = await api('/databases/mysql-users/password', 'POST', {
+                            username: mu.username,
+                            host: mu.host,
+                            new_password: newPw
+                        });
+                        if (res && res.status === 'ok') showAlert(res.message);
+                    } catch (e) {
+                        showAlert('Lỗi đổi mật khẩu: ' + (e.message || e));
+                    }
+                };
+
+                const deleteMysqlUser = async (mu) => {
+                    if (!confirm(`Xóa MySQL User ${mu.username}@${mu.host}?`)) return;
+                    try {
+                        const res = await api(`/databases/mysql-users/${encodeURIComponent(mu.username)}?host=${encodeURIComponent(mu.host)}`, 'DELETE');
+                        if (res && res.status === 'ok') {
+                            showAlert(res.message);
+                            await fetchMysqlUsers();
+                        }
+                    } catch (e) {
+                        showAlert('Lỗi xóa MySQL User: ' + (e.message || e));
+                    }
+                };
+
                 const fetchMySQLControllerData = async () => {
                     mysqlControllerLoading.value = true;
                     try {
@@ -10773,6 +10846,9 @@ if ($host ~* ^www\\.(.*)$) {
                     clean_files: false,
                     databases: true,
                     selected_databases: [],
+                    db_users: true,
+                    selected_db_users: [],
+                    certificates: false,
                     crons: true
                 });
 
@@ -10789,6 +10865,8 @@ if ($host ~* ^www\\.(.*)$) {
                             restoreManifest.value = res.manifest || null;
                             restoreChainSteps.value = res.chain_steps || [];
                             const dbs = (res.manifest?.components?.databases || []).map(d => d.name);
+                            const dbUsers = (res.manifest?.components?.db_users || []).map(u => u.username);
+                            const hasSsl = !!res.manifest?.components?.certificates?.available;
                             const hasCrons = !!res.manifest?.components?.crons?.available;
                             const isAdm = currentUser.value?.role === 'admin';
                             restoreBrowsePath.value = '';
@@ -10807,6 +10885,9 @@ if ($host ~* ^www\\.(.*)$) {
                                 clean_files: false,
                                 databases: dbs.length > 0,
                                 selected_databases: dbs,
+                                db_users: dbUsers.length > 0,
+                                selected_db_users: dbUsers,
+                                certificates: isAdm && hasSsl,
                                 crons: hasCrons
                             };
                         }
@@ -10820,6 +10901,8 @@ if ($host ~* ^www\\.(.*)$) {
 
                 const selectAllRestoreComponents = (checked) => {
                     const dbs = (restoreManifest.value?.components?.databases || []).map(d => d.name);
+                    const dbUsers = (restoreManifest.value?.components?.db_users || []).map(u => u.username);
+                    const hasSsl = !!restoreManifest.value?.components?.certificates?.available;
                     const hasCrons = !!restoreManifest.value?.components?.crons?.available;
                     const isAdm = currentUser.value?.role === 'admin';
                     restoreForm.value.package_config = isAdm ? checked : false;
@@ -10827,6 +10910,9 @@ if ($host ~* ^www\\.(.*)$) {
                     restoreForm.value.files = checked;
                     restoreForm.value.databases = checked && dbs.length > 0;
                     restoreForm.value.selected_databases = checked ? dbs : [];
+                    restoreForm.value.db_users = checked && dbUsers.length > 0;
+                    restoreForm.value.selected_db_users = checked ? dbUsers : [];
+                    restoreForm.value.certificates = isAdm ? (checked && hasSsl) : false;
                     restoreForm.value.crons = checked && hasCrons;
                 };
 
@@ -10838,6 +10924,8 @@ if ($host ~* ^www\\.(.*)$) {
                     if (isAdm && restoreForm.value.domain_config) comps.push('domain_config');
                     if (restoreForm.value.files) comps.push('files');
                     if (restoreForm.value.databases) comps.push('databases');
+                    if (restoreForm.value.db_users) comps.push('db_users');
+                    if (isAdm && restoreForm.value.certificates) comps.push('certificates');
                     if (restoreForm.value.crons) comps.push('crons');
                     if (comps.length === 0) {
                         showAlert('Vui lòng chọn ít nhất 1 thành phần để khôi phục!');
@@ -10854,6 +10942,7 @@ if ($host ~* ^www\\.(.*)$) {
                         const payload = {
                             components: comps,
                             selected_databases: restoreForm.value.databases ? restoreForm.value.selected_databases : [],
+                            selected_db_users: restoreForm.value.db_users ? restoreForm.value.selected_db_users : [],
                             selected_paths: (restoreForm.value.files && restoreForm.value.files_mode === 'selected') ? restoreForm.value.selected_paths : null,
                             clean_files: restoreForm.value.files && restoreForm.value.files_mode === 'all' && !!restoreForm.value.clean_files
                         };
@@ -11263,6 +11352,8 @@ if ($host ~* ^www\\.(.*)$) {
                     panelSettingsForm, savingPanelSettings, panelSettingsSuccessMsg, panelSettingsErrorMsg, fetchPanelSettings, handleSavePanelSettings,
                     dbTypeTab, dbAutoBackup, dbSearchQuery, dbWebsiteFilter, databasesList, fetchingDatabases,
                     selectedDbIds, isAllDbsSelected, toggleSelectAllDbs, filteredDatabases, fetchDatabasesList,
+                    mysqlSubTab, mysqlUsersList, loadingMysqlUsers, showCreateMysqlUserModal, mysqlUserForm,
+                    fetchMysqlUsers, openCreateMysqlUserModal, submitCreateMysqlUser, changeMysqlUserPassword, deleteMysqlUser,
                     showAddDbModal, creatingDb, newDb, openAddDbModal, handleCreateDatabase, handleDeleteDatabase, handleBackupDatabase,
                     showRootPasswordModal, updatingRootPassword, rootPasswordForm, handleUpdateRootPassword,
                     showRemoteDbModal, savingRemoteDb, remoteDbForm, handleSaveRemoteAccess,

@@ -567,6 +567,44 @@
                                         </div>
                                     </div>
 
+                                    <!-- 4.1. Người dùng CSDL (Database Users) -->
+                                    <div class="p-3 rounded-lg bg-[#0f131b] border border-[#222a3a] space-y-2">
+                                        <label class="flex items-start gap-3 cursor-pointer">
+                                            <input type="checkbox" v-model="restoreForm.db_users" :disabled="(restoreManifest?.components?.db_users || []).length === 0" class="mt-0.5 rounded accent-blue-500">
+                                            <div class="flex-1">
+                                                <div class="font-bold text-slate-100">👤 Người dùng CSDL (Database Users &amp; Password cũ)</div>
+                                                <div class="text-[11px] text-slate-400 mt-0.5">
+                                                    <span v-if="(restoreManifest?.components?.db_users || []).length > 0">
+                                                        Tìm thấy {{ restoreManifest.components.db_users.length }} DB User — khôi phục đúng mật khẩu &amp; quyền cũ:
+                                                    </span>
+                                                    <span v-else class="text-slate-500">Không có DB User trong bản sao lưu này.</span>
+                                                </div>
+                                            </div>
+                                        </label>
+
+                                        <div v-if="restoreForm.db_users && (restoreManifest?.components?.db_users || []).length > 0" class="pl-6 space-y-1.5 border-t border-[#1e2636] pt-2">
+                                            <label v-for="uItem in restoreManifest.components.db_users" :key="uItem.username"
+                                                class="flex items-center justify-between p-1.5 rounded bg-[#0a0d13] border border-[#1e2636] cursor-pointer hover:border-sky-500/40">
+                                                <div class="flex items-center gap-2">
+                                                    <input type="checkbox" :value="uItem.username" v-model="restoreForm.selected_db_users" class="accent-sky-500">
+                                                    <span class="font-mono text-sky-300 font-medium">{{ uItem.username }}@{{ uItem.host || 'localhost' }}</span>
+                                                </div>
+                                                <span class="text-[10.5px] text-slate-400 font-mono truncate max-w-[200px]">{{ (uItem.databases || []).join(', ') }}</span>
+                                            </label>
+                                        </div>
+                                    </div>
+
+                                    <!-- 4.2. Chứng chỉ SSL (Chỉ Admin) -->
+                                    <label v-if="currentUser.role === 'admin'" class="flex items-start gap-3 p-3 rounded-lg bg-[#0f131b] border border-[#222a3a] hover:border-blue-500/40 cursor-pointer">
+                                        <input type="checkbox" v-model="restoreForm.certificates" :disabled="!restoreManifest?.components?.certificates?.available" class="mt-0.5 rounded accent-blue-500">
+                                        <div class="flex-1">
+                                            <div class="font-bold text-slate-100">🔒 Chứng chỉ SSL (SSL Certificate)</div>
+                                            <div class="text-[11px] text-slate-400 mt-0.5">
+                                                {{ restoreManifest?.components?.certificates?.available ? ('Khôi phục ' + (restoreManifest.components.certificates.provider || 'SSL') + ' cho ' + (restoreManifest.components.certificates.domain || '')) : 'Không có chứng chỉ SSL trong bản sao lưu.' }}
+                                            </div>
+                                        </div>
+                                    </label>
+
                                     <!-- 5. Cronjobs -->
                                     <label class="flex items-start gap-3 p-3 rounded-lg bg-[#0f131b] border border-[#222a3a] hover:border-blue-500/40 cursor-pointer">
                                         <input type="checkbox" v-model="restoreForm.crons" :disabled="!restoreManifest?.components?.crons?.available" class="mt-0.5 rounded accent-blue-500">

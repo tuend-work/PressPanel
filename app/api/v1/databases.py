@@ -1168,3 +1168,183 @@ async def verify_pma_sso_token(token: str):
         "database": data.get("database", ""),
         "only_db": data.get("only_db", False)
     }
+
+
+# ==============================================================================
+# MYSQL DATABASE USERS MANAGEMENT (Databases -> MySQL -> Database Users)
+# ==============================================================================
+
+class MysqlUserCreateReq(BaseModel):
+    username: str
+    password: str
+    host: str = "localhost"
+    db_name: Optional[str] = ""
+
+
+class MysqlUserPasswordReq(BaseModel):
+    username: str
+    host: str = "localhost"
+    new_password: str
+
+
+async def _get_allowed_db_scope(db, current_user: dict):
+    """Trả về (is_admin, allowed_db_names_set, allowed_db_users_set)."""
+    role = current_user.get("role")
+    if role == "admin":
+        return True, None, None
+    if current_user.get("web_domain_id"):
+        cur = await db.execute("SELECT db_name, db_user FROM databases WHERE domain_id = ?", (current_user["web_domain_id"],))
+    elif role in ("user", "reseller"):
+        cur = await db.execute(
+            "SELECT db.db_name, db.db_user FROM databases db JOIN users u ON db.user_id = u.id WHERE u.id = ? OR u.parent_id = ?",
+            (current_user["id"], current_user["id"]),
+        )
+    else:
+        cur = await db.execute("SELECT db_name, db_user FROM databases WHERE user_id = ?", (current_user["id"],))
+    rows = await cur.fetchall()
+    return False, {r["db_name"] for r in rows if r["db_name"]}, {r["db_user"] for r in rows if r["db_user"]}
+
+
+@router.get("/mysql-users")
+async def list_mysql_users(current_user: dict = Depends(get_current_user)):
+    """Lấy danh sách MySQL/MariaDB Users theo phân quyền."""
+    db = await get_db_connection()
+    try:
+        is_admin, allowed_dbs, allowed_users = await _get_allowed_db_scope(db, current_user)
+        cur_panel = await db.execute("SELECT db_name, db_user FROM databases")
+        panel_map: Dict[str, List[str]] = {}
+        for pr in await cur_panel.fetchall():
+            if pr["db_user"]:
+                panel_map.setdefault(pr["db_user"], []).append(pr["db_name"])
+    finally:
+        await db.close()
+
+    users_out: List[Dict[str, Any]] = []
+    sys_ignore = {"root", "mariadb.sys", "mysql", "debian-sys-maint", "phpmyadmin"}
+    try:
+        r_u = subprocess.run(
+            ["sudo", "mysql", "-N", "-B", "-e", "SELECT User, Host FROM mysql.user ORDER BY User, Host;"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=15,
+        )
+        r_priv = subprocess.run(
+            ["sudo", "mysql", "-N", "-B", "-e", "SELECT User, Host, Db FROM mysql.db;"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=15,
+        )
+        grants_map: Dict[str, List[str]] = {}
+        if r_priv.returncode == 0:
+            for line in r_priv.stdout.splitlines():
+                parts = line.split("\t")
+                if len(parts) >= 3:
+                    grants_map.setdefault(f"{parts[0]}@{parts[1]}", []).append(parts[2].replace("\\_", "_"))
+
+        if r_u.returncode == 0:
+            for line in r_u.stdout.splitlines():
+                parts = line.split("\t")
+                if len(parts) < 2:
+                    continue
+                uname, uhost = parts[0].strip(), parts[1].strip()
+                if not uname or uname in sys_ignore:
+                    continue
+                if not is_admin and uname not in (allowed_users or set()):
+                    continue
+                dbs_list = sorted(set(grants_map.get(f"{uname}@{uhost}", []) + panel_map.get(uname, [])))
+                users_out.append({
+                    "username": uname,
+                    "host": uhost,
+                    "databases": dbs_list,
+                    "status": "active",
+                })
+    except Exception:
+        pass
+
+    return {"status": "ok", "users": users_out}
+
+
+@router.post("/mysql-users/create")
+async def create_mysql_user(req: MysqlUserCreateReq, current_user: dict = Depends(get_current_user)):
+    """Tạo MySQL User mới và (tuỳ chọn) cấp quyền vào 1 database."""
+    uname = (req.username or "").strip()
+    uhost = (req.host or "localhost").strip()
+    pw = req.password or ""
+    target_db = (req.db_name or "").strip()
+
+    if not re.match(r"^[a-zA-Z0-9_.-]{2,32}$", uname):
+        raise HTTPException(status_code=400, detail="Tên user MySQL không hợp lệ (2-32 ký tự chữ, số, _, -, .)")
+    if uname.lower() in ("root", "mysql", "mariadb.sys", "phpmyadmin"):
+        raise HTTPException(status_code=400, detail="Không thể dùng tên tài khoản hệ thống này!")
+    if len(pw) < 4:
+        raise HTTPException(status_code=400, detail="Mật khẩu phải từ 4 ký tự trở lên!")
+    if uhost not in ("localhost", "127.0.0.1", "%"):
+        raise HTTPException(status_code=400, detail="Host chỉ hỗ trợ localhost, 127.0.0.1 hoặc %")
+
+    db = await get_db_connection()
+    try:
+        is_admin, allowed_dbs, _ = await _get_allowed_db_scope(db, current_user)
+        if not is_admin:
+            if not target_db or target_db not in (allowed_dbs or set()):
+                raise HTTPException(status_code=403, detail="Bạn phải chọn 1 database thuộc quyền của mình để gán cho DB User mới!")
+    finally:
+        await db.close()
+
+    esc_pw = pw.replace("'", "\\'")
+    sql = f"CREATE USER IF NOT EXISTS '{uname}'@'{uhost}' IDENTIFIED BY '{esc_pw}';"
+    if target_db and re.match(r"^[a-zA-Z0-9_]+$", target_db):
+        sql += f" GRANT ALL PRIVILEGES ON `{target_db}`.* TO '{uname}'@'{uhost}';"
+    sql += " FLUSH PRIVILEGES;"
+
+    res = subprocess.run(["sudo", "mysql", "-e", sql], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=20)
+    if res.returncode != 0:
+        raise HTTPException(status_code=500, detail=f"Lỗi tạo MySQL User: {res.stderr.strip()}")
+    return {"status": "ok", "message": f"Đã tạo MySQL User '{uname}'@'{uhost}' thành công!"}
+
+
+@router.post("/mysql-users/password")
+async def change_mysql_user_password(req: MysqlUserPasswordReq, current_user: dict = Depends(get_current_user)):
+    """Đổi mật khẩu cho MySQL User."""
+    uname = (req.username or "").strip()
+    uhost = (req.host or "localhost").strip()
+    pw = req.new_password or ""
+    if not re.match(r"^[a-zA-Z0-9_.-]+$", uname) or uname.lower() in ("root", "mysql", "mariadb.sys"):
+        raise HTTPException(status_code=400, detail="Tên MySQL User không hợp lệ!")
+    if len(pw) < 4:
+        raise HTTPException(status_code=400, detail="Mật khẩu mới phải từ 4 ký tự trở lên!")
+
+    db = await get_db_connection()
+    try:
+        is_admin, _, allowed_users = await _get_allowed_db_scope(db, current_user)
+        if not is_admin and uname not in (allowed_users or set()):
+            raise HTTPException(status_code=403, detail="Bạn không có quyền đổi mật khẩu DB User này!")
+    finally:
+        await db.close()
+
+    esc_pw = pw.replace("'", "\\'")
+    sql = f"ALTER USER '{uname}'@'{uhost}' IDENTIFIED BY '{esc_pw}'; FLUSH PRIVILEGES;"
+    res = subprocess.run(["sudo", "mysql", "-e", sql], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=20)
+    if res.returncode != 0:
+        raise HTTPException(status_code=500, detail=f"Không thể đổi mật khẩu: {res.stderr.strip()}")
+    return {"status": "ok", "message": f"Đã đổi mật khẩu cho '{uname}'@'{uhost}' thành công!"}
+
+
+@router.delete("/mysql-users/{username}")
+async def delete_mysql_user(username: str, host: str = "localhost", current_user: dict = Depends(get_current_user)):
+    """Xóa MySQL User."""
+    uname = (username or "").strip()
+    uhost = (host or "localhost").strip()
+    if not re.match(r"^[a-zA-Z0-9_.-]+$", uname) or uname.lower() in ("root", "mysql", "mariadb.sys", "phpmyadmin"):
+        raise HTTPException(status_code=400, detail="Không thể xóa tài khoản hệ thống!")
+
+    db = await get_db_connection()
+    try:
+        is_admin, _, allowed_users = await _get_allowed_db_scope(db, current_user)
+        if not is_admin and uname not in (allowed_users or set()):
+            raise HTTPException(status_code=403, detail="Bạn không có quyền xóa DB User này!")
+    finally:
+        await db.close()
+
+    res = subprocess.run(
+        ["sudo", "mysql", "-e", f"DROP USER IF EXISTS '{uname}'@'{uhost}'; FLUSH PRIVILEGES;"],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=20,
+    )
+    if res.returncode != 0:
+        raise HTTPException(status_code=500, detail=f"Không thể xóa user: {res.stderr.strip()}")
+    return {"status": "ok", "message": f"Đã xóa MySQL User '{uname}'@'{uhost}'!"}

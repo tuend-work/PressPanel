@@ -158,8 +158,51 @@
                                 <!-- HIỂN THỊ ĐẦY ĐỦ MENU CHỨC NĂNG, TOOLBAR & BẢNG QUẢN TRỊ  -->
                                 <!-- ======================================================== -->
                                 <template v-else>
-                                <!-- 1. TAB MYSQL / MARIADB (Chỉ Quản trị viên Admin mới hiển thị Controller & Thông số dịch vụ hệ thống) -->
-                                <div v-if="dbTypeTab === 'mysql' && currentUser.role === 'admin'" class="space-y-4">
+                                <!-- 1. TAB MYSQL / MARIADB: SUB-TABS (Databases | Database Users | Settings) -->
+                                <div v-if="dbTypeTab === 'mysql'" class="flex flex-wrap items-center gap-1.5 border-b border-[#262f3c] pb-2.5 text-xs">
+                                    <button @click="mysqlSubTab = 'databases'"
+                                        :class="mysqlSubTab === 'databases' ? 'px-3.5 py-1.5 rounded-lg bg-blue-600 text-white font-semibold shadow-sm' : 'px-3.5 py-1.5 rounded-lg bg-[#151922] text-slate-300 border border-[#262f3c] hover:bg-[#1e2533]'">
+                                        🗄️ Databases
+                                    </button>
+                                    <button @click="mysqlSubTab = 'users'; fetchMysqlUsers();"
+                                        :class="mysqlSubTab === 'users' ? 'px-3.5 py-1.5 rounded-lg bg-blue-600 text-white font-semibold shadow-sm' : 'px-3.5 py-1.5 rounded-lg bg-[#151922] text-slate-300 border border-[#262f3c] hover:bg-[#1e2533]'">
+                                        👤 Database Users
+                                    </button>
+                                    <button @click="mysqlSubTab = 'settings'"
+                                        :class="mysqlSubTab === 'settings' ? 'px-3.5 py-1.5 rounded-lg bg-blue-600 text-white font-semibold shadow-sm' : 'px-3.5 py-1.5 rounded-lg bg-[#151922] text-slate-300 border border-[#262f3c] hover:bg-[#1e2533]'">
+                                        ⚙️ Settings
+                                    </button>
+                                </div>
+
+                                <!-- 1A. MYSQL SUB-TAB: SETTINGS (Controller & Thông số dịch vụ) -->
+                                <div v-if="dbTypeTab === 'mysql' && mysqlSubTab === 'settings'" class="space-y-4">
+                                    <div v-if="currentUser.role !== 'admin'" class="p-4 rounded-xl bg-slate-900/70 border border-slate-800 space-y-3 text-xs">
+                                        <div class="flex items-center justify-between">
+                                            <div>
+                                                <div class="font-bold text-white text-sm">Thông Tin Kết Nối MySQL / MariaDB</div>
+                                                <div class="text-slate-400 text-xs mt-0.5">Sử dụng thông số dưới đây để kết nối từ mã nguồn PHP / WordPress.</div>
+                                            </div>
+                                            <button @click="openPhpMyAdmin()" class="px-3.5 py-1.5 rounded-xl bg-emerald-950 text-emerald-300 border border-emerald-800 font-semibold hover:bg-emerald-900 transition">
+                                                🐬 Mở phpMyAdmin
+                                            </button>
+                                        </div>
+                                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 font-mono">
+                                            <div class="p-3 rounded-lg bg-slate-950/70 border border-slate-800">
+                                                <div class="text-slate-400 text-[10.5px]">MySQL Host</div>
+                                                <div class="text-emerald-400 font-bold mt-0.5">localhost / 127.0.0.1</div>
+                                            </div>
+                                            <div class="p-3 rounded-lg bg-slate-950/70 border border-slate-800">
+                                                <div class="text-slate-400 text-[10.5px]">Port</div>
+                                                <div class="text-sky-400 font-bold mt-0.5">3306</div>
+                                            </div>
+                                            <div class="p-3 rounded-lg bg-slate-950/70 border border-slate-800">
+                                                <div class="text-slate-400 text-[10.5px]">Charset Khuyến Nghị</div>
+                                                <div class="text-slate-200 font-bold mt-0.5">utf8mb4_unicode_ci</div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <template v-if="currentUser.role === 'admin'">
                                     <!-- Service Controller Widget -->
                                     <div class="p-4 rounded-xl bg-slate-900/70 border border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
                                         <div class="flex items-center space-x-3">
@@ -167,11 +210,11 @@
                                                 🐬
                                             </div>
                                             <div>
-                                                <div class="font-bold text-white text-sm">MariaDB & MySQL Database Server</div>
+                                                <div class="font-bold text-white text-sm">MariaDB &amp; MySQL Database Server</div>
                                                 <div class="text-slate-400 text-xs">Dịch vụ: mariadb.service • Port 3306 • User: root</div>
                                             </div>
                                         </div>
-                                        <div class="flex items-center space-x-2">
+                                        <div class="flex flex-wrap items-center gap-2">
                                             <button v-if="!getApp('mysql').installed" @click="handleAppAction('mysql', 'install')"
                                                 class="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 font-medium text-white shadow-sm transition flex items-center gap-1.5">
                                                 <span>⚡ Cài Đặt MariaDB (1-Click)</span>
@@ -199,6 +242,19 @@
                                         </div>
                                     </div>
 
+                                    <!-- Quick Server Settings Actions cho Admin -->
+                                    <div class="flex flex-wrap items-center gap-2 text-xs">
+                                        <button @click="showRootPasswordModal = true" class="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 font-medium">
+                                            🔑 Đổi Mật Khẩu Root
+                                        </button>
+                                        <button @click="showRemoteDbModal = true" class="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 font-medium">
+                                            🌐 Remote MySQL
+                                        </button>
+                                        <button @click="showAdvDbModal = true" class="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 font-medium">
+                                            ⚙️ Cấu Hình Nâng Cao
+                                        </button>
+                                    </div>
+
                                     <!-- 3 Status Cards cho Admin -->
                                     <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs font-mono">
                                         <div class="p-3.5 rounded-xl bg-slate-900/50 border border-slate-800">
@@ -213,9 +269,62 @@
                                         </div>
                                         <div class="p-3.5 rounded-xl bg-slate-900/50 border border-slate-800">
                                             <div class="text-slate-400 text-[11px]">Định dạng Tệp dữ liệu</div>
-                                            <div class="text-sm font-bold text-slate-200 mt-1">InnoDB & Aria Engine</div>
+                                            <div class="text-sm font-bold text-slate-200 mt-1">InnoDB &amp; Aria Engine</div>
                                             <div class="text-slate-400 font-semibold mt-0.5">Path: /var/lib/mysql</div>
                                         </div>
+                                    </div>
+                                    </template>
+                                </div>
+
+                                <!-- 1B. MYSQL SUB-TAB: DATABASE USERS -->
+                                <div v-if="dbTypeTab === 'mysql' && mysqlSubTab === 'users'" class="space-y-3">
+                                    <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                        <button @click="openCreateMysqlUserModal"
+                                            class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition shadow-sm flex items-center gap-1.5">
+                                            <span>➕ Tạo Database User</span>
+                                        </button>
+                                        <button @click="fetchMysqlUsers"
+                                            class="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 font-medium transition">
+                                            🔄 Làm mới
+                                        </button>
+                                    </div>
+
+                                    <div class="bg-[#181d24] rounded-lg overflow-hidden border border-[#2b3543]">
+                                        <table class="w-full text-left text-xs text-slate-300">
+                                            <thead class="bg-[#1f2631] border-b border-[#2b3543] text-[11px] font-semibold text-slate-300">
+                                                <tr>
+                                                    <th class="py-2.5 px-3">Database User</th>
+                                                    <th class="py-2.5 px-3">Host</th>
+                                                    <th class="py-2.5 px-3">Databases Được Cấp Quyền</th>
+                                                    <th class="py-2.5 px-3 text-right">Thao Tác</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody class="divide-y divide-[#26303d]">
+                                                <tr v-if="loadingMysqlUsers">
+                                                    <td colspan="4" class="py-8 text-center text-slate-400">Đang tải danh sách Database Users...</td>
+                                                </tr>
+                                                <tr v-else-if="mysqlUsersList.length === 0">
+                                                    <td colspan="4" class="py-10 text-center text-slate-400">Chưa có Database User nào.</td>
+                                                </tr>
+                                                <tr v-for="mu in mysqlUsersList" :key="mu.username + '@' + mu.host" class="hover:bg-[#1f2631]/60">
+                                                    <td class="py-2.5 px-3 font-mono font-bold text-sky-300">{{ mu.username }}</td>
+                                                    <td class="py-2.5 px-3 font-mono text-slate-400">{{ mu.host }}</td>
+                                                    <td class="py-2.5 px-3">
+                                                        <div class="flex flex-wrap gap-1">
+                                                            <span v-for="dbn in (mu.databases || [])" :key="dbn"
+                                                                class="px-2 py-0.5 rounded bg-emerald-950/70 text-emerald-300 border border-emerald-800/60 font-mono text-[10.5px]">
+                                                                {{ dbn }}
+                                                            </span>
+                                                            <span v-if="!mu.databases || mu.databases.length === 0" class="text-slate-500 text-[11px]">Chưa gán DB</span>
+                                                        </div>
+                                                    </td>
+                                                    <td class="py-2.5 px-3 text-right space-x-1.5 whitespace-nowrap">
+                                                        <button @click="changeMysqlUserPassword(mu)" class="px-2.5 py-1 rounded bg-[#242c38] hover:bg-[#2e3746] text-amber-300 border border-[#374357] text-[11px]">🔑 Đổi Mật Khẩu</button>
+                                                        <button @click="deleteMysqlUser(mu)" class="px-2.5 py-1 rounded bg-[#242c38] hover:bg-rose-950/60 text-rose-400 border border-[#374357] text-[11px]">Xóa</button>
+                                                    </td>
+                                                </tr>
+                                            </tbody>
+                                        </table>
                                     </div>
                                 </div>
 
@@ -609,7 +718,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                 <!-- ======================================================== -->
                                 <!-- BỘ KHỐI QUẢN TRỊ DỮ LIỆU ĐỒNG BỘ (MySQL, SQLServer, MongoDB, PgSQL) -->
                                 <!-- ======================================================== -->
-                                <div v-if="['mysql', 'sqlserver', 'mongodb', 'pgsql'].includes(dbTypeTab)" class="space-y-3.5 pt-1">
+                                <div v-if="(dbTypeTab === 'mysql' && mysqlSubTab === 'databases') || ['sqlserver', 'mongodb', 'pgsql'].includes(dbTypeTab)" class="space-y-3.5 pt-1">
                                     
                                                                         <!-- A. BANNER: TỰ ĐỘNG SAO LƯU CƠ SỞ DỮ LIỆU -->
                                     <div v-if="currentUser.role === 'admin'" class="bg-[#1b222d] border border-[#2b3543] rounded-lg px-4 py-2.5 text-slate-200 flex items-center justify-between text-xs shadow-sm">
@@ -1481,6 +1590,49 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                             Bắt Đầu Di Chuyển
                                         </button>
                                     </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- MODAL TẠO MYSQL USER -->
+                        <div v-if="showCreateMysqlUserModal" class="fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+                            <div class="bg-[#141822] rounded-xl border border-[#252f40] w-full max-w-md p-5 shadow-2xl text-xs space-y-3">
+                                <div class="flex items-center justify-between border-b border-[#222a3a] pb-2.5">
+                                    <h3 class="text-sm font-bold text-white">👤 Tạo MySQL Database User</h3>
+                                    <button @click="showCreateMysqlUserModal = false" class="text-slate-400 hover:text-white">✕</button>
+                                </div>
+                                <div class="space-y-2.5">
+                                    <div>
+                                        <label class="text-slate-300 font-medium block mb-1">Username:</label>
+                                        <input type="text" v-model="mysqlUserForm.username" placeholder="vd: site_user1"
+                                            class="w-full px-3 py-2 rounded-lg bg-[#0e1118] border border-[#222a3a] text-slate-200 font-mono">
+                                    </div>
+                                    <div>
+                                        <label class="text-slate-300 font-medium block mb-1">Mật khẩu:</label>
+                                        <input type="password" v-model="mysqlUserForm.password" placeholder="Tối thiểu 4 ký tự"
+                                            class="w-full px-3 py-2 rounded-lg bg-[#0e1118] border border-[#222a3a] text-slate-200 font-mono">
+                                    </div>
+                                    <div class="grid grid-cols-2 gap-2.5">
+                                        <div>
+                                            <label class="text-slate-300 font-medium block mb-1">Host:</label>
+                                            <select v-model="mysqlUserForm.host" class="w-full px-3 py-2 rounded-lg bg-[#0e1118] border border-[#222a3a] text-slate-200">
+                                                <option value="localhost">localhost</option>
+                                                <option value="127.0.0.1">127.0.0.1</option>
+                                                <option v-if="currentUser.role === 'admin'" value="%">% (Tất cả IP)</option>
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label class="text-slate-300 font-medium block mb-1">Gán quyền vào DB:</label>
+                                            <select v-model="mysqlUserForm.db_name" class="w-full px-3 py-2 rounded-lg bg-[#0e1118] border border-[#222a3a] text-slate-200">
+                                                <option v-if="currentUser.role === 'admin'" value="">-- Không gán ngay --</option>
+                                                <option v-for="d in databasesList.filter(x => (x.db_type || 'mysql') === 'mysql')" :key="d.id" :value="d.db_name">{{ d.db_name }}</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="flex items-center justify-end gap-2 pt-2 border-t border-[#222a3a]">
+                                    <button type="button" @click="showCreateMysqlUserModal = false" class="px-3.5 py-1.5 rounded-lg bg-[#1c2230] text-slate-300">Hủy</button>
+                                    <button type="button" @click="submitCreateMysqlUser" class="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold">Tạo User</button>
                                 </div>
                             </div>
                         </div>
