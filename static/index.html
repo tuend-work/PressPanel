@@ -9408,6 +9408,66 @@ if ($host ~* ^www\\.(.*)$) {
 
                 const handleDeleteCron = async (job) => {
                     const confirmRes = await Swal.fire({
+                        title: 'Xóa Cronjob?',
+                        text: `Bạn có chắc chắn muốn xóa tác vụ [${job.name || ('#' + job.id)}]? Thao tác này không thể hoàn tác.`,
+                        icon: 'warning',
+                        showCancelButton: true,
+                        confirmButtonColor: '#ef4444',
+                        cancelButtonColor: '#64748b',
+                        confirmButtonText: 'Xác nhận xóa',
+                        cancelButtonText: 'Hủy'
+                    });
+                    if (!confirmRes.isConfirmed) return;
+
+                    try {
+                        const res = await fetch(`/api/v1/crons/${job.id}`, {
+                            method: 'DELETE',
+                            headers: { 'Authorization': `Bearer ${token.value}` }
+                        });
+                        const data = await res.json();
+                        if (res.ok) {
+                            Swal.fire({ icon: 'success', title: 'Đã xóa', text: data.message || 'Đã xóa Cronjob thành công!', timer: 1500, showConfirmButton: false });
+                            fetchCronJobs();
+                        } else {
+                            Swal.fire({ icon: 'error', title: 'Lỗi', text: data.detail || 'Không thể xóa Cronjob.' });
+                        }
+                    } catch (e) {
+                        Swal.fire({ icon: 'error', title: 'Lỗi kết nối', text: e.message });
+                    }
+                };
+                const deleteCron = handleDeleteCron;
+
+                const handleRunCronNow = async (job) => {
+                    runningCronId.value = job.id;
+                    try {
+                        const res = await fetch(`/api/v1/crons/${job.id}/run`, {
+                            method: 'POST',
+                            headers: { 'Authorization': `Bearer ${token.value}` }
+                        });
+                        const data = await res.json();
+                        cronRunResult.value = {
+                            exit_code: (data.exit_code !== undefined ? data.exit_code : (res.ok ? 0 : 1)),
+                            output: data.output || '(Không có kết quả trả về hoặc lệnh chạy nền thành công)'
+                        };
+                        cronOutputTitle.value = `Kết quả thực thi: ${job.name || ('#' + job.id)} (Exit code: ${cronRunResult.value.exit_code})`;
+                        cronOutputText.value = cronRunResult.value.output;
+                        showCronOutputModal.value = true;
+                    } catch (e) {
+                        Swal.fire({ icon: 'error', title: 'Lỗi kết nối', text: e.message });
+                    } finally {
+                        runningCronId.value = null;
+                        refreshLucideIcons();
+                    }
+                };
+                const runCronNow = handleRunCronNow;
+
+                const openWebsiteCronsModal = (username) => {
+                    currentTab.value = 'crons';
+                    cronUserFilter.value = username || '';
+                    fetchCronJobs();
+                };
+
+                // ==========================================
                 // SYSTEM WEBSITES (phpMyAdmin, pgAdmin, Roundcube...)
                 // ==========================================
                 const defaultSystemWebsites = [
