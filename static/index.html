@@ -9853,6 +9853,7 @@ if ($host ~* ^www\\.(.*)$) {
                 const websiteRewritePath = ref('');
                 const websiteRewriteFolder = ref('');
                 const websiteRewriteFolders = ref(['']);
+                const websiteRewriteWebserver = ref('ols');
                 const loadingRewriteRules = ref(false);
                 const savingRewriteRules = ref(false);
 
@@ -9871,6 +9872,7 @@ if ($host ~* ^www\\.(.*)$) {
                             rewriteRulesContent.value = data.rules || '';
                             websiteRewritePath.value = data.path || '';
                             websiteRewriteFolders.value = data.folders && data.folders.length ? data.folders : [''];
+                            websiteRewriteWebserver.value = (data.webserver || domain.webserver || 'ols').toLowerCase();
                         }
                     } catch (e) {
                         console.error('Lỗi tải rewrite rules:', e);
@@ -9881,6 +9883,17 @@ if ($host ~* ^www\\.(.*)$) {
                 };
 
                 const applyRewritePreset = (preset) => {
+                    const ws = (websiteRewriteWebserver.value || 'ols').toLowerCase();
+                    if (ws === 'nginx') {
+                        if (preset === 'wordpress') {
+                            rewriteRulesContent.value = `# WordPress Permalink Rewrite (Nginx)\nrewrite ^/wp-admin$ /wp-admin/ permanent;\nif (!-e $request_filename) {\n    rewrite ^/(.*)$ /index.php?$1 last;\n}\n`;
+                        } else if (preset === 'laravel') {
+                            rewriteRulesContent.value = `# Laravel Public Rewrite (Nginx)\nlocation / {\n    try_files $uri $uri/ /index.php?$query_string;\n}\n`;
+                        } else if (preset === 'spa') {
+                            rewriteRulesContent.value = `# Single Page App Rewrite (Nginx)\nlocation / {\n    try_files $uri $uri/ /index.html;\n}\n`;
+                        }
+                        return;
+                    }
                     const cleanSub = (websiteRewriteFolder.value || '').replace(/^\/+|\/+$/g, '');
                     const base = cleanSub ? `/${cleanSub}/` : '/';
                     if (preset === 'wordpress') {
@@ -11594,7 +11607,7 @@ if ($host ~* ^www\\.(.*)$) {
                     // System Websites
                     defaultSystemWebsites, systemWebsites, loadingSystemWebsites, fetchSystemWebsites, restartSystemWebsite, handleRestartSystemWebsite, currentHostName,
                     // Website Sub-modals: Rewrite, Logs, Security
-                    showWebsiteRewriteModal, selectedRewriteDomain, rewriteRulesContent, websiteRewritePath, websiteRewriteFolder, websiteRewriteFolders,
+                    showWebsiteRewriteModal, selectedRewriteDomain, rewriteRulesContent, websiteRewritePath, websiteRewriteFolder, websiteRewriteFolders, websiteRewriteWebserver,
                     loadingRewriteRules, savingRewriteRules, openWebsiteRewriteModal,
                     applyRewritePreset, saveWebsiteRewriteRules,
                     showWebsiteLogsModal, selectedLogsDomain, websiteLogsTab, websiteLogsContent,

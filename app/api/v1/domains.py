@@ -5093,13 +5093,60 @@ def _resolve_htaccess_path(doc_root: str, folder: str = "") -> tuple[str, str]:
     return clean_folder, os.path.join(target_dir, ".htaccess")
 
 
+def _ensure_nginx_rewrite_include(clean_domain: str, rewrite_file: str, rules_content: str):
+    """Đảm bảo Nginx vhost có include /etc/nginx/rewrite/{domain}.conf và tránh duplicate location /."""
+    has_root_loc = bool(re.search(r"^\s*location\s+(?:=\s*)?/\s*\{", rules_content or "", flags=re.MULTILINE))
+    inc_line = f"    include {rewrite_file};"
+    vhost_candidates = [
+        f"/etc/nginx/sites-available/{clean_domain}.conf",
+        f"/etc/nginx/conf.d/{clean_domain}.conf",
+    ]
+    for vh in vhost_candidates:
+        raw = read_file_privileged(vh)
+        if not raw:
+            continue
+        updated = raw
+        if f"include {rewrite_file}" not in updated:
+            # Chèn ngay trước block location / hoặc location ~ \.php$
+            if re.search(r"^\s*location\s+/\s*\{", updated, flags=re.MULTILINE):
+                updated = re.sub(
+                    r"^(\s*location\s+/\s*\{)",
+                    f"{inc_line}\n\n\\1",
+                    updated,
+                    count=1,
+                    flags=re.MULTILINE,
+                )
+            elif re.search(r"^\s*location\s+~\s+\\\.php\$", updated, flags=re.MULTILINE):
+                updated = re.sub(
+                    r"^(\s*location\s+~\s+\\\.php\$)",
+                    f"{inc_line}\n\n\\1",
+                    updated,
+                    count=1,
+                    flags=re.MULTILINE,
+                )
+
+        # Tránh duplicate location / nếu user định nghĩa location / { ... } trong file rewrite
+        if has_root_loc:
+            updated = re.sub(
+                r"^(\s*location\s+/\s*\{\s*\n\s*try_files\s+\$uri\s+\$uri/\s+/index\.php\?\$args;\s*\n\s*\})",
+                lambda m: "\n".join(f"    # [PP-REWRITE-OVERRIDE] {ln.lstrip()}" for ln in m.group(1).splitlines()),
+                updated,
+                flags=re.MULTILINE,
+            )
+        else:
+            updated = re.sub(r"^\s*#\s*\[PP-REWRITE-OVERRIDE\]\s*", "    ", updated, flags=re.MULTILINE)
+
+        if updated != raw:
+            subprocess.run(["sudo", "tee", vh], input=updated, text=True, stdout=subprocess.DEVNULL, check=False)
+
+
 @router.get("/{domain_id}/rewrite-rules")
 async def get_domain_rewrite_rules(
     domain_id: int,
     folder: str = Query("", description="Thư mục con tương đối trong docroot"),
     current_user: dict = Depends(get_current_user)
 ):
-    """Lấy quy tắc Rewrite (.htaccess) và danh sách thư mục con trong docroot"""
+    """Lấy quy tắc Rewrite (.htaccess cho OLS hoặc /etc/nginx/rewrite/<domain>.conf cho Nginx)"""
     db = await get_db_connection()
     cursor = await db.execute("SELECT d.*, u.parent_id FROM domains d LEFT JOIN users u ON d.user_id = u.id WHERE d.id = ?", (domain_id,))
     domain = await cursor.fetchone()
@@ -5111,6 +5158,20 @@ async def get_domain_rewrite_rules(
 
     clean_domain = domain["domain_name"]
     isolated_user = domain_to_linux_user(clean_domain)
+    ws = (detect_running_webserver() or domain["webserver"] or "ols").lower()
+    if ws == "nginx":
+        rw_dir = "/etc/nginx/rewrite"
+        rw_path = f"{rw_dir}/{clean_domain}.conf"
+        content = read_file_privileged(rw_path) or ""
+        return {
+            "status": "success",
+            "webserver": "nginx",
+            "rules": content,
+            "path": rw_path,
+            "folder": "",
+            "folders": [""],
+        }
+
     doc_root = domain["document_root"] or f"/home/{isolated_user}/domains/{clean_domain}/public_html"
     clean_folder, ht_path = _resolve_htaccess_path(doc_root, folder)
 
@@ -5124,26 +5185,13 @@ async def get_domain_rewrite_rules(
     except Exception:
         pass
 
-    content = ""
-    if os.path.exists(ht_path):
-        try:
-            with open(ht_path, "r", encoding="utf-8", errors="ignore") as f:
-                content = f.read()
-        except Exception:
-            pass
-    if not content and platform.system() == "Linux":
-        try:
-            proc = subprocess.run(["sudo", "cat", ht_path], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False)
-            if proc.returncode == 0:
-                content = proc.stdout
-        except Exception:
-            pass
-    return {"status": "success", "rules": content, "path": ht_path, "folder": clean_folder, "folders": folders}
+    content = read_file_privileged(ht_path) or ""
+    return {"status": "success", "webserver": "ols", "rules": content, "path": ht_path, "folder": clean_folder, "folders": folders}
 
 
 @router.post("/{domain_id}/rewrite-rules")
 async def save_domain_rewrite_rules(domain_id: int, req: RewriteRulesRequest, current_user: dict = Depends(get_current_user)):
-    """Lưu quy tắc Rewrite (.htaccess), đồng bộ vhost & khởi động lại LSPHP Pool"""
+    """Lưu quy tắc Rewrite (.htaccess cho OLS hoặc /etc/nginx/rewrite/<domain>.conf cho Nginx)"""
     db = await get_db_connection()
     cursor = await db.execute("SELECT d.*, u.parent_id FROM domains d JOIN users u ON d.user_id = u.id WHERE d.id = ?", (domain_id,))
     domain = await cursor.fetchone()
@@ -5156,9 +5204,31 @@ async def save_domain_rewrite_rules(domain_id: int, req: RewriteRulesRequest, cu
     clean_domain = domain["domain_name"]
     isolated_user = domain_to_linux_user(clean_domain)
     doc_root = domain["document_root"] or f"/home/{isolated_user}/domains/{clean_domain}/public_html"
+    normalized_rules = req.rules.replace("\r\n", "\n")
+    ws = (detect_running_webserver() or domain["webserver"] or "ols").lower()
+
+    if ws == "nginx":
+        rw_dir = "/etc/nginx/rewrite"
+        rw_path = f"{rw_dir}/{clean_domain}.conf"
+        old_content = read_file_privileged(rw_path) or ""
+        subprocess.run(["sudo", "mkdir", "-p", rw_dir], check=False)
+        subprocess.run(["sudo", "tee", rw_path], input=normalized_rules, text=True, stdout=subprocess.DEVNULL, check=False)
+        subprocess.run(["sudo", "chmod", "644", rw_path], check=False)
+        _ensure_nginx_rewrite_include(clean_domain, rw_path, normalized_rules)
+
+        # Kiểm tra cú pháp nginx -t, nếu lỗi rollback lại file cũ
+        t_proc = subprocess.run(["sudo", "nginx", "-t"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=15)
+        if t_proc.returncode != 0:
+            subprocess.run(["sudo", "tee", rw_path], input=old_content, text=True, stdout=subprocess.DEVNULL, check=False)
+            _ensure_nginx_rewrite_include(clean_domain, rw_path, old_content)
+            err_msg = (t_proc.stderr or t_proc.stdout or "Cấu hình Nginx không hợp lệ").strip()
+            raise HTTPException(status_code=400, detail=f"Lỗi cú pháp Nginx Rewrite (đã tự khôi phục bản cũ):\n{err_msg}")
+
+        subprocess.run(["sudo", "nginx", "-s", "reload"], check=False)
+        return {"status": "success", "webserver": "nginx", "path": rw_path, "message": "Đã lưu Nginx Rewrite Rules, kiểm tra nginx -t & reload thành công!"}
+
     _, ht_path = _resolve_htaccess_path(doc_root, req.folder or "")
     target_dir = os.path.dirname(ht_path)
-    normalized_rules = req.rules.replace("\r\n", "\n")
 
     try:
         os.makedirs(target_dir, exist_ok=True)
@@ -5171,25 +5241,21 @@ async def save_domain_rewrite_rules(domain_id: int, req: RewriteRulesRequest, cu
     subprocess.run(["sudo", "chown", f"{isolated_user}:{isolated_user}", ht_path], check=False)
     subprocess.run(["sudo", "chmod", "644", ht_path], check=False)
 
-    ws = domain["webserver"] or "ols"
-    if ws == "ols":
-        # Đảm bảo autoLoadHtaccess 1 trong vhconf.conf và khởi động lại LSPHP Pool + OLS
-        vh_conf = f"/usr/local/lsws/conf/vhosts/{clean_domain}/vhconf.conf"
-        if os.path.exists(vh_conf):
-            try:
-                with open(vh_conf, "r", encoding="utf-8", errors="ignore") as vf:
-                    vc = vf.read()
-                if "autoLoadHtaccess" not in vc:
-                    vc_new = vc + "\nrewrite  {\n  enable                  1\n  autoLoadHtaccess        1\n}\n"
-                    subprocess.run(["sudo", "tee", vh_conf], input=vc_new, text=True, stdout=subprocess.DEVNULL, check=False)
-            except Exception:
-                pass
-        subprocess.run(["sudo", "pkill", "-9", "-u", isolated_user, "-f", "lsphp"], check=False)
-        subprocess.run(["sudo", "/usr/local/lsws/bin/lswsctrl", "restart"], check=False)
-    else:
-        subprocess.run(["sudo", "nginx", "-s", "reload"], check=False)
+    # Đảm bảo autoLoadHtaccess 1 trong vhconf.conf và khởi động lại LSPHP Pool + OLS
+    vh_conf = f"/usr/local/lsws/conf/vhosts/{clean_domain}/vhconf.conf"
+    if os.path.exists(vh_conf):
+        try:
+            with open(vh_conf, "r", encoding="utf-8", errors="ignore") as vf:
+                vc = vf.read()
+            if "autoLoadHtaccess" not in vc:
+                vc_new = vc + "\nrewrite  {\n  enable                  1\n  autoLoadHtaccess        1\n}\n"
+                subprocess.run(["sudo", "tee", vh_conf], input=vc_new, text=True, stdout=subprocess.DEVNULL, check=False)
+        except Exception:
+            pass
+    subprocess.run(["sudo", "pkill", "-9", "-u", isolated_user, "-f", "lsphp"], check=False)
+    subprocess.run(["sudo", "/usr/local/lsws/bin/lswsctrl", "restart"], check=False)
 
-    return {"status": "success", "path": ht_path, "message": "Đã lưu .htaccess, áp dụng VHost và khởi động lại LSPHP Pool thành công!"}
+    return {"status": "success", "webserver": "ols", "path": ht_path, "message": "Đã lưu .htaccess, áp dụng VHost và khởi động lại LSPHP Pool thành công!"}
 
 
 @router.get("/{domain_id}/logs")

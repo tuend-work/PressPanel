@@ -74,6 +74,9 @@ server {
     limit_rate $limit_rate;
     fastcgi_limit_rate $limit_rate;
 
+    # Custom Rewrite Rules (Quản lý từ PressPanel Rewrite Rules)
+    include /etc/nginx/rewrite/{{DOMAIN}}.conf;
+
     location / {
         try_files $uri $uri/ /index.php?$args;
     }
