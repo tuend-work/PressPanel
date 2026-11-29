@@ -71,8 +71,8 @@
         }
     </script>
     <!-- Design Tokens & Core Component Styles -->
-    <link rel="stylesheet" href="/static/css/tokens.css?v=0.8.4">
-    <link rel="stylesheet" href="/static/css/components.css?v=0.8.4">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=0.8.5">
+    <link rel="stylesheet" href="/static/css/components.css?v=0.8.5">
     <!-- Vue 3 CDN (Chạy trực tiếp không cần build npm) -->
     <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
     <!-- Lucide Icons -->
@@ -86,10 +86,10 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <!-- PressPanel Core UI Library -->
-    <script src="/static/components/ui/primitives.js?v=0.8.4"></script>
-    <script src="/static/components/ui/forms.js?v=0.8.4"></script>
-    <script src="/static/components/ui/overlays.js?v=0.8.4"></script>
-    <script src="/static/components/ui/index.js?v=0.8.4"></script>
+    <script src="/static/components/ui/primitives.js?v=0.8.5"></script>
+    <script src="/static/components/ui/forms.js?v=0.8.5"></script>
+    <script src="/static/components/ui/overlays.js?v=0.8.5"></script>
+    <script src="/static/components/ui/index.js?v=0.8.5"></script>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.min.css">
     <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.min.js"></script>
@@ -579,7 +579,7 @@
                 'firewall.html', 'backups.html', 'cloudflare.html'
             ];
             try {
-                const assetVer = '0.8.4_' + Date.now();
+                const assetVer = '0.8.5_' + Date.now();
                 const [viewContents, modalsHtml] = await Promise.all([
                     Promise.all(viewFiles.map(f => fetch('/static/views/' + f + '?v=' + assetVer).then(r => r.text()))),
                     fetch('/static/modals/modals.html?v=' + assetVer).then(r => r.text())
@@ -2291,6 +2291,7 @@ geo $limit_rate {
                     const cpuCores = Number(sysStats.value?.cpu_cores || 1) || 1;
                     const cpuMaxPct = cpuCores * 100;
                     const cpuPct = Math.min(100, Math.max(0, Math.round(cpuCur)));
+                    const cpuCoreUsagePct = Math.min(cpuMaxPct, Math.max(0, Math.round(cpuCur * cpuCores)));
 
                     const ramUsedGb = parseFloat(sysStats.value?.ram?.used_gb || 0) || 0;
                     const ramTotalGb = parseFloat(sysStats.value?.ram?.total_gb || 0) || 1;
@@ -2302,11 +2303,11 @@ geo $limit_rate {
 
                     return {
                         scope: 'admin',
-                        roleTitle: `Tài nguyên Server VPS (Admin)\nCPU: ${cpuCur.toFixed(1)}% (${cpuCores} Cores)\nRAM: ${ramUsedGb.toFixed(1)}G/${ramTotalGb.toFixed(0)}G (${ramPct}%)\nDisk: ${diskUsedGb.toFixed(1)}G/${diskTotalGb.toFixed(0)}G (${diskPct}%)`,
+                        roleTitle: `Tài nguyên Server VPS (Admin)\nCPU: ${cpuCoreUsagePct}/${cpuMaxPct}% (${cpuPct}% - ${cpuCores} Cores)\nRAM: ${ramUsedGb.toFixed(1)}G/${ramTotalGb.toFixed(0)}G (${ramPct}%)\nDisk: ${diskUsedGb.toFixed(1)}G/${diskTotalGb.toFixed(0)}G (${diskPct}%)`,
                         cpu: {
                             percent: cpuPct,
                             label: `${cpuPct}%`,
-                            sub: `${Math.round(cpuCur)}/${cpuMaxPct}%`
+                            sub: `${cpuCoreUsagePct}/${cpuMaxPct}%`
                         },
                         ram: {
                             percent: ramPct,
