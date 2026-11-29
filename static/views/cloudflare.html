@@ -1,41 +1,41 @@
-<div v-if="currentTab === 'cloudflare'" class="space-y-5 max-w-7xl mx-auto pb-12">
-    <!-- HEADER -->
-    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div class="flex items-center space-x-3">
-            <div class="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-400 border border-amber-500/30 flex items-center justify-center shadow-sm">
-                <i data-lucide="cloud-lightning" class="w-5 h-5"></i>
-            </div>
-            <div>
-                <h1 class="ui-h1 text-base sm:text-lg font-bold text-white flex items-center gap-2">
-                    <span>Cloudflare Intelligent</span>
-                    <span v-if="cfConfig?.zone_id" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-semibold">
+<div v-if="currentTab === 'cloudflare'" class="space-y-4 max-w-7xl mx-auto pb-12">
+    <!-- UNIFIED PAGE HEADER -->
+    <div class="ui-page-header">
+        <div class="ui-page-header-left">
+            <span class="ui-page-icon">
+                <i data-lucide="cloud-lightning" class="w-4 h-4" stroke-width="1.75"></i>
+            </span>
+            <div class="min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                    <h1 class="ui-h1 truncate">Cloudflare Intelligent</h1>
+                    <span v-if="cfConfig?.zone_id" class="ui-badge ui-badge-success">
                         Connected: {{ cfConfig.zone_name }}
                     </span>
-                    <span v-else class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700 font-semibold">
+                    <span v-else class="ui-badge ui-badge-neutral">
                         Chưa kết nối
                     </span>
-                </h1>
-                <p class="text-[12px] text-slate-400">Quản lý API Token, DNS Records, Fail2ban Auto-Sync, Chặn IP chủ động, Xóa Cache & Bảo mật SSL/WAF</p>
+                </div>
+                <p class="ui-page-desc">Quản lý API Token, DNS Records, Fail2ban Auto-Sync, Chặn IP chủ động, Xóa Cache &amp; Bảo mật SSL/WAF</p>
             </div>
         </div>
 
         <!-- Domain Selector & Quick Under Attack -->
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="ui-page-header-actions">
             <button v-if="cfConfig?.has_token && cfConfig?.zone_id" type="button"
                 @click="toggleCfUnderAttack(cfZoneSettings.security_level !== 'under_attack')" :disabled="cfSaving"
-                :class="['px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition shadow-sm',
+                :class="['ui-btn ui-btn-sm',
                     cfZoneSettings.security_level === 'under_attack'
-                        ? 'bg-rose-600 hover:bg-rose-500 text-white border-rose-500 animate-pulse'
-                        : 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border-amber-500/40']">
+                        ? 'ui-btn-danger animate-pulse'
+                        : 'ui-btn-outline text-amber-500 border-amber-500/40']">
                 <i data-lucide="shield-alert" class="w-3.5 h-3.5"></i>
                 <span>{{ cfZoneSettings.security_level === 'under_attack' ? "Under Attack: ĐANG BẬT (Tắt)" : "Bật Under Attack!" }}</span>
             </button>
             <select v-model="cfSelectedDomainId" @change="fetchCloudflareConfig(cfSelectedDomainId)"
-                class="px-3 py-2 rounded-xl bg-surface border border-slate-700 text-white text-xs font-mono focus:outline-none focus:border-blue-500">
+                class="ui-select ui-select-sm w-auto font-mono">
                 <option v-for="d in cfDomains" :key="'cf_dom_' + d.id" :value="d.id">{{ d.domain_name }}</option>
             </select>
             <button type="button" @click="fetchCloudflareConfig(cfSelectedDomainId)"
-                class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center gap-1.5 transition">
+                class="ui-btn ui-btn-outline ui-btn-sm">
                 <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
                 <span>Tải lại</span>
             </button>

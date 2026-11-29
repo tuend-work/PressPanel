@@ -1,16 +1,18 @@
                     <!-- View: Firewall & Security -->
                     <div v-if="currentTab === 'firewall'" class="space-y-4 max-w-7xl mx-auto">
-                        <!-- Top Header Bar -->
-                        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-surface-subtle p-4 rounded-xl border border-default">
-                            <div>
-                                <h1 class="ui-h1 text-base sm:text-lg font-bold text-white flex items-center gap-2">
-                                    <i data-lucide="shield" class="w-5 h-5 text-emerald-400"></i>
-                                    <span>Tường Lửa & Trung Tâm An Ninh (Firewall & Security Center)</span>
-                                </h1>
-                                <p class="text-[12px] text-slate-400 mt-0.5">Tường lửa Linux kernel (iptables & ipset), Fail2ban Brute-force Shield, Cảnh báo Telegram Bot và CloudLinux Hardening</p>
+                        <!-- UNIFIED PAGE HEADER -->
+                        <div class="ui-page-header">
+                            <div class="ui-page-header-left">
+                                <span class="ui-page-icon">
+                                    <i data-lucide="shield" class="w-4 h-4" stroke-width="1.75"></i>
+                                </span>
+                                <div class="min-w-0">
+                                    <h1 class="ui-h1 truncate">Tường Lửa &amp; Trung Tâm An Ninh (Firewall &amp; Security Center)</h1>
+                                    <p class="ui-page-desc">Tường lửa Linux kernel (iptables &amp; ipset), Fail2ban Brute-force Shield, Cảnh báo Telegram Bot và CloudLinux Hardening</p>
+                                </div>
                             </div>
-                            <div class="flex items-center space-x-2 text-[12px]">
-                                <button @click="refreshCurrentFirewallTab" class="px-3 py-1.5 rounded-lg bg-surface hover:bg-surface text-slate-300 border border-default transition flex items-center gap-1.5 font-medium" title="Làm mới dữ liệu">
+                            <div class="ui-page-header-actions">
+                                <button @click="refreshCurrentFirewallTab" class="ui-btn ui-btn-outline ui-btn-sm" title="Làm mới dữ liệu">
                                     <i data-lucide="refresh-cw" :class="{'animate-spin': loadingFirewall}" class="w-3.5 h-3.5"></i>
                                     <span>Làm mới</span>
                                 </button>
@@ -18,7 +20,7 @@
                         </div>
 
                         <!-- Sub Navigation Tabs -->
-                        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-default pb-2 text-[12px]">
+                        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-default pb-2 text-xs">
                             <div class="flex flex-wrap gap-1.5">
                                 <button @click="firewallSubTab = 'rules'"
                                     :class="firewallSubTab === 'rules' ? 'px-3 py-1.5 rounded-lg bg-blue-600 text-white font-medium shadow-sm' : 'px-3 py-1.5 rounded-lg bg-surface-subtle text-slate-300 border border-default hover:bg-surface'">
@@ -148,7 +150,7 @@
                                                 <th class="py-3 px-4 w-20 text-right">Thao Tác</th>
                                             </tr>
                                         </thead>
-                                        <tbody class="divide-y divide-[#1e232d] text-[12px]">
+                                        <tbody class="divide-y divide-[#1e232d] text-xs">
                                             <tr v-for="rule in filteredFirewallRules" :key="rule.id" class="hover:bg-surface-subtle transition">
                                                 <td class="py-3 px-4 font-mono font-bold text-slate-200">
                                                     <span v-if="rule.port" class="flex items-center gap-1.5">
@@ -242,7 +244,7 @@
                                                 <th class="py-3 px-4 w-20 text-right">Thao Tác</th>
                                             </tr>
                                         </thead>
-                                        <tbody class="divide-y divide-[#1e232d] text-[12px]">
+                                        <tbody class="divide-y divide-[#1e232d] text-xs">
                                             <tr v-for="src in blocklistData.sources" :key="src.id" class="hover:bg-surface-subtle transition">
                                                 <td class="py-3 px-4 font-semibold text-slate-200 truncate" :title="src.name">{{ src.name }}</td>
                                                 <td class="py-3 px-3 font-mono text-[11px] text-slate-400 truncate" :title="src.url">
@@ -318,7 +320,7 @@
                                     <div class="flex items-center justify-between border-b border-default pb-2.5 mb-3">
                                         <div class="flex items-center gap-2">
                                             <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-                                            <span class="font-bold text-slate-100 text-[13px]">Jail: {{ j.jail }}</span>
+                                            <span class="font-bold text-slate-100 text-[0.8125rem]">Jail: {{ j.jail }}</span>
                                             <span class="px-2 py-0.5 rounded text-[10px] bg-slate-800 text-slate-300 border border-slate-700">Đang thử sai: {{ j.currently_failed }}</span>
                                         </div>
                                         <div class="text-[11px] text-slate-400 font-medium">

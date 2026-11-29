@@ -1,60 +1,42 @@
-<div v-if="currentTab === 'profile'" class="space-y-6 max-w-7xl mx-auto animate-fadeIn">
-    <!-- Header Page -->
-    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-slate-900/60 p-6 rounded-2xl border border-slate-800/80/80 shadow-sm">
-        <div class="flex items-center space-x-4">
-            <div class="w-14 h-14 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white flex items-center justify-center font-bold text-xl shadow-lg shadow-blue-500/30 ring-4 ring-blue-50">
-                <span>{{ (profileData.full_name || profileData.username || 'U').slice(0, 2).toUpperCase() }}</span>
-            </div>
-            <div>
-                <div class="flex items-center gap-2.5">
-                    <h1 class="ui-h1 text-base sm:text-lg font-bold text-white tracking-tight">
+<div v-if="currentTab === 'profile'" class="space-y-4 max-w-7xl mx-auto animate-fadeIn">
+    <!-- UNIFIED PAGE HEADER -->
+    <div class="ui-page-header">
+        <div class="ui-page-header-left">
+            <span class="ui-page-icon">
+                <i data-lucide="user-cog" class="w-4 h-4" stroke-width="1.75"></i>
+            </span>
+            <div class="min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                    <h1 class="ui-h1 truncate">
                         {{ profileData.full_name || profileData.username }}
                     </h1>
-                    <span class="text-[11px] font-mono px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider"
+                    <span class="ui-badge font-mono uppercase"
                         :class="{
-                            'bg-purple-50 text-purple-700 border border-purple-200': profileData.role === 'admin',
-                            'bg-blue-950/40 text-blue-400 border border-blue-800/60': profileData.role === 'user' || profileData.role === 'reseller',
-                            'bg-emerald-950/40 text-emerald-400 border border-emerald-800/60': profileData.role === 'application' || profileData.is_web_user
+                            'ui-badge-info': profileData.role === 'admin' || profileData.role === 'user' || profileData.role === 'reseller',
+                            'ui-badge-success': profileData.role === 'application' || profileData.is_web_user
                         }">
                         {{ profileData.role === 'admin' ? 'Super Admin' : (profileData.is_web_user || profileData.role === 'application' ? 'Application (Isolated)' : 'User (Panel)') }}
                     </span>
-                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-950/40 text-emerald-400 border border-emerald-800/60">
-                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-950/40 text-emerald-400 border border-emerald-800/600 animate-pulse"></span>
+                    <span class="ui-badge ui-badge-success">
+                        <span class="w-1.5 h-1.5 rounded-full bg-current animate-pulse"></span>
                         Đang hoạt động
                     </span>
                 </div>
-                <p class="text-xs text-slate-500 mt-1 flex flex-wrap items-center gap-3">
-                    <span class="flex items-center gap-1 font-mono text-slate-600">
-                        <i data-lucide="user" class="w-3.5 h-3.5 text-slate-400"></i>
-                        @{{ profileData.username }}
-                    </span>
-                    <span v-if="profileData.domain_name">•</span>
-                    <span v-if="profileData.domain_name" class="flex items-center gap-1 font-semibold text-blue-600">
-                        <i data-lucide="globe" class="w-3.5 h-3.5 text-blue-500"></i>
-                        {{ profileData.domain_name }}
-                    </span>
-                    <span>•</span>
-                    <span class="flex items-center gap-1">
-                        <i data-lucide="mail" class="w-3.5 h-3.5 text-slate-400"></i>
-                        {{ profileData.email || 'Chưa cập nhật email' }}
-                    </span>
-                    <span v-if="profileData.phone">•</span>
-                    <span v-if="profileData.phone" class="flex items-center gap-1 font-mono">
-                        <i data-lucide="phone" class="w-3.5 h-3.5 text-slate-400"></i>
-                        {{ profileData.phone }}
-                    </span>
-                    <span v-if="profileData.owner_username" class="text-slate-400 text-[11px]">
-                        (Thuộc Hosting User: <b>@{{ profileData.owner_username }}</b>)
-                    </span>
+                <p class="ui-page-desc flex flex-wrap items-center gap-2">
+                    <span class="font-mono">@{{ profileData.username }}</span>
+                    <span v-if="profileData.domain_name">• {{ profileData.domain_name }}</span>
+                    <span>• {{ profileData.email || 'Chưa cập nhật email' }}</span>
+                    <span v-if="profileData.phone" class="font-mono">• {{ profileData.phone }}</span>
+                    <span v-if="profileData.owner_username">(Thuộc Hosting User: <b>@{{ profileData.owner_username }}</b>)</span>
                 </p>
             </div>
         </div>
-        <div class="flex items-center space-x-2.5">
-            <button @click="fetchUserProfile" :disabled="loadingProfile" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-300 font-semibold text-xs transition flex items-center space-x-1.5">
+        <div class="ui-page-header-actions">
+            <button @click="fetchUserProfile" :disabled="loadingProfile" class="ui-btn ui-btn-outline ui-btn-sm">
                 <i data-lucide="rotate-cw" :class="{'animate-spin': loadingProfile}" class="w-3.5 h-3.5"></i>
                 <span>Làm mới</span>
             </button>
-            <button @click="handleLogout" class="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 font-semibold text-xs border border-rose-200/80 transition flex items-center space-x-1.5">
+            <button @click="handleLogout" class="ui-btn ui-btn-danger ui-btn-sm">
                 <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
                 <span>Đăng xuất</span>
             </button>
@@ -66,7 +48,7 @@
         <!-- Left Column: Resource Quota & Account Specs -->
         <div class="space-y-6 lg:col-span-1">
             <!-- Card 1: Hạn mức tài nguyên được cấp phát -->
-            <div class="bg-slate-900/60 rounded-2xl p-5 border border-slate-800/80/80 shadow-sm space-y-4">
+            <div class="bg-slate-900/60 rounded-2xl p-5 border border-slate-800/80 shadow-sm space-y-4">
                 <div class="flex items-center justify-between border-b border-slate-800/80 pb-3">
                     <h3 class="font-bold text-slate-100 text-sm flex items-center gap-2">
                         <i data-lucide="pie-chart" class="w-4 h-4 text-blue-600"></i>
@@ -94,7 +76,7 @@
                         <div class="h-full rounded-full transition-all duration-500"
                             :class="{
                                 'bg-blue-600': diskPercent < 75,
-                                'bg-amber-950/40 text-amber-400 border border-amber-800/600': diskPercent >= 75 && diskPercent < 90,
+                                'bg-amber-950/40 text-amber-400 border border-amber-800/60': diskPercent >= 75 && diskPercent < 90,
                                 'bg-rose-500': diskPercent >= 90
                             }"
                             :style="{ width: Math.min(100, Math.max(2, diskPercent)) + '%' }"></div>
@@ -200,7 +182,7 @@
         <!-- Right Column: Edit Forms (Profile Info & Password Change) -->
         <div class="space-y-6 lg:col-span-2">
             <!-- Form 1: Cập Nhật Thông Tin Cá Nhân -->
-            <div class="bg-slate-900/60 rounded-2xl p-6 border border-slate-800/80/80 shadow-sm space-y-5">
+            <div class="bg-slate-900/60 rounded-2xl p-6 border border-slate-800/80 shadow-sm space-y-5">
                 <div class="border-b border-slate-800/80 pb-4">
                     <h3 class="text-lg font-bold text-slate-100 flex items-center gap-2">
                         <i data-lucide="user-check" class="w-5 h-5 text-blue-600"></i>
@@ -243,7 +225,7 @@
                     </div>
 
                     <!-- Hiển thị cấu hình tên miền nếu là Website User -->
-                    <div v-if="profileData.is_web_user" class="grid grid-cols-1 sm:grid-cols-2 gap-4 p-3.5 rounded-xl bg-blue-950/40 text-blue-400 border border-blue-800/60/60 border border-blue-100 text-xs">
+                    <div v-if="profileData.is_web_user" class="grid grid-cols-1 sm:grid-cols-2 gap-4 p-3.5 rounded-xl bg-blue-950/40 text-blue-400 border border-blue-800/60 border border-blue-100 text-xs">
                         <div>
                             <span class="text-slate-500 font-semibold block mb-1">Tên miền quản trị:</span>
                             <span class="font-bold text-blue-700 font-mono text-sm flex items-center gap-1.5">
@@ -302,7 +284,7 @@
                     <!-- Submit Button -->
                     <div class="pt-2 flex justify-end">
                         <button type="submit" :disabled="savingProfile"
-                            class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-950/40 text-blue-400 border border-blue-800/600 text-white font-bold text-xs shadow-md shadow-blue-500/20 transition flex items-center space-x-2 disabled:opacity-50">
+                            class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-950/40 text-blue-400 border border-blue-800/60 text-white font-bold text-xs shadow-md shadow-blue-500/20 transition flex items-center space-x-2 disabled:opacity-50">
                             <i data-lucide="save" v-if="!savingProfile" class="w-4 h-4"></i>
                             <i data-lucide="rotate-cw" v-else class="w-4 h-4 animate-spin"></i>
                             <span>{{ savingProfile ? 'Đang lưu...' : 'Lưu Thay Đổi Thông Tin' }}</span>
@@ -312,7 +294,7 @@
             </div>
 
             <!-- Form 2: Đổi Mật Khẩu & Bảo Mật Đăng Nhập -->
-            <div class="bg-slate-900/60 rounded-2xl p-6 border border-slate-800/80/80 shadow-sm space-y-5">
+            <div class="bg-slate-900/60 rounded-2xl p-6 border border-slate-800/80 shadow-sm space-y-5">
                 <div class="border-b border-slate-800/80 pb-4">
                     <h3 class="text-lg font-bold text-slate-100 flex items-center gap-2">
                         <i data-lucide="shield-check" class="w-5 h-5 text-emerald-600"></i>
@@ -325,7 +307,7 @@
 
                 <!-- Nếu là Website User (Isolated Session) -->
                 <div v-if="profileData.is_web_user" class="space-y-4">
-                    <div class="p-4 rounded-xl bg-blue-950/40 text-blue-400 border border-blue-800/60/60 border border-blue-200/80 space-y-2">
+                    <div class="p-4 rounded-xl bg-blue-950/40 text-blue-400 border border-blue-800/60 border border-blue-200/80 space-y-2">
                         <div class="flex items-center gap-2 text-blue-900 font-bold text-xs">
                             <i data-lucide="shield-alert" class="w-4 h-4 text-blue-600"></i>
                             <span>Tài Khoản Web User Độc Lập</span>
@@ -344,7 +326,7 @@
                             </h4>
                             <p class="text-[11px] text-slate-500 mt-0.5">Truy cập thẳng vào trang quản trị WP-Admin của {{ profileData.domain_name }} không cần nhập mật khẩu</p>
                         </div>
-                        <button @click="currentTab = 'wp'; fetchWpInstances();" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-950/40 text-blue-400 border border-blue-800/600 text-white font-bold text-xs shadow-md shadow-blue-500/20 transition flex items-center gap-1.5 shrink-0">
+                        <button @click="currentTab = 'wp'; fetchWpInstances();" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-950/40 text-blue-400 border border-blue-800/60 text-white font-bold text-xs shadow-md shadow-blue-500/20 transition flex items-center gap-1.5 shrink-0">
                             <i data-lucide="layers" class="w-3.5 h-3.5"></i>
                             <span>WordPress Toolkit</span>
                         </button>
@@ -430,7 +412,7 @@
                         <!-- Submit Button -->
                         <div class="pt-2 flex justify-end">
                             <button type="submit" :disabled="savingPassword"
-                                class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-950/40 text-blue-400 border border-blue-800/600 text-white font-bold text-xs shadow-md shadow-emerald-500/20 transition flex items-center space-x-2 disabled:opacity-50">
+                                class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-950/40 text-blue-400 border border-blue-800/60 text-white font-bold text-xs shadow-md shadow-emerald-500/20 transition flex items-center space-x-2 disabled:opacity-50">
                                 <i data-lucide="shield-check" v-if="!savingPassword" class="w-4 h-4"></i>
                                 <i data-lucide="rotate-cw" v-else class="w-4 h-4 animate-spin"></i>
                                 <span>{{ savingPassword ? 'Đang cập nhật...' : 'Cập Nhật Mật Khẩu Mới' }}</span>

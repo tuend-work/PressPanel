@@ -1,22 +1,24 @@
-                    <div v-if="currentTab === 'dashboard'" class="space-y-5 max-w-7xl mx-auto">
+                    <div v-if="currentTab === 'dashboard'" class="space-y-4 max-w-7xl mx-auto">
                         
-                        <!-- 1. GREETING BANNER -->
-                        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-                            <div>
-                                <h1 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
-                                    <i data-lucide="sparkles" class="w-4 h-4 text-blue-400"></i>
-                                    <span>Chào mừng, {{ currentUser.full_name || currentUser.username }}!</span>
-                                </h1>
-                                <p class="text-[12px] text-slate-500 dark:text-slate-400 mt-0.5">
-                                    <span v-if="currentUser.role === 'admin'">Dưới đây là tổng quan hoạt động và tài nguyên máy chủ vật lý của bạn.</span>
-                                    <span v-else>Dưới đây là thông tin gói dịch vụ và tài nguyên lưu trữ được cấp phát cho tài khoản của bạn.</span>
-                                </p>
-                            </div>
-                            <div class="flex items-center space-x-2 text-xs text-slate-300 bg-slate-900/80 px-3.5 py-2 rounded-xl border border-slate-800 shadow-sm font-mono">
-                                <span v-if="sysStats.is_user_scope" class="px-2 py-0.5 rounded-full bg-blue-950/40 text-blue-400 font-medium border border-blue-800/60">
-                                    <i data-lucide="package" class="w-3.5 h-3.5 inline mr-1 text-blue-400"></i> Gói: {{ sysStats.user_info?.package_name || 'Standard Plan' }}
+                        <!-- 1. UNIFIED PAGE HEADER -->
+                        <div class="ui-page-header">
+                            <div class="ui-page-header-left">
+                                <span class="ui-page-icon">
+                                    <i data-lucide="layout-dashboard" class="w-4 h-4" stroke-width="1.75"></i>
                                 </span>
-                                <i data-lucide="calendar" class="w-3.5 h-3.5 text-slate-400"></i>
+                                <div class="min-w-0">
+                                    <h1 class="ui-h1 truncate">Chào mừng, {{ currentUser.full_name || currentUser.username }}!</h1>
+                                    <p class="ui-page-desc">
+                                        <span v-if="currentUser.role === 'admin'">Dưới đây là tổng quan hoạt động và tài nguyên máy chủ vật lý của bạn.</span>
+                                        <span v-else>Dưới đây là thông tin gói dịch vụ và tài nguyên lưu trữ được cấp phát cho tài khoản của bạn.</span>
+                                    </p>
+                                </div>
+                            </div>
+                            <div class="ui-page-header-actions text-xs text-sub bg-surface-subtle px-3 py-1.5 rounded-lg border border-default font-mono">
+                                <span v-if="sysStats.is_user_scope" class="ui-badge ui-badge-info">
+                                    <i data-lucide="package" class="w-3.5 h-3.5"></i> Gói: {{ sysStats.user_info?.package_name || 'Standard Plan' }}
+                                </span>
+                                <i data-lucide="calendar" class="w-3.5 h-3.5 text-muted"></i>
                                 <span>{{ currentFormattedDate }}</span>
                             </div>
                         </div>

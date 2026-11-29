@@ -52,8 +52,8 @@
             return {};
         },
         template: `
-            <header class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pb-4 mb-6 border-b border-default">
-                <div class="min-w-0 space-y-1">
+            <div class="ui-page-header">
+                <div class="min-w-0 flex-1">
                     <nav v-if="breadcrumbs && breadcrumbs.length" aria-label="Breadcrumb" class="flex items-center gap-1.5 text-xs text-muted mb-1">
                         <template v-for="(crumb, idx) in breadcrumbs" :key="idx">
                             <button v-if="crumb.onClick || crumb.tab" type="button"
@@ -65,19 +65,23 @@
                             <span v-if="idx < breadcrumbs.length - 1" class="text-muted">/</span>
                         </template>
                     </nav>
-                    <div class="flex items-center gap-2.5 flex-wrap">
-                        <span v-if="icon" class="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                            <i :data-lucide="icon" class="w-5 h-5" stroke-width="1.75"></i>
+                    <div class="ui-page-header-left">
+                        <span v-if="icon" class="ui-page-icon">
+                            <i :data-lucide="icon" class="w-4 h-4" stroke-width="1.75"></i>
                         </span>
-                        <h1 class="ui-h1 truncate">{{ title }}</h1>
-                        <span v-if="badge" class="ui-badge ui-badge-info">{{ badge }}</span>
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <h1 class="ui-h1 truncate">{{ title }}</h1>
+                                <span v-if="badge" class="ui-badge ui-badge-info">{{ badge }}</span>
+                            </div>
+                            <p v-if="description" class="ui-page-desc">{{ description }}</p>
+                        </div>
                     </div>
-                    <p v-if="description" class="ui-small text-sub">{{ description }}</p>
                 </div>
-                <div v-if="$slots.actions" class="flex flex-wrap items-center gap-2 shrink-0">
+                <div v-if="$slots.actions" class="ui-page-header-actions">
                     <slot name="actions"></slot>
                 </div>
-            </header>
+            </div>
         `
     };
 

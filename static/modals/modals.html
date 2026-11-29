@@ -3079,7 +3079,7 @@
                                                 <div class="w-9 h-5 bg-surface peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-500"></div>
                                             </label>
                                         </div>
-                                        <ul class="text-[12px] text-slate-400 space-y-1.5 pl-4 list-disc marker:text-slate-500 leading-relaxed">
+                                        <ul class="text-xs text-slate-400 space-y-1.5 pl-4 list-disc marker:text-slate-500 leading-relaxed">
                                             <li>Default check every 1 minute, can be changed in Cron</li>
                                             <li>The daemon can be started automatically after the {{ selectedSettingApp?.name }} service is stopped to ensure that the {{ selectedSettingApp?.name }} service is always running.</li>
                                         </ul>
@@ -3791,7 +3791,7 @@
                             Plugin Description:
                         </h4>
 
-                        <ul class="text-[12px] text-slate-400 space-y-2 list-disc pl-4 leading-relaxed marker:text-slate-500">
+                        <ul class="text-xs text-slate-400 space-y-2 list-disc pl-4 leading-relaxed marker:text-slate-500">
                             <li>If this plugin already exists, the file will be replaced!</li>
                             <li>Please install the plugin extensions and dependencies manually, if they are not installed, the plugin will not work properly</li>
                             <li>The installation process may take a few minutes, so please be patient!</li>
@@ -3846,7 +3846,7 @@
 
                     <!-- Modal Body: Chế độ Terminal Streaming Log Giống Hệt aaPanel (Khi đang hoặc đã cập nhật) -->
                     <div v-else class="p-4 space-y-3">
-                        <div id="panelUpdateTerminal" class="bg-surface border border-slate-800 rounded-xl p-4 font-mono text-[12px] leading-relaxed text-slate-300 h-96 overflow-y-auto whitespace-pre-wrap select-text shadow-inner">
+                        <div id="panelUpdateTerminal" class="bg-surface border border-slate-800 rounded-xl p-4 font-mono text-xs leading-relaxed text-slate-300 h-96 overflow-y-auto whitespace-pre-wrap select-text shadow-inner">
 {{ updateLogText || 'Starting update process, please wait...' }}
                         </div>
 
@@ -6925,7 +6925,7 @@
                         <!-- 1. Bật/Tắt Lưu Metrics -->
                         <div class="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 flex items-center justify-between">
                             <div>
-                                <div class="font-semibold text-white text-[13px]">Lưu chi tiết từng phút vào DB</div>
+                                <div class="font-semibold text-white text-[0.8125rem]">Lưu chi tiết từng phút vào DB</div>
                                 <div class="text-[11px] text-slate-400 mt-0.5">Tự động ghi nhận CPU, RAM, Disk của server & từng website mỗi 60s</div>
                             </div>
                             <label class="relative inline-flex items-center cursor-pointer">
@@ -6936,7 +6936,7 @@
 
                         <!-- 2. Cấu hình thời gian lưu tối đa -->
                         <div class="space-y-1.5">
-                            <label class="block font-semibold text-slate-300 text-[12px]">Thời gian lưu trữ tối đa (Tự động dọn dẹp bản ghi cũ):</label>
+                            <label class="block font-semibold text-slate-300 text-xs">Thời gian lưu trữ tối đa (Tự động dọn dẹp bản ghi cũ):</label>
                             <select v-model.number="metricsConfig.retention_days" :disabled="!metricsConfig.enabled"
                                 class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white focus:outline-none focus:border-cyan-500 font-mono text-xs disabled:opacity-50">
                                 <option :value="3">3 Ngày (Tiết kiệm dung lượng tối đa)</option>

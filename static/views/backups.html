@@ -1,19 +1,21 @@
                     <!-- View: Backups & Restore (JetBackup-style) -->
                     <div v-if="currentTab === 'backups'" class="space-y-4 max-w-7xl mx-auto">
-                        <!-- Top Header Bar -->
-                        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-surface-subtle p-4 rounded-xl border border-default">
-                            <div>
-                                <h1 class="ui-h1 text-base sm:text-lg font-bold text-white flex items-center gap-2">
-                                    <i data-lucide="archive" class="w-5 h-5 text-sky-400"></i>
-                                    <span>Sao Lưu & Khôi Phục (Backups & Restore)</span>
-                                </h1>
-                                <p class="text-[12px] text-slate-400 mt-0.5">
-                                    <span v-if="isWebUser">Xem các bản sao lưu của website <b>{{ currentUser.domain_name }}</b> và khôi phục toàn bộ hoặc từng phần (Files, Database, Cấu hình).</span>
-                                    <span v-else>Sao lưu toàn bộ hoặc lũy tiến (Incremental), khôi phục từng phần kiểu JetBackup và đồng bộ Google Drive.</span>
-                                </p>
+                        <!-- UNIFIED PAGE HEADER -->
+                        <div class="ui-page-header">
+                            <div class="ui-page-header-left">
+                                <span class="ui-page-icon">
+                                    <i data-lucide="archive" class="w-4 h-4" stroke-width="1.75"></i>
+                                </span>
+                                <div class="min-w-0">
+                                    <h1 class="ui-h1 truncate">Sao Lưu &amp; Khôi Phục (Backups &amp; Restore)</h1>
+                                    <p class="ui-page-desc">
+                                        <span v-if="isWebUser">Xem các bản sao lưu của website <b>{{ currentUser.domain_name }}</b> và khôi phục toàn bộ hoặc từng phần (Files, Database, Cấu hình).</span>
+                                        <span v-else>Sao lưu toàn bộ hoặc lũy tiến (Incremental), khôi phục từng phần kiểu JetBackup và đồng bộ Google Drive.</span>
+                                    </p>
+                                </div>
                             </div>
-                            <div class="flex items-center space-x-2 text-[12px]">
-                                <button @click="refreshCurrentBackupTab" class="px-3 py-1.5 rounded-lg bg-surface hover:bg-surface text-slate-300 border border-default transition flex items-center gap-1.5 font-medium" title="Làm mới dữ liệu">
+                            <div class="ui-page-header-actions">
+                                <button @click="refreshCurrentBackupTab" class="ui-btn ui-btn-outline ui-btn-sm" title="Làm mới dữ liệu">
                                     <i data-lucide="refresh-cw" :class="{'animate-spin': loadingBackups}" class="w-3.5 h-3.5"></i>
                                     <span>Làm mới</span>
                                 </button>
@@ -21,7 +23,7 @@
                         </div>
 
                         <!-- Sub Navigation Tabs -->
-                        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-default pb-2 text-[12px]">
+                        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-default pb-2 text-xs">
                             <div class="flex flex-wrap gap-1.5">
                                 <button @click="backupSubTab = 'list'; fetchBackups();"
                                     :class="backupSubTab === 'list' ? 'px-3.5 py-1.5 rounded-[7px] bg-blue-600 text-white font-medium shadow-sm flex items-center gap-1.5' : 'px-3.5 py-1.5 rounded-[7px] bg-surface-subtle text-slate-300 border border-default hover:bg-surface flex items-center gap-1.5 transition'">
@@ -84,7 +86,7 @@
                                                 <th class="py-3 px-4 text-right">Thao Tác</th>
                                             </tr>
                                         </thead>
-                                        <tbody class="divide-y divide-[#1e232d] text-[12px]">
+                                        <tbody class="divide-y divide-[#1e232d] text-xs">
                                             <tr v-for="b in backupsList" :key="b.id" class="hover:bg-surface-subtle transition">
                                                 <td class="py-3 px-4">
                                                     <div class="font-bold text-emerald-400">{{ b.domain_name }}</div>
@@ -257,7 +259,7 @@
                                                 <th class="py-3 px-4 text-right">Thao Tác</th>
                                             </tr>
                                         </thead>
-                                        <tbody class="divide-y divide-[#1e232d] text-[12px]">
+                                        <tbody class="divide-y divide-[#1e232d] text-xs">
                                             <tr v-for="s in backupSchedules" :key="s.id" class="hover:bg-surface-subtle transition">
                                                 <td class="py-3 px-4">
                                                     <div class="font-bold text-slate-100">{{ s.name }}</div>

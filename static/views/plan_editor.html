@@ -1,27 +1,23 @@
                 <!-- VIEW: TRANG TẠO / CHỈNH SỬA GÓI DỊCH VỤ (SERVICE PLAN EDITOR - WHM STYLE) -->
-                <div v-if="currentTab === 'plan_editor'" class="space-y-5 max-w-7xl mx-auto pb-12">
-                    <!-- Header Bar -->
-                    <div class="flex flex-wrap items-center justify-between gap-3 bg-surface-subtle border border-slate-800 rounded-xl p-4 shadow-lg">
-                        <div class="flex items-center gap-3">
-                            <button type="button" @click="closePlanEditor"
-                                class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition flex items-center gap-1.5">
-                                <span>←</span> Quay lại
+                <div v-if="currentTab === 'plan_editor'" class="space-y-4 max-w-7xl mx-auto pb-12">
+                    <!-- UNIFIED PAGE HEADER -->
+                    <div class="ui-page-header">
+                        <div class="ui-page-header-left">
+                            <button type="button" @click="closePlanEditor" class="ui-btn ui-btn-outline ui-btn-sm">
+                                <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+                                <span>Quay lại</span>
                             </button>
-                            <div>
-                                <h1 class="ui-h1 text-base sm:text-lg font-bold text-white">
+                            <div class="min-w-0">
+                                <h1 class="ui-h1 truncate">
                                     {{ planEditorMode === 'edit' ? 'Chỉnh sửa Gói: ' + (editPlanForm.name || '') : 'Tạo Gói Dịch Vụ Mới' }}
                                 </h1>
-                                <p class="text-[11px] text-slate-400">Cấu hình tài nguyên theo từng nhóm (chọn giá trị cụ thể hoặc Unlimited)</p>
+                                <p class="ui-page-desc">Cấu hình tài nguyên theo từng nhóm (chọn giá trị cụ thể hoặc Unlimited)</p>
                             </div>
                         </div>
-                        <div class="flex items-center gap-2">
-                            <button type="button" @click="closePlanEditor"
-                                class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition">
-                                Hủy
-                            </button>
+                        <div class="ui-page-header-actions">
+                            <button type="button" @click="closePlanEditor" class="ui-btn ui-btn-outline ui-btn-sm">Hủy</button>
                             <button type="button" @click="planEditorMode === 'edit' ? handleUpdatePlan() : handleAddPlan()"
-                                :disabled="creatingPlan || updatingPlan"
-                                class="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-bold shadow transition">
+                                :disabled="creatingPlan || updatingPlan" class="ui-btn ui-btn-primary ui-btn-sm">
                                 {{ (creatingPlan || updatingPlan) ? 'Đang lưu...' : (planEditorMode === 'edit' ? 'Lưu Thay Đổi' : 'Tạo Gói Ngay') }}
                             </button>
                         </div>

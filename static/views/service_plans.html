@@ -1,27 +1,33 @@
-                    <div v-if="currentTab === 'service_plans'" class="space-y-5 max-w-7xl mx-auto">
-                        <!-- Action Bar -->
-                        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-                            <div>
-                                <h1 class="ui-h1 text-base sm:text-lg font-bold text-white tracking-tight flex items-center gap-2">
-                                    <i v-if="currentUser.role === 'admin'" data-lucide="layers" class="w-5 h-5 text-blue-400 mr-1"></i>
-                                    <i v-else data-lucide="globe" class="w-5 h-5 text-emerald-400 mr-1"></i>
-                                    <span v-if="currentUser.role === 'admin'">Quản Lý Packages (Service Plans)</span>
-                                    <span v-else>Quản Lý Packages</span>
-                                </h1>
-                                <p class="text-[12px] text-slate-500 dark:text-slate-400 mt-0.5">
-                                    <span v-if="currentUser.role === 'admin'">Quản lý User Packages (cấp cho Hosting Users).</span>
-                                    <span v-else>Tạo và quản lý các gói tài nguyên Package để phân bổ cho từng website của bạn.</span>
-                                </p>
+                    <div v-if="currentTab === 'service_plans'" class="space-y-4 max-w-7xl mx-auto">
+                        <!-- UNIFIED PAGE HEADER -->
+                        <div class="ui-page-header">
+                            <div class="ui-page-header-left">
+                                <span class="ui-page-icon">
+                                    <i data-lucide="package" class="w-4 h-4" stroke-width="1.75"></i>
+                                </span>
+                                <div class="min-w-0">
+                                    <h1 class="ui-h1 truncate">
+                                        <span v-if="currentUser.role === 'admin'">Quản Lý Packages (Service Plans)</span>
+                                        <span v-else>Quản Lý Packages</span>
+                                    </h1>
+                                    <p class="ui-page-desc">
+                                        <span v-if="currentUser.role === 'admin'">Quản lý User Packages (cấp cho Hosting Users).</span>
+                                        <span v-else>Tạo và quản lý các gói tài nguyên Package để phân bổ cho từng website của bạn.</span>
+                                    </p>
+                                </div>
                             </div>
-                            <button @click="showAddPlanModal = true" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 font-medium text-xs text-white shadow-sm transition flex items-center space-x-1.5">
-                                <span>➕ Thêm Package Mới</span>
-                            </button>
+                            <div class="ui-page-header-actions">
+                                <button @click="showAddPlanModal = true" class="ui-btn ui-btn-primary ui-btn-sm">
+                                    <i data-lucide="plus" class="w-4 h-4" stroke-width="1.75"></i>
+                                    <span>Thêm Package Mới</span>
+                                </button>
+                            </div>
                         </div>
 
                         <!-- Grid các gói Hosting Mẫu chuẩn PressPanel -->
                         <div v-if="filteredServicePlans.length > 0" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
                             <div v-for="plan in filteredServicePlans" :key="plan.id"
-                                class="bg-slate-900/60/90 rounded-2xl p-5 flex flex-col justify-between border border-slate-800/80 hover:border-blue-500/80 dark:hover:border-blue-500/80 transition shadow-sm hover:shadow-lg space-y-4">
+                                class="bg-slate-900/60 rounded-2xl p-5 flex flex-col justify-between border border-slate-800/80 hover:border-blue-500/80 dark:hover:border-blue-500/80 transition shadow-sm hover:shadow-lg space-y-4">
                                 <div>
                                     <div class="flex justify-between items-start mb-3">
                                         <div class="w-10 h-10 rounded-xl bg-blue-950/40 text-blue-400 border border-blue-800/60 dark:border-blue-800 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold text-base shadow-inner">
@@ -68,7 +74,7 @@
                                         <!-- Hạn mức chuyên sâu cho User Package -->
                                         <div v-if="plan.plan_type !== 'website'" class="pt-2 text-slate-600 dark:text-slate-300 space-y-1">
                                             <div class="text-[11px] text-slate-400 dark:text-slate-500 font-semibold uppercase">Giới hạn theo loại App:</div>
-                                            <div class="grid grid-cols-2 gap-1 text-[11px] font-mono bg-slate-800/50/50 p-2 rounded-xl">
+                                            <div class="grid grid-cols-2 gap-1 text-[11px] font-mono bg-slate-800/50 p-2 rounded-xl">
                                                 <span>WP: <b class="text-blue-500">{{ plan.max_wp_sites ?? 5 }}</b></span>
                                                 <span>PHP: <b class="text-indigo-400">{{ plan.max_php_sites ?? 10 }}</b></span>
                                                 <span>Node: <b class="text-emerald-400">{{ plan.max_nodejs_sites ?? 2 }}</b></span>

@@ -1,26 +1,29 @@
                     <div v-if="currentTab === 'apps'" class="space-y-4 max-w-7xl mx-auto">
-                        <!-- Top Header Bar -->
-                        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-surface-subtle p-4 rounded-xl border border-default">
-                            <div>
-                                <h1 class="ui-h1 text-base sm:text-lg font-bold text-white flex items-center gap-2">
-                                    <span>Kho Ứng Dụng (App Store)</span>
-                                </h1>
-                                <p class="text-[12px] text-slate-400 mt-0.5">Quản lý và triển khai các dịch vụ máy chủ, cơ sở dữ liệu, PHP runtimes và công cụ hệ thống</p>
+                        <!-- UNIFIED PAGE HEADER -->
+                        <div class="ui-page-header">
+                            <div class="ui-page-header-left">
+                                <span class="ui-page-icon">
+                                    <i data-lucide="store" class="w-4 h-4" stroke-width="1.75"></i>
+                                </span>
+                                <div class="min-w-0">
+                                    <h1 class="ui-h1 truncate">Kho Ứng Dụng (App Store)</h1>
+                                    <p class="ui-page-desc">Quản lý và triển khai các dịch vụ máy chủ, cơ sở dữ liệu, PHP runtimes và công cụ hệ thống</p>
+                                </div>
                             </div>
-                            <div class="flex items-center space-x-2 text-[12px]">
+                            <div class="ui-page-header-actions text-xs">
                                 <button @click="appsCategory = 'installed'"
-                                    class="px-3 py-1 rounded-lg bg-surface hover:bg-surface border border-default text-slate-300 font-medium transition cursor-pointer"
+                                    class="ui-btn ui-btn-secondary ui-btn-sm"
                                     title="Bấm để lọc nhanh ứng dụng đã cài đặt">
-                                    Đã cài: <b class="text-emerald-400 font-bold">{{ installedAppsCount }}</b> / {{ appsList.length }} ứng dụng
+                                    Đã cài: <b class="text-emerald-500 font-bold">{{ installedAppsCount }}</b> / {{ appsList.length }} ứng dụng
                                 </button>
-                                <button @click="fetchAppsList" class="p-1.5 rounded-lg bg-surface hover:bg-surface text-slate-300 border border-default transition cursor-pointer" title="Làm mới trạng thái">
+                                <button @click="fetchAppsList" class="ui-btn ui-btn-outline ui-btn-sm" title="Làm mới trạng thái">
                                     <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
                                 </button>
                             </div>
                         </div>
 
                         <!-- Filter Tabs & Quick Search -->
-                        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-default pb-3 text-[12px]">
+                        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-default pb-3 text-xs">
                             <div class="flex flex-wrap gap-1.5">
                                 <button @click="appsCategory = 'all'"
                                     :class="appsCategory === 'all' ? 'px-3 py-1 rounded-lg bg-blue-600 text-white font-medium shadow-sm' : 'px-3 py-1 rounded-lg bg-surface-subtle text-slate-300 border border-default hover:bg-surface'">
@@ -74,7 +77,7 @@
                             <div class="overflow-x-auto">
                                 <table class="w-full text-left text-xs table-fixed min-w-[760px]">
                                     <thead>
-                                        <tr class="border-b border-default text-slate-400 font-medium text-[12px] bg-surface-subtle">
+                                        <tr class="border-b border-default text-slate-400 font-medium text-xs bg-surface-subtle">
                                             <th class="py-3 px-4 w-56">Ứng Dụng & Dịch Vụ</th>
                                             <th class="py-3 px-3">Mô Tả Chức Năng</th>
                                             <th class="py-3 px-2 w-14 text-center">Thư Mục</th>
@@ -83,7 +86,7 @@
                                             <th class="py-3 px-4 w-80 text-right">Thao Tác</th>
                                         </tr>
                                     </thead>
-                                <tbody class="divide-y divide-[#1e232d] text-[12px]">
+                                <tbody class="divide-y divide-[#1e232d] text-xs">
                                     <tr v-for="app in filteredApps" :key="app.id" class="hover:bg-surface-subtle transition duration-150">
                                         <!-- 1. Software Name (Icon + Detailed Version truncated <= 30 chars) -->
                                         <td class="py-3 px-4">
@@ -98,7 +101,7 @@
                                                     <span v-else><i data-lucide="box" class="w-3.5 h-3.5 text-slate-400"></i></span>
                                                 </div>
                                                 <div class="min-w-0 flex-1">
-                                                    <div class="font-medium text-slate-100 truncate text-[12px] flex items-center gap-1.5" :title="app.detailed_version || app.name">
+                                                    <div class="font-medium text-slate-100 truncate text-xs flex items-center gap-1.5" :title="app.detailed_version || app.name">
                                                         <span>{{ truncateText(app.detailed_version || (app.name + ' ' + (app.exact_version ? 'v' + app.exact_version : app.default_version)), 26) }}</span>
                                                         <span v-if="app.category === 'webserver' && app.running" class="shrink-0 px-1 py-0.5 rounded text-[9.5px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
                                                             Port 80/443

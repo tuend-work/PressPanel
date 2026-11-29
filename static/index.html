@@ -71,8 +71,8 @@
         }
     </script>
     <!-- Design Tokens & Core Component Styles -->
-    <link rel="stylesheet" href="/static/css/tokens.css?v=0.8.1">
-    <link rel="stylesheet" href="/static/css/components.css?v=0.8.1">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=0.8.2">
+    <link rel="stylesheet" href="/static/css/components.css?v=0.8.2">
     <!-- Vue 3 CDN (Chạy trực tiếp không cần build npm) -->
     <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
     <!-- Lucide Icons -->
@@ -86,10 +86,10 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <!-- PressPanel Core UI Library -->
-    <script src="/static/components/ui/primitives.js?v=0.8.1"></script>
-    <script src="/static/components/ui/forms.js?v=0.8.1"></script>
-    <script src="/static/components/ui/overlays.js?v=0.8.1"></script>
-    <script src="/static/components/ui/index.js?v=0.8.1"></script>
+    <script src="/static/components/ui/primitives.js?v=0.8.2"></script>
+    <script src="/static/components/ui/forms.js?v=0.8.2"></script>
+    <script src="/static/components/ui/overlays.js?v=0.8.2"></script>
+    <script src="/static/components/ui/index.js?v=0.8.2"></script>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.min.css">
     <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.min.js"></script>
@@ -163,7 +163,7 @@
         </div>
 
         <!-- 2. GIAO DIỆN CHÍNH (KHI ĐÃ AUTH) -->
-        <div v-else class="min-h-screen flex flex-col md:flex-row bg-canvas text-main transition-colors duration-200">
+        <div v-else class="min-h-screen md:h-screen md:overflow-hidden flex flex-col md:flex-row bg-canvas text-main transition-colors duration-200">
             <!-- Mobile Sidebar Backdrop -->
             <div v-if="isSidebarOpen" @click="isSidebarOpen = false"
                 class="fixed inset-0 z-drawer bg-black/60 backdrop-blur-sm md:hidden"></div>
@@ -401,7 +401,7 @@
             <div class="flex-1 flex flex-col min-w-0 bg-canvas text-main transition-colors duration-200">
 
                 <!-- Topbar Header -->
-                <header class="h-16 px-4 sm:px-6 flex items-center justify-between shrink-0 bg-surface border-b border-default shadow-sm sticky top-0 z-header transition-colors duration-200">
+                <header class="h-14 px-4 sm:px-5 flex items-center justify-between shrink-0 bg-surface border-b border-default shadow-sm sticky top-0 z-header transition-colors duration-200">
                     <!-- Left: Hamburger toggle & Server Info Badges (Hostname, IP, OS) -->
                     <div class="flex items-center space-x-2 shrink-0">
                         <button type="button" @click="isSidebarOpen = !isSidebarOpen" aria-label="Mở menu điều hướng"
@@ -560,7 +560,7 @@
                 </header>
 
                 <!-- Dynamic Views -->
-                <main class="flex-1 p-4 sm:p-6 overflow-y-auto custom-scrollbar bg-canvas text-main transition-colors duration-200">
+                <main id="main-scroll-area" class="flex-1 p-4 sm:p-5 overflow-y-auto custom-scrollbar bg-canvas text-main transition-colors duration-200">
                     <div id="views-container"></div>
                 </main>
             </div>
@@ -579,7 +579,7 @@
                 'firewall.html', 'backups.html', 'cloudflare.html'
             ];
             try {
-                const assetVer = '0.8.1_' + Date.now();
+                const assetVer = '0.8.2_' + Date.now();
                 const [viewContents, modalsHtml] = await Promise.all([
                     Promise.all(viewFiles.map(f => fetch('/static/views/' + f + '?v=' + assetVer).then(r => r.text()))),
                     fetch('/static/modals/modals.html?v=' + assetVer).then(r => r.text())
@@ -673,6 +673,10 @@
                 const currentTab = ref(getTabFromHash());
                 watch(currentTab, () => {
                     isSidebarOpen.value = false;
+                    nextTick(() => {
+                        const mainEl = document.getElementById('main-scroll-area');
+                        if (mainEl) mainEl.scrollTop = 0;
+                    });
                 });
                 const pleskSubTab = ref('dashboard');
                 const showConnectionInfoModal = ref(false);
