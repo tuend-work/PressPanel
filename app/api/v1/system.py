@@ -19,6 +19,134 @@ router = APIRouter(prefix="/system", tags=["System Status"])
 
 _prev_net = {"bytes_sent": 0, "bytes_recv": 0, "packets_sent": 0, "packets_recv": 0, "time": 0.0}
 _CPU_SAMPLE_CACHE = {"ts": 0.0, "val": None}
+_USER_CPU_PREV_SNAPS: Dict[str, Dict[str, Any]] = {}
+
+
+def _sample_users_proc_and_cgroup(target_users: List[str]) -> Dict[str, Any]:
+    """Đọc snapshot tức thời /proc/<pid>/stat + cgroup v2 cpu.stat cho danh sách Linux user."""
+    try:
+        import pwd
+    except ImportError:
+        pwd = None
+
+    page_size = os.sysconf("SC_PAGE_SIZE") if hasattr(os, "sysconf") else 4096
+    uid_cache = {}
+    procs = {}
+    t_set = {u for u in target_users if u}
+
+    try:
+        for entry in os.listdir("/proc"):
+            if not entry.isdigit():
+                continue
+            pid = int(entry)
+            pdir = f"/proc/{entry}"
+            try:
+                uid = os.stat(pdir).st_uid
+                if uid not in uid_cache:
+                    if pwd is not None:
+                        try:
+                            uid_cache[uid] = pwd.getpwuid(uid).pw_name
+                        except KeyError:
+                            uid_cache[uid] = str(uid)
+                    else:
+                        uid_cache[uid] = str(uid)
+                u_name = uid_cache[uid]
+
+                with open(f"{pdir}/stat", "r", encoding="utf-8", errors="ignore") as sf:
+                    stat_raw = sf.read()
+                rparen = stat_raw.rfind(")")
+                if rparen == -1:
+                    continue
+                comm = stat_raw[stat_raw.find("(") + 1:rparen]
+                fields = stat_raw[rparen + 2:].split()
+                if len(fields) <= 21:
+                    continue
+                ticks = int(fields[11]) + int(fields[12])
+                rss_bytes = max(0, int(fields[21])) * page_size
+
+                matched_user = u_name if u_name in t_set else None
+                if not matched_user and ("lsphp" in comm or "php-fpm" in comm or "pool" in comm):
+                    try:
+                        with open(f"{pdir}/cmdline", "rb") as cf:
+                            cmd_str = cf.read().replace(b"\x00", b" ").decode("utf-8", errors="ignore")
+                        for tu in t_set:
+                            if tu in cmd_str:
+                                matched_user = tu
+                                break
+                    except Exception:
+                        pass
+
+                if matched_user:
+                    procs[pid] = (matched_user, ticks, rss_bytes)
+            except (FileNotFoundError, ProcessLookupError, PermissionError, ValueError):
+                continue
+    except Exception:
+        pass
+
+    cgroups = {}
+    for tu in t_set:
+        for cg_dir in (
+            f"/sys/fs/cgroup/wpc/reseller_1/user_{tu}",
+            f"/sys/fs/cgroup/wpc/user_{tu}",
+        ):
+            cpu_stat_path = f"{cg_dir}/cpu.stat"
+            if os.path.exists(cpu_stat_path):
+                try:
+                    with open(cpu_stat_path, "r", encoding="utf-8") as cf:
+                        for line in cf:
+                            if line.startswith("usage_usec "):
+                                val = int(line.split()[1])
+                                if val > cgroups.get(tu, 0):
+                                    cgroups[tu] = val
+                                break
+                except Exception:
+                    pass
+
+    return {"ts": time.monotonic(), "procs": procs, "cgroups": cgroups}
+
+
+async def _measure_realtime_users_cpu_rss(query_users: List[str], cache_key: str) -> tuple[float, int, List[str]]:
+    """Đo CPU tức thời (real-time delta) và RAM RSS cho tập Linux users."""
+    if not query_users or platform.system() != "Linux":
+        return 0.0, 0, []
+
+    now_mono = time.monotonic()
+    prev_snap = _USER_CPU_PREV_SNAPS.get(cache_key)
+    if prev_snap is None or (now_mono - prev_snap["ts"]) < 0.2 or (now_mono - prev_snap["ts"]) > 15.0:
+        prev_snap = _sample_users_proc_and_cgroup(query_users)
+        await asyncio.sleep(0.2)
+
+    curr_snap = _sample_users_proc_and_cgroup(query_users)
+    _USER_CPU_PREV_SNAPS[cache_key] = curr_snap
+
+    dt = max(0.05, curr_snap["ts"] - prev_snap["ts"])
+    clk_tck = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
+    max_cpu_total = float((os.cpu_count() or 1) * 100)
+
+    total_delta_ticks = 0
+    total_rss_bytes = 0
+    active_pids: List[str] = []
+    prev_procs = prev_snap["procs"]
+
+    for pid, (_, ticks, rss_bytes) in curr_snap["procs"].items():
+        total_rss_bytes += rss_bytes
+        active_pids.append(str(pid))
+        prev_entry = prev_procs.get(pid)
+        if prev_entry is not None and ticks >= prev_entry[1]:
+            total_delta_ticks += ticks - prev_entry[1]
+        else:
+            total_delta_ticks += ticks
+
+    proc_cpu_pct = ((total_delta_ticks / clk_tck) / dt) * 100.0
+
+    cg_cpu_pct = 0.0
+    for tu, curr_us in curr_snap["cgroups"].items():
+        prev_us = prev_snap["cgroups"].get(tu)
+        if prev_us is not None and curr_us >= prev_us:
+            cg_cpu_pct += (((curr_us - prev_us) / 1_000_000.0) / dt) * 100.0
+
+    real_cpu_pct = min(max_cpu_total, max(proc_cpu_pct, cg_cpu_pct))
+    return round(real_cpu_pct, 1), total_rss_bytes, active_pids
 
 # Bộ đệm lưu trữ mẫu dữ liệu chuỗi thời gian thực (Time-series Metric Store)
 # Cấu trúc: target_key -> list of dicts: [{"t": timestamp, "cpu": float, "ram": int, "disk": float, ...}]
@@ -326,69 +454,10 @@ async def system_status(current_user: dict = Depends(get_current_user)):
         query_users = valid_users if valid_users else [u for u in target_users if u]
 
         # ----------------------------------------------------
-        # 1. ĐO LƯỜNG TIẾN TRÌNH THỰC TẾ (CPU % & RAM RSS) TỪ LINUX PROCESS TABLE
+        # 1. ĐO LƯỜNG TIẾN TRÌNH THỰC TẾ (REAL-TIME DELTA CPU % & RAM RSS)
         # ----------------------------------------------------
-        real_cpu_pct = 0.0
-        real_rss_bytes = 0
-        active_pids = []
-
-        if query_users and platform.system() == "Linux":
-            try:
-                users_arg = ",".join(query_users)
-                ps_proc = await asyncio.create_subprocess_exec(
-                    "ps", "-u", users_arg, "-o", "pid,%cpu,rss", "--no-headers",
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE
-                )
-                stdout_data, _ = await asyncio.wait_for(ps_proc.communicate(), timeout=2.0)
-                for line in stdout_data.decode("utf-8", errors="ignore").splitlines():
-                    parts = line.strip().split()
-                    if len(parts) >= 3:
-                        try:
-                            p_id = parts[0]
-                            c_val = float(parts[1])
-                            m_kb = int(parts[2])
-                            real_cpu_pct += c_val
-                            real_rss_bytes += m_kb * 1024
-                            active_pids.append(p_id)
-                        except (ValueError, IndexError):
-                            pass
-            except Exception:
-                pass
-
-            # Fallback: nếu ps -u không trả về PID nào, quét trực tiếp theo tên FPM pool
-            if not active_pids:
-                try:
-                    for u in query_users:
-                        pg_proc = await asyncio.create_subprocess_exec(
-                            "pgrep", "-f", f"pool {u}",
-                            stdout=asyncio.subprocess.PIPE,
-                            stderr=asyncio.subprocess.PIPE
-                        )
-                        pg_out, _ = await asyncio.wait_for(pg_proc.communicate(), timeout=1.0)
-                        fpm_pids = [p.strip() for p in pg_out.decode("utf-8", errors="ignore").splitlines() if p.strip()]
-                        if fpm_pids:
-                            pids_arg = ",".join(fpm_pids[:30])
-                            ps_p_proc = await asyncio.create_subprocess_exec(
-                                "ps", "-p", pids_arg, "-o", "pid,%cpu,rss", "--no-headers",
-                                stdout=asyncio.subprocess.PIPE,
-                                stderr=asyncio.subprocess.PIPE
-                            )
-                            p_out, _ = await asyncio.wait_for(ps_p_proc.communicate(), timeout=1.0)
-                            for line in p_out.decode("utf-8", errors="ignore").splitlines():
-                                parts = line.strip().split()
-                                if len(parts) >= 3:
-                                    try:
-                                        p_id = parts[0]
-                                        c_val = float(parts[1])
-                                        m_kb = int(parts[2])
-                                        real_cpu_pct += c_val
-                                        real_rss_bytes += m_kb * 1024
-                                        active_pids.append(p_id)
-                                    except (ValueError, IndexError):
-                                        pass
-                except Exception:
-                    pass
+        status_cache_key = f"status:{role}:{user_id}:{current_user.get('web_domain_id') or 0}"
+        real_cpu_pct, real_rss_bytes, active_pids = await _measure_realtime_users_cpu_rss(query_users, status_cache_key)
 
         # ----------------------------------------------------
         # 2. KIỂM TRA CGROUP V2 & TỰ ĐỘNG GẮN PID VÀO CGROUPS NẾU CHƯA CÓ
@@ -843,58 +912,8 @@ async def get_resource_monitor(
         query_sys_users = valid_sys_users if valid_sys_users else [u for u in target_system_users if u]
 
         if query_sys_users:
-            try:
-                u_arg = ",".join(query_sys_users)
-                ps_res = subprocess.run(
-                    ["ps", "-u", u_arg, "-o", "pid,%cpu,rss", "--no-headers"],
-                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=1.5
-                )
-                if ps_res.returncode == 0 and ps_res.stdout:
-                    for line in ps_res.stdout.splitlines():
-                        parts = line.strip().split()
-                        if len(parts) >= 3:
-                            try:
-                                p_id = parts[0]
-                                c_val = float(parts[1])
-                                m_kb = int(parts[2])
-                                real_user_cpu_pct += c_val
-                                real_user_rss_bytes += m_kb * 1024
-                                active_user_pids.append(p_id)
-                            except (ValueError, IndexError):
-                                pass
-            except Exception:
-                pass
-
-        # Fallback: Quét theo tên pool PHP-FPM nếu ps -u chưa tìm thấy tiến trình nào
-        if not active_user_pids and query_sys_users:
-            try:
-                for su in query_sys_users:
-                    pg = subprocess.run(
-                        ["pgrep", "-f", f"pool {su}"],
-                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=1.0
-                    )
-                    if pg.returncode == 0 and pg.stdout:
-                        fpm_pids = [p.strip() for p in pg.stdout.splitlines() if p.strip()]
-                        if fpm_pids:
-                            ps_p_proc = subprocess.run(
-                                ["ps", "-p", ",".join(fpm_pids[:30]), "-o", "pid,%cpu,rss", "--no-headers"],
-                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=1.0
-                            )
-                            if ps_p_proc.returncode == 0 and ps_p_proc.stdout:
-                                for line in ps_p_proc.stdout.splitlines():
-                                    parts = line.strip().split()
-                                    if len(parts) >= 3:
-                                        try:
-                                            p_id = parts[0]
-                                            c_val = float(parts[1])
-                                            m_kb = int(parts[2])
-                                            real_user_cpu_pct += c_val
-                                            real_user_rss_bytes += m_kb * 1024
-                                            active_user_pids.append(p_id)
-                                        except (ValueError, IndexError):
-                                            pass
-            except Exception:
-                pass
+            mon_cache_key = f"monitor:{target_scope}:{target_domain_id or target_user_id or current_uid}"
+            real_user_cpu_pct, real_user_rss_bytes, active_user_pids = await _measure_realtime_users_cpu_rss(query_sys_users, mon_cache_key)
 
         # Quét Cgroup v2 memory
         for su in query_sys_users:
