@@ -1391,15 +1391,43 @@ async def change_mysql_user_password(req: MysqlUserPasswordReq, current_user: di
         raise HTTPException(status_code=400, detail="Mật khẩu mới phải từ 4 ký tự trở lên!")
 
     db = await get_db_connection()
+    await _ensure_db_extra_cols(db)
+    user_db_names: List[str] = []
     try:
-        is_admin, _, allowed_users = await _get_allowed_db_scope(db, current_user)
+        is_admin, allowed_dbs, allowed_users = await _get_allowed_db_scope(db, current_user)
         if not is_admin and uname not in (allowed_users or set()):
             raise HTTPException(status_code=403, detail="Bạn không có quyền đổi mật khẩu DB User này!")
+        cur_udbs = await db.execute("SELECT db_name FROM databases WHERE db_user = ?", (uname,))
+        user_db_names = [r["db_name"] for r in await cur_udbs.fetchall() if r["db_name"]]
     finally:
         await db.close()
 
-    esc_pw = pw.replace("'", "\\'")
-    sql = f"ALTER USER '{uname}'@'{uhost}' IDENTIFIED BY '{esc_pw}'; FLUSH PRIVILEGES;"
+    esc_pw = pw.replace("\\", "\\\\").replace("'", "\\'")
+    # Tìm các host hiện có của user trong MariaDB/MySQL
+    target_hosts = {uhost, "localhost", "127.0.0.1"}
+    try:
+        r_hosts = subprocess.run(
+            ["sudo", "mysql", "-N", "-B", "-e", f"SELECT Host FROM mysql.user WHERE User = '{uname}';"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=10,
+        )
+        if r_hosts.returncode == 0:
+            for h in r_hosts.stdout.splitlines():
+                if h.strip():
+                    target_hosts.add(h.strip())
+    except Exception:
+        pass
+
+    sql_parts = []
+    for th in sorted(target_hosts):
+        if th in ("localhost", "127.0.0.1", uhost):
+            sql_parts.append(f"CREATE USER IF NOT EXISTS '{uname}'@'{th}' IDENTIFIED BY '{esc_pw}';")
+        sql_parts.append(f"ALTER USER '{uname}'@'{th}' IDENTIFIED BY '{esc_pw}';")
+        for d_name in user_db_names:
+            if re.match(r"^[a-zA-Z0-9_]+$", str(d_name)):
+                sql_parts.append(f"GRANT ALL PRIVILEGES ON `{d_name}`.* TO '{uname}'@'{th}';")
+    sql_parts.append("FLUSH PRIVILEGES;")
+    sql = " ".join(sql_parts)
+
     res = subprocess.run(["sudo", "mysql", "-e", sql], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=20)
     if res.returncode != 0:
         raise HTTPException(status_code=500, detail=f"Không thể đổi mật khẩu: {res.stderr.strip()}")
@@ -1410,7 +1438,7 @@ async def change_mysql_user_password(req: MysqlUserPasswordReq, current_user: di
         await db2.commit()
     finally:
         await db2.close()
-    return {"status": "ok", "message": f"Đã đổi mật khẩu cho '{uname}'@'{uhost}' thành công!"}
+    return {"status": "ok", "message": f"Đã đổi mật khẩu cho '{uname}' thành công!"}
 
 
 class DbPermissionReq(BaseModel):
