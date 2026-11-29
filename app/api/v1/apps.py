@@ -2222,6 +2222,18 @@ async def rewrite_webserver_config(
                 fail_count += 1
                 backup_notes.append(f"Lỗi tạo vhost {row.get('domain_name', 'unknown')}: {str(e_vhost)}")
 
+        # 3.5. Đồng bộ lại cấu hình phpMyAdmin (Port 888) theo Webserver mới (Nginx / OLS)
+        pma_script = f"{WPC_BASE}/scripts/apps/phpmyadmin.sh"
+        if os.path.isfile(pma_script) and (
+            os.path.isfile("/home/pma/public_html/index.php")
+            or os.path.isfile(f"{WPC_BASE}/apps/phpmyadmin/index.php")
+            or os.path.isfile("/etc/nginx/conf.d/00_phpmyadmin.conf")
+        ):
+            try:
+                subprocess.run(["sudo", "bash", pma_script, "install", "latest", ws], timeout=120, check=False)
+            except Exception as pma_e:
+                backup_notes.append(f"Lưu ý đồng bộ phpMyAdmin ({ws}): {str(pma_e)}")
+
         # 4. Khởi động lại Web Server tương ứng và đảm bảo trạng thái hoạt động
         gatekeeper_bin = f"{WPC_BASE}/bin/app"
         if ws == "nginx":
