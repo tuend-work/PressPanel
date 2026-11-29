@@ -6714,44 +6714,44 @@
                             placeholder="# Nhập các quy tắc Rewrite Rules hoặc .htaccess..."></textarea>
 
                         <!-- Additional CUSTOM tokens (DirectAdmin style cho Nginx) -->
-                        <div v-if="websiteRewriteWebserver === 'nginx'" class="rounded-xl border border-[#232b36] bg-[#10151f] overflow-hidden">
-                            <div class="px-3.5 py-2 border-b border-[#232b36] flex items-center justify-between bg-[#141a26]">
+                        <div v-if="websiteRewriteWebserver === 'nginx'" class="rounded-[7px] border border-[#222834] bg-[#10151f] overflow-hidden">
+                            <div class="px-3.5 py-2 border-b border-[#222834] flex items-center justify-between bg-[#151922]">
                                 <span class="font-bold text-white text-[11.5px]">Additional CUSTOM tokens (Vị trí chèn trong Nginx VHost)</span>
                             </div>
-                            <div class="grid grid-cols-4 border-b border-[#232b36] text-[11px]">
+                            <div class="p-2 bg-[#121620] border-b border-[#222834] grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[11px]">
                                 <button type="button" @click="activeNginxCustomTab = 'custom1'"
-                                    :class="activeNginxCustomTab === 'custom1' ? 'p-2.5 text-left bg-[#0d1117] border-b-2 border-indigo-500 text-white' : 'p-2.5 text-left text-slate-400 hover:bg-[#161d2b]'">
-                                    <div class="font-bold">CUSTOM1</div>
-                                    <div class="text-[9.5px] opacity-75 leading-tight mt-0.5">Đầu file template, trước block server</div>
+                                    :class="activeNginxCustomTab === 'custom1' ? 'p-2 rounded-[7px] text-left bg-blue-600/20 border border-blue-500/70 text-white shadow-sm' : 'p-2 rounded-[7px] text-left bg-[#151922] border border-[#222834] text-slate-400 hover:text-slate-200 hover:bg-[#1c2230] transition'">
+                                    <div class="font-bold" :class="activeNginxCustomTab === 'custom1' ? 'text-blue-300' : ''">CUSTOM1</div>
+                                    <div class="text-[9.5px] opacity-80 leading-tight mt-0.5">Đầu file template, trước block server</div>
                                 </button>
                                 <button type="button" @click="activeNginxCustomTab = 'custom2'"
-                                    :class="activeNginxCustomTab === 'custom2' ? 'p-2.5 text-left bg-[#0d1117] border-b-2 border-indigo-500 text-white' : 'p-2.5 text-left text-slate-400 hover:bg-[#161d2b]'">
-                                    <div class="font-bold">CUSTOM2</div>
-                                    <div class="text-[9.5px] opacity-75 leading-tight mt-0.5">Bên trong block location (~ \.php$)</div>
+                                    :class="activeNginxCustomTab === 'custom2' ? 'p-2 rounded-[7px] text-left bg-blue-600/20 border border-blue-500/70 text-white shadow-sm' : 'p-2 rounded-[7px] text-left bg-[#151922] border border-[#222834] text-slate-400 hover:text-slate-200 hover:bg-[#1c2230] transition'">
+                                    <div class="font-bold" :class="activeNginxCustomTab === 'custom2' ? 'text-blue-300' : ''">CUSTOM2</div>
+                                    <div class="text-[9.5px] opacity-80 leading-tight mt-0.5">Bên trong block location (~ \.php$)</div>
                                 </button>
                                 <button type="button" @click="activeNginxCustomTab === 'custom3'"
-                                    :class="activeNginxCustomTab === 'custom3' ? 'p-2.5 text-left bg-[#0d1117] border-b-2 border-indigo-500 text-white' : 'p-2.5 text-left text-slate-400 hover:bg-[#161d2b]'">
-                                    <div class="font-bold">CUSTOM3</div>
-                                    <div class="text-[9.5px] opacity-75 leading-tight mt-0.5">Ngay trước phần include rewrite</div>
+                                    :class="activeNginxCustomTab === 'custom3' ? 'p-2 rounded-[7px] text-left bg-blue-600/20 border border-blue-500/70 text-white shadow-sm' : 'p-2 rounded-[7px] text-left bg-[#151922] border border-[#222834] text-slate-400 hover:text-slate-200 hover:bg-[#1c2230] transition'">
+                                    <div class="font-bold" :class="activeNginxCustomTab === 'custom3' ? 'text-blue-300' : ''">CUSTOM3</div>
+                                    <div class="text-[9.5px] opacity-80 leading-tight mt-0.5">Ngay trước phần include rewrite</div>
                                 </button>
                                 <button type="button" @click="activeNginxCustomTab = 'custom4'"
-                                    :class="activeNginxCustomTab === 'custom4' ? 'p-2.5 text-left bg-[#0d1117] border-b-2 border-indigo-500 text-white' : 'p-2.5 text-left text-slate-400 hover:bg-[#161d2b]'">
-                                    <div class="font-bold">CUSTOM4</div>
-                                    <div class="text-[9.5px] opacity-75 leading-tight mt-0.5">Vị trí cuối cùng trong block server</div>
+                                    :class="activeNginxCustomTab === 'custom4' ? 'p-2 rounded-[7px] text-left bg-blue-600/20 border border-blue-500/70 text-white shadow-sm' : 'p-2 rounded-[7px] text-left bg-[#151922] border border-[#222834] text-slate-400 hover:text-slate-200 hover:bg-[#1c2230] transition'">
+                                    <div class="font-bold" :class="activeNginxCustomTab === 'custom4' ? 'text-blue-300' : ''">CUSTOM4</div>
+                                    <div class="text-[9.5px] opacity-80 leading-tight mt-0.5">Vị trí cuối cùng trong block server</div>
                                 </button>
                             </div>
                             <div class="p-3 bg-[#0a0d14]">
                                 <textarea v-if="activeNginxCustomTab === 'custom1'" v-model="websiteRewriteCustom1" rows="5"
-                                    class="w-full p-3 rounded-lg bg-[#0d1117] border border-[#232b36] text-sky-300 font-mono text-xs focus:outline-none focus:border-indigo-500"
+                                    class="w-full p-3 rounded-[7px] bg-[#0d1117] border border-[#222834] text-sky-300 font-mono text-xs focus:outline-none focus:border-blue-500"
                                     placeholder="# CUSTOM1: Đặt map, limit_req_zone, upstream... trước server { }"></textarea>
                                 <textarea v-else-if="activeNginxCustomTab === 'custom2'" v-model="websiteRewriteCustom2" rows="5"
-                                    class="w-full p-3 rounded-lg bg-[#0d1117] border border-[#232b36] text-sky-300 font-mono text-xs focus:outline-none focus:border-indigo-500"
+                                    class="w-full p-3 rounded-[7px] bg-[#0d1117] border border-[#222834] text-sky-300 font-mono text-xs focus:outline-none focus:border-blue-500"
                                     placeholder="# CUSTOM2: Đặt fastcgi_param, header... bên trong location ~ \.php$"></textarea>
                                 <textarea v-else-if="activeNginxCustomTab === 'custom3'" v-model="websiteRewriteCustom3" rows="5"
-                                    class="w-full p-3 rounded-lg bg-[#0d1117] border border-[#232b36] text-sky-300 font-mono text-xs focus:outline-none focus:border-indigo-500"
+                                    class="w-full p-3 rounded-[7px] bg-[#0d1117] border border-[#222834] text-sky-300 font-mono text-xs focus:outline-none focus:border-blue-500"
                                     placeholder="# CUSTOM3: Đặt set, add_header, location phụ... ngay trước include rewrite"></textarea>
                                 <textarea v-else v-model="websiteRewriteCustom4" rows="5"
-                                    class="w-full p-3 rounded-lg bg-[#0d1117] border border-[#232b36] text-sky-300 font-mono text-xs focus:outline-none focus:border-indigo-500"
+                                    class="w-full p-3 rounded-[7px] bg-[#0d1117] border border-[#222834] text-sky-300 font-mono text-xs focus:outline-none focus:border-blue-500"
                                     placeholder="# CUSTOM4: Đặt các rule cuối cùng trước dấu } đóng server"></textarea>
                             </div>
                         </div>

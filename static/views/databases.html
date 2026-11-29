@@ -161,15 +161,15 @@
                                 <!-- 1. TAB MYSQL / MARIADB: SUB-TABS (Databases | Settings | Tools) -->
                                 <div v-if="dbTypeTab === 'mysql'" class="flex flex-wrap items-center gap-1.5 border-b border-[#262f3c] pb-2.5 text-xs">
                                     <button @click="mysqlSubTab = 'databases'"
-                                        :class="mysqlSubTab === 'databases' ? 'px-3.5 py-1.5 rounded-lg bg-blue-600 text-white font-semibold shadow-sm' : 'px-3.5 py-1.5 rounded-lg bg-[#151922] text-slate-300 border border-[#262f3c] hover:bg-[#1e2533]'">
+                                        :class="mysqlSubTab === 'databases' ? 'px-3.5 py-1.5 rounded-[7px] bg-blue-600 text-white font-semibold shadow-sm' : 'px-3.5 py-1.5 rounded-[7px] bg-[#151922] text-slate-300 border border-[#262f3c] hover:bg-[#1e2533] transition'">
                                         🗄️ Databases
                                     </button>
                                     <button @click="mysqlSubTab = 'settings'"
-                                        :class="mysqlSubTab === 'settings' ? 'px-3.5 py-1.5 rounded-lg bg-blue-600 text-white font-semibold shadow-sm' : 'px-3.5 py-1.5 rounded-lg bg-[#151922] text-slate-300 border border-[#262f3c] hover:bg-[#1e2533]'">
+                                        :class="mysqlSubTab === 'settings' ? 'px-3.5 py-1.5 rounded-[7px] bg-blue-600 text-white font-semibold shadow-sm' : 'px-3.5 py-1.5 rounded-[7px] bg-[#151922] text-slate-300 border border-[#262f3c] hover:bg-[#1e2533] transition'">
                                         ⚙️ Settings
                                     </button>
                                     <button @click="mysqlSubTab = 'tools'"
-                                        :class="mysqlSubTab === 'tools' ? 'px-3.5 py-1.5 rounded-lg bg-blue-600 text-white font-semibold shadow-sm' : 'px-3.5 py-1.5 rounded-lg bg-[#151922] text-slate-300 border border-[#262f3c] hover:bg-[#1e2533]'">
+                                        :class="mysqlSubTab === 'tools' ? 'px-3.5 py-1.5 rounded-[7px] bg-blue-600 text-white font-semibold shadow-sm' : 'px-3.5 py-1.5 rounded-[7px] bg-[#151922] text-slate-300 border border-[#262f3c] hover:bg-[#1e2533] transition'">
                                         🛠️ Tools
                                     </button>
                                 </div>
