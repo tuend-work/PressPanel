@@ -1,0 +1,565 @@
+<div v-if="currentTab === 'logs'" class="space-y-4 max-w-7xl mx-auto pb-12">
+    <!-- UNIFIED PAGE HEADER -->
+    <div class="ui-page-header">
+        <div class="ui-page-header-left">
+            <span class="ui-page-icon">
+                <i data-lucide="file-text" class="w-4 h-4" stroke-width="1.75"></i>
+            </span>
+            <div class="min-w-0">
+                <h1 class="ui-h1 truncate">Quản Lý Nhật Ký (Logs Center)</h1>
+                <p class="ui-page-desc">Theo dõi, lọc tìm kiếm và phân tích bảo mật toàn bộ nhật ký Website, Panel, Hệ thống, SSH và Dịch vụ.</p>
+            </div>
+        </div>
+        <div class="ui-page-header-actions">
+            <button type="button" @click="refreshCurrentLogsTab()" class="ui-btn ui-btn-outline ui-btn-sm">
+                <i data-lucide="refresh-cw" class="w-3.5 h-3.5" :class="{'animate-spin': logsLoading}"></i>
+                <span>Làm mới</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- 5 MAIN TABS (aaPanel Style, PressPanel Tokens) -->
+    <div class="flex flex-wrap items-center gap-1.5 p-1.5 rounded-xl bg-surface-subtle border border-default text-xs font-semibold">
+        <button v-if="currentUser.role === 'admin'" type="button" @click="switchLogsMainTab('panel')"
+            :class="logsMainTab === 'panel' ? 'bg-primary text-white shadow-sm' : 'text-sub hover:text-main hover:bg-surface-hover'"
+            class="px-3.5 py-1.5 rounded-lg transition flex items-center gap-1.5 whitespace-nowrap">
+            <i data-lucide="terminal-square" class="w-3.5 h-3.5"></i>
+            <span>Panel Logs</span>
+        </button>
+        <button type="button" @click="switchLogsMainTab('website')"
+            :class="logsMainTab === 'website' ? 'bg-primary text-white shadow-sm' : 'text-sub hover:text-main hover:bg-surface-hover'"
+            class="px-3.5 py-1.5 rounded-lg transition flex items-center gap-1.5 whitespace-nowrap">
+            <i data-lucide="globe" class="w-3.5 h-3.5"></i>
+            <span>Website Logs</span>
+        </button>
+        <button v-if="currentUser.role === 'admin'" type="button" @click="switchLogsMainTab('audit')"
+            :class="logsMainTab === 'audit' ? 'bg-primary text-white shadow-sm' : 'text-sub hover:text-main hover:bg-surface-hover'"
+            class="px-3.5 py-1.5 rounded-lg transition flex items-center gap-1.5 whitespace-nowrap">
+            <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+            <span>Logs Audit</span>
+        </button>
+        <button v-if="currentUser.role === 'admin'" type="button" @click="switchLogsMainTab('ssh')"
+            :class="logsMainTab === 'ssh' ? 'bg-primary text-white shadow-sm' : 'text-sub hover:text-main hover:bg-surface-hover'"
+            class="px-3.5 py-1.5 rounded-lg transition flex items-center gap-1.5 whitespace-nowrap">
+            <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
+            <span>SSH Login Logs</span>
+        </button>
+        <button v-if="currentUser.role === 'admin'" type="button" @click="switchLogsMainTab('soft')"
+            :class="logsMainTab === 'soft' ? 'bg-primary text-white shadow-sm' : 'text-sub hover:text-main hover:bg-surface-hover'"
+            class="px-3.5 py-1.5 rounded-lg transition flex items-center gap-1.5 whitespace-nowrap">
+            <i data-lucide="cpu" class="w-3.5 h-3.5"></i>
+            <span>Soft Logs</span>
+        </button>
+    </div>
+
+    <!-- ====================================================================== -->
+    <!-- TAB 1: WEBSITE LOGS (Master-Detail + Security Analysis)                -->
+    <!-- ====================================================================== -->
+    <div v-if="logsMainTab === 'website'" class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <!-- Left Website Sidebar -->
+        <div class="lg:col-span-3 ui-card p-3 space-y-2.5">
+            <div class="relative">
+                <i data-lucide="search" class="w-3.5 h-3.5 text-muted absolute left-2.5 top-2.5 pointer-events-none"></i>
+                <input v-model="logsWebsiteSearch" type="text" placeholder="Tìm tên website..."
+                    class="ui-input ui-input-sm pl-8" />
+            </div>
+            <div class="max-h-[520px] overflow-y-auto custom-scrollbar divide-y divide-default">
+                <button v-for="site in filteredLogsWebsites" :key="'log_site_' + site.id" type="button"
+                    @click="selectLogsWebsite(site.id)"
+                    :class="logsSelectedDomainId === site.id ? 'bg-primary/10 text-primary font-semibold border-l-2 border-primary' : 'text-sub hover:bg-surface-hover hover:text-main'"
+                    class="w-full text-left px-3 py-2.5 text-xs transition flex items-center justify-between gap-2">
+                    <span class="truncate font-mono">{{ site.domain_name }}</span>
+                    <span class="text-[11px] font-mono text-muted shrink-0">{{ site.size_mb }} MB</span>
+                </button>
+                <div v-if="filteredLogsWebsites.length === 0" class="py-8 text-center text-xs text-muted">
+                    Không tìm thấy website nào
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Main Content -->
+        <div class="lg:col-span-9 ui-card overflow-hidden">
+            <!-- Sub-tabs: Website Logs | Log Security Analysis -->
+            <div class="px-4 pt-3 border-b border-default bg-surface-subtle flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-5 text-xs font-semibold">
+                    <button type="button" @click="logsWebsiteSubTab = 'logs'; fetchWebsiteLogContent();"
+                        :class="logsWebsiteSubTab === 'logs' ? 'text-primary border-b-2 border-primary pb-2.5' : 'text-sub hover:text-main pb-2.5'"
+                        class="transition">
+                        Website Logs
+                    </button>
+                    <button type="button" @click="logsWebsiteSubTab = 'analysis'; fetchWebsiteLogAnalysis();"
+                        :class="logsWebsiteSubTab === 'analysis' ? 'text-primary border-b-2 border-primary pb-2.5' : 'text-sub hover:text-main pb-2.5'"
+                        class="transition flex items-center gap-1.5">
+                        <i data-lucide="shield-alert" class="w-3.5 h-3.5"></i>
+                        <span>Log Security Analysis</span>
+                    </button>
+                </div>
+                <div class="pb-2 text-xs font-mono text-muted flex items-center gap-2">
+                    <span class="hidden sm:inline">Web Logs:</span>
+                    <span class="text-sub truncate max-w-[240px]" :title="logsWebsiteData.log_dir">{{ logsWebsiteData.log_dir || '/home/.../logs' }}</span>
+                    <span class="ui-badge ui-badge-neutral font-mono">{{ ((logsWebsiteData.total_dir_bytes || 0) / (1024 * 1024)).toFixed(2) }} MB</span>
+                    <button v-if="logsSelectedDomainId" type="button" @click="clearWebsiteLogFile('all')"
+                        class="ui-btn ui-btn-outline ui-btn-sm">
+                        Clear All
+                    </button>
+                </div>
+            </div>
+
+            <!-- Sub-tab A: Website Logs Viewer -->
+            <div v-if="logsWebsiteSubTab === 'logs'" class="p-4 space-y-3">
+                <!-- Toolbar -->
+                <div class="flex flex-wrap items-center justify-between gap-2.5">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button type="button" @click="fetchWebsiteLogContent()" class="ui-btn ui-btn-primary ui-btn-sm">
+                            <i data-lucide="refresh-cw" class="w-3.5 h-3.5" :class="{'animate-spin': logsLoading}"></i>
+                            <span>Refresh</span>
+                        </button>
+                        <button type="button" @click="clearWebsiteLogFile(logsWebsiteType)" class="ui-btn ui-btn-outline ui-btn-sm">
+                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                            <span>Clear Logs</span>
+                        </button>
+                        <button type="button" @click="exportCurrentLogText(logsWebsiteData.raw, (logsWebsiteData.domain_name || 'site') + '-' + logsWebsiteType + '.log')"
+                            class="ui-btn ui-btn-outline ui-btn-sm">
+                            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                            <span>Export Logs</span>
+                        </button>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-2">
+                        <!-- Access / Error / PHP Error Switcher -->
+                        <div class="inline-flex rounded-md border border-default bg-surface-subtle p-0.5 text-xs font-semibold">
+                            <button type="button" @click="logsWebsiteType = 'access'; fetchWebsiteLogContent();"
+                                :class="logsWebsiteType === 'access' ? 'bg-primary text-white shadow-sm' : 'text-sub hover:text-main'"
+                                class="px-2.5 py-1 rounded transition">Access logs</button>
+                            <button type="button" @click="logsWebsiteType = 'error'; fetchWebsiteLogContent();"
+                                :class="logsWebsiteType === 'error' ? 'bg-primary text-white shadow-sm' : 'text-sub hover:text-main'"
+                                class="px-2.5 py-1 rounded transition">Error logs</button>
+                            <button type="button" @click="logsWebsiteType = 'php_error'; fetchWebsiteLogContent();"
+                                :class="logsWebsiteType === 'php_error' ? 'bg-primary text-white shadow-sm' : 'text-sub hover:text-main'"
+                                class="px-2.5 py-1 rounded transition">PHP Error</button>
+                        </div>
+
+                        <!-- Date Range -->
+                        <div class="flex items-center gap-1 text-xs">
+                            <input v-model="logsStartDate" @change="fetchWebsiteLogContent()" type="date" class="ui-input ui-input-sm w-32" title="Từ ngày" />
+                            <span class="text-muted">→</span>
+                            <input v-model="logsEndDate" @change="fetchWebsiteLogContent()" type="date" class="ui-input ui-input-sm w-32" title="Đến ngày" />
+                        </div>
+
+                        <!-- Keyword Search -->
+                        <div class="relative">
+                            <input v-model="logsSearchKeyword" @keyup.enter="fetchWebsiteLogContent()" type="text"
+                                placeholder="Nhập từ khóa lọc..." class="ui-input ui-input-sm w-44 pr-7" />
+                            <button type="button" @click="fetchWebsiteLogContent()" class="absolute right-2 top-2 text-muted hover:text-main">
+                                <i data-lucide="search" class="w-3.5 h-3.5"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Terminal Viewer -->
+                <ui-skeleton v-if="logsLoading" variant="table" :rows="5"></ui-skeleton>
+                <div v-else-if="!logsWebsiteData.lines || logsWebsiteData.lines.length === 0">
+                    <ui-empty-state icon="file-text" title="Chưa có dữ liệu nhật ký"
+                        description="Tệp nhật ký hiện đang trống hoặc không có dòng nào khớp bộ lọc của bạn."></ui-empty-state>
+                </div>
+                <div v-else class="rounded-lg border border-default bg-[#0a0f1a] text-slate-200 p-3.5 font-mono text-xs leading-relaxed h-[430px] overflow-auto custom-scrollbar space-y-0.5 select-text">
+                    <div v-for="(line, idx) in logsWebsiteData.lines" :key="'wlog_' + idx"
+                        class="whitespace-pre-wrap break-all hover:bg-white/5 px-1.5 py-0.5 rounded"
+                        v-html="formatLogLineHtml(line)"></div>
+                </div>
+
+                <!-- Footer: File path + Last 50 / 100 / 500 / All -->
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+                    <span class="text-muted font-mono truncate max-w-md" :title="logsWebsiteData.file_path">
+                        File: {{ logsWebsiteData.file_path || '—' }} ({{ logsWebsiteData.count || 0 }} dòng)
+                    </span>
+                    <div class="flex items-center gap-1">
+                        <span class="text-muted mr-1">Last</span>
+                        <button v-for="n in [50, 100, 500, 2000]" :key="'wlim_' + n" type="button"
+                            @click="logsLinesLimit = n; fetchWebsiteLogContent();"
+                            :class="logsLinesLimit === n ? 'bg-primary text-white border-primary' : 'bg-surface-subtle text-sub border-default hover:text-main'"
+                            class="px-2.5 py-1 rounded border text-xs font-mono font-semibold transition">
+                            {{ n === 2000 ? 'All' : n }}
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Sub-tab B: Log Security Analysis -->
+            <div v-else class="p-4 space-y-4">
+                <div v-if="logsLoading" class="py-6">
+                    <ui-skeleton variant="card" :rows="3"></ui-skeleton>
+                </div>
+                <template v-else>
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                        <div class="p-3 rounded-lg bg-surface-subtle border border-default">
+                            <div class="ui-caption">Đã phân tích</div>
+                            <div class="text-lg font-bold font-mono text-main mt-0.5">{{ logsWebsiteAnalysis.analyzed_lines || 0 }} dòng</div>
+                        </div>
+                        <div class="p-3 rounded-lg bg-surface-subtle border border-default">
+                            <div class="ui-caption">2xx Thành công</div>
+                            <div class="text-lg font-bold font-mono text-success mt-0.5">{{ logsWebsiteAnalysis.status_summary?.['2xx'] || 0 }}</div>
+                        </div>
+                        <div class="p-3 rounded-lg bg-surface-subtle border border-default">
+                            <div class="ui-caption">4xx Lỗi Client (404/403)</div>
+                            <div class="text-lg font-bold font-mono text-warning mt-0.5">{{ logsWebsiteAnalysis.status_summary?.['4xx'] || 0 }}</div>
+                        </div>
+                        <div class="p-3 rounded-lg bg-surface-subtle border border-default">
+                            <div class="ui-caption">5xx Lỗi Server</div>
+                            <div class="text-lg font-bold font-mono text-error mt-0.5">{{ logsWebsiteAnalysis.status_summary?.['5xx'] || 0 }}</div>
+                        </div>
+                    </div>
+
+                    <div v-if="logsWebsiteAnalysis.security_alerts && logsWebsiteAnalysis.security_alerts.length > 0" class="ui-alert ui-alert-warning">
+                        <i data-lucide="shield-alert" class="w-4 h-4 shrink-0 mt-0.5"></i>
+                        <div class="flex flex-wrap gap-2 items-center text-xs">
+                            <span class="font-semibold">Dấu hiệu dò quét phát hiện gần đây:</span>
+                            <span v-for="a in logsWebsiteAnalysis.security_alerts" :key="a.pattern" class="ui-badge ui-badge-warning">
+                                {{ a.pattern }}: {{ a.hits }} lần
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div class="ui-table-wrap">
+                            <table class="ui-table">
+                                <thead>
+                                    <tr>
+                                        <th>Top IP Truy Cập</th>
+                                        <th class="text-right">Requests</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr v-for="row in (logsWebsiteAnalysis.top_ips || [])" :key="'ip_' + row.ip">
+                                        <td class="font-mono text-xs">{{ row.ip }}</td>
+                                        <td class="text-right font-mono font-semibold">{{ row.requests }}</td>
+                                    </tr>
+                                    <tr v-if="!logsWebsiteAnalysis.top_ips || logsWebsiteAnalysis.top_ips.length === 0">
+                                        <td colspan="2" class="text-center text-muted text-xs py-6">Chưa có dữ liệu IP</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="ui-table-wrap">
+                            <table class="ui-table">
+                                <thead>
+                                    <tr>
+                                        <th>Top URI Lỗi (4xx/5xx)</th>
+                                        <th class="text-center">Mã</th>
+                                        <th class="text-right">Số lần</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr v-for="(u, i) in (logsWebsiteAnalysis.top_error_uris || [])" :key="'uri_' + i">
+                                        <td class="font-mono text-xs truncate max-w-[200px]" :title="u.uri">{{ u.uri }}</td>
+                                        <td class="text-center">
+                                            <span class="ui-badge" :class="u.status >= 500 ? 'ui-badge-error' : 'ui-badge-warning'">{{ u.status }}</span>
+                                        </td>
+                                        <td class="text-right font-mono font-semibold">{{ u.count }}</td>
+                                    </tr>
+                                    <tr v-if="!logsWebsiteAnalysis.top_error_uris || logsWebsiteAnalysis.top_error_uris.length === 0">
+                                        <td colspan="3" class="text-center text-muted text-xs py-6">Không ghi nhận URI lỗi nào</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </template>
+            </div>
+        </div>
+    </div>
+
+    <!-- ====================================================================== -->
+    <!-- TAB 2: PANEL LOGS (Operation Logs & Panel Runtime Logs)                -->
+    <!-- ====================================================================== -->
+    <div v-else-if="logsMainTab === 'panel'" class="ui-card overflow-hidden">
+        <div class="px-4 pt-3 border-b border-default bg-surface-subtle flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-5 text-xs font-semibold">
+                <button type="button" @click="logsPanelSubTab = 'operations'; fetchPanelLogs();"
+                    :class="logsPanelSubTab === 'operations' ? 'text-primary border-b-2 border-primary pb-2.5' : 'text-sub hover:text-main pb-2.5'">
+                    Operation Logs (Thao tác Panel)
+                </button>
+                <button type="button" @click="logsPanelSubTab = 'runtime'; fetchPanelLogs();"
+                    :class="logsPanelSubTab === 'runtime' ? 'text-primary border-b-2 border-primary pb-2.5' : 'text-sub hover:text-main pb-2.5'">
+                    Panel Run Logs (presspanel.service)
+                </button>
+            </div>
+            <div class="pb-2 flex items-center gap-2">
+                <input v-model="logsSearchKeyword" @keyup.enter="fetchPanelLogs()" type="text"
+                    placeholder="Tìm thao tác / log..." class="ui-input ui-input-sm w-48" />
+                <button type="button" @click="fetchPanelLogs()" class="ui-btn ui-btn-primary ui-btn-sm">
+                    <i data-lucide="refresh-cw" class="w-3.5 h-3.5" :class="{'animate-spin': logsLoading}"></i>
+                    <span>Refresh</span>
+                </button>
+            </div>
+        </div>
+
+        <div class="p-4">
+            <ui-skeleton v-if="logsLoading" variant="table" :rows="5"></ui-skeleton>
+            <template v-else-if="logsPanelSubTab === 'operations'">
+                <div v-if="logsPanelOps.length === 0">
+                    <ui-empty-state icon="clipboard-list" title="Chưa có lịch sử thao tác"
+                        description="Mọi tác vụ cài đặt, sao lưu hoặc cấu hình trên Panel sẽ được ghi lại tại đây."></ui-empty-state>
+                </div>
+                <div v-else class="ui-table-wrap">
+                    <table class="ui-table">
+                        <thead>
+                            <tr>
+                                <th>Loại</th>
+                                <th>Tiêu đề thao tác</th>
+                                <th>Trạng thái</th>
+                                <th>Thời gian</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="op in logsPanelOps" :key="'op_' + op.id">
+                                <td class="font-mono text-xs text-muted">{{ op.task_type }}</td>
+                                <td>
+                                    <div class="font-medium text-main text-xs">{{ op.title }}</div>
+                                    <div v-if="op.log_output" class="text-[11px] text-muted font-mono truncate max-w-xl">{{ op.log_output }}</div>
+                                </td>
+                                <td>
+                                    <span class="ui-badge" :class="op.status === 'completed' || op.status === 'success' ? 'ui-badge-success' : (op.status === 'failed' || op.status === 'error' ? 'ui-badge-error' : 'ui-badge-info')">
+                                        {{ op.status }}
+                                    </span>
+                                </td>
+                                <td class="font-mono text-xs text-sub whitespace-nowrap">{{ op.created_at }}</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </template>
+            <template v-else>
+                <div class="space-y-3">
+                    <div v-if="!logsPanelRuntime.lines || logsPanelRuntime.lines.length === 0">
+                        <ui-empty-state icon="terminal" title="Không có nhật ký service"></ui-empty-state>
+                    </div>
+                    <div v-else class="rounded-lg border border-default bg-[#0a0f1a] text-slate-200 p-3.5 font-mono text-xs leading-relaxed h-[450px] overflow-auto custom-scrollbar space-y-0.5">
+                        <div v-for="(line, idx) in logsPanelRuntime.lines" :key="'plog_' + idx"
+                            class="whitespace-pre-wrap break-all hover:bg-white/5 px-1.5 py-0.5 rounded"
+                            v-html="formatLogLineHtml(line)"></div>
+                    </div>
+                    <div class="flex items-center justify-between text-xs">
+                        <span class="text-muted font-mono">{{ logsPanelRuntime.source }} ({{ logsPanelRuntime.count || 0 }} dòng)</span>
+                        <div class="flex items-center gap-1">
+                            <span class="text-muted mr-1">Last</span>
+                            <button v-for="n in [50, 100, 500, 2000]" :key="'plim_' + n" type="button"
+                                @click="logsLinesLimit = n; fetchPanelLogs();"
+                                :class="logsLinesLimit === n ? 'bg-primary text-white border-primary' : 'bg-surface-subtle text-sub border-default'"
+                                class="px-2.5 py-1 rounded border text-xs font-mono font-semibold">
+                                {{ n === 2000 ? 'All' : n }}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </template>
+        </div>
+    </div>
+
+    <!-- ====================================================================== -->
+    <!-- TAB 3: LOGS AUDIT (/var/log System Logs)                               -->
+    <!-- ====================================================================== -->
+    <div v-else-if="logsMainTab === 'audit'" class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <div class="lg:col-span-3 ui-card p-3 space-y-1.5">
+            <div class="px-2 py-1 text-xs font-semibold text-muted uppercase tracking-wider">Tệp Nhật Ký Hệ Thống</div>
+            <button v-for="f in logsAuditFiles" :key="f.id" type="button"
+                @click="logsSelectedAuditId = f.id; fetchAuditLogContent();"
+                :class="logsSelectedAuditId === f.id ? 'bg-primary/10 text-primary font-semibold border-l-2 border-primary' : 'text-sub hover:bg-surface-hover hover:text-main'"
+                class="w-full text-left px-3 py-2 rounded text-xs transition flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                    <div class="truncate">{{ f.name }}</div>
+                    <div class="text-[11px] font-mono text-muted truncate">{{ f.path }}</div>
+                </div>
+                <span class="text-[11px] font-mono text-muted shrink-0">{{ f.exists ? f.size_mb + ' MB' : 'N/A' }}</span>
+            </button>
+        </div>
+
+        <div class="lg:col-span-9 ui-card p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                    <button type="button" @click="fetchAuditLogContent()" class="ui-btn ui-btn-primary ui-btn-sm">
+                        <i data-lucide="refresh-cw" class="w-3.5 h-3.5" :class="{'animate-spin': logsLoading}"></i>
+                        <span>Refresh</span>
+                    </button>
+                    <button type="button" @click="exportCurrentLogText(logsAuditData.raw, (logsSelectedAuditId || 'audit') + '.log')"
+                        class="ui-btn ui-btn-outline ui-btn-sm">
+                        <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                        <span>Export Logs</span>
+                    </button>
+                </div>
+                <input v-model="logsSearchKeyword" @keyup.enter="fetchAuditLogContent()" type="text"
+                    placeholder="Lọc theo từ khóa..." class="ui-input ui-input-sm w-56" />
+            </div>
+
+            <ui-skeleton v-if="logsLoading" variant="table" :rows="5"></ui-skeleton>
+            <div v-else-if="!logsAuditData.lines || logsAuditData.lines.length === 0">
+                <ui-empty-state icon="shield-check" title="Không có dữ liệu nhật ký"
+                    description="Tệp nhật ký hệ thống này chưa tồn tại hoặc không có dòng nào khớp bộ lọc."></ui-empty-state>
+            </div>
+            <div v-else class="rounded-lg border border-default bg-[#0a0f1a] text-slate-200 p-3.5 font-mono text-xs leading-relaxed h-[450px] overflow-auto custom-scrollbar space-y-0.5">
+                <div v-for="(line, idx) in logsAuditData.lines" :key="'alog_' + idx"
+                    class="whitespace-pre-wrap break-all hover:bg-white/5 px-1.5 py-0.5 rounded"
+                    v-html="formatLogLineHtml(line)"></div>
+            </div>
+
+            <div class="flex items-center justify-between text-xs">
+                <span class="text-muted font-mono">{{ logsAuditData.path }} ({{ logsAuditData.count || 0 }} dòng)</span>
+                <div class="flex items-center gap-1">
+                    <span class="text-muted mr-1">Last</span>
+                    <button v-for="n in [50, 100, 500, 2000]" :key="'alim_' + n" type="button"
+                        @click="logsLinesLimit = n; fetchAuditLogContent();"
+                        :class="logsLinesLimit === n ? 'bg-primary text-white border-primary' : 'bg-surface-subtle text-sub border-default'"
+                        class="px-2.5 py-1 rounded border text-xs font-mono font-semibold">
+                        {{ n === 2000 ? 'All' : n }}
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ====================================================================== -->
+    <!-- TAB 4: SSH LOGIN LOGS                                                  -->
+    <!-- ====================================================================== -->
+    <div v-else-if="logsMainTab === 'ssh'" class="space-y-4">
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div class="ui-card p-3.5">
+                <div class="ui-caption">Tổng sự kiện SSH</div>
+                <div class="text-lg font-bold font-mono text-main mt-0.5">{{ logsSshData.summary?.total || 0 }}</div>
+            </div>
+            <div class="ui-card p-3.5">
+                <div class="ui-caption">Đăng nhập thành công</div>
+                <div class="text-lg font-bold font-mono text-success mt-0.5">{{ logsSshData.summary?.success || 0 }}</div>
+            </div>
+            <div class="ui-card p-3.5">
+                <div class="ui-caption">Thất bại / Brute-force</div>
+                <div class="text-lg font-bold font-mono text-error mt-0.5">{{ logsSshData.summary?.failed || 0 }}</div>
+            </div>
+            <div class="ui-card p-3.5">
+                <div class="ui-caption">Số IP khác nhau</div>
+                <div class="text-lg font-bold font-mono text-primary mt-0.5">{{ logsSshData.summary?.unique_ips || 0 }}</div>
+            </div>
+        </div>
+
+        <div class="ui-card p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2.5">
+                <div class="inline-flex rounded-md border border-default bg-surface-subtle p-0.5 text-xs font-semibold">
+                    <button type="button" @click="logsSshStatus = 'all'; fetchSshLogs();"
+                        :class="logsSshStatus === 'all' ? 'bg-primary text-white shadow-sm' : 'text-sub hover:text-main'"
+                        class="px-3 py-1 rounded transition">Tất cả</button>
+                    <button type="button" @click="logsSshStatus = 'success'; fetchSshLogs();"
+                        :class="logsSshStatus === 'success' ? 'bg-primary text-white shadow-sm' : 'text-sub hover:text-main'"
+                        class="px-3 py-1 rounded transition">Thành công</button>
+                    <button type="button" @click="logsSshStatus = 'failed'; fetchSshLogs();"
+                        :class="logsSshStatus === 'failed' ? 'bg-primary text-white shadow-sm' : 'text-sub hover:text-main'"
+                        class="px-3 py-1 rounded transition">Thất bại</button>
+                </div>
+                <div class="flex items-center gap-2">
+                    <input v-model="logsSshSearch" @keyup.enter="fetchSshLogs()" type="text"
+                        placeholder="Lọc IP hoặc User..." class="ui-input ui-input-sm w-52" />
+                    <button type="button" @click="fetchSshLogs()" class="ui-btn ui-btn-primary ui-btn-sm">
+                        <i data-lucide="refresh-cw" class="w-3.5 h-3.5" :class="{'animate-spin': logsLoading}"></i>
+                        <span>Refresh</span>
+                    </button>
+                </div>
+            </div>
+
+            <ui-skeleton v-if="logsLoading" variant="table" :rows="5"></ui-skeleton>
+            <div v-else-if="!logsSshData.events || logsSshData.events.length === 0">
+                <ui-empty-state icon="key-round" title="Không có bản ghi SSH phù hợp"></ui-empty-state>
+            </div>
+            <div v-else class="ui-table-wrap">
+                <table class="ui-table">
+                    <thead>
+                        <tr>
+                            <th>Địa chỉ IP</th>
+                            <th>Port</th>
+                            <th>Username</th>
+                            <th>Phương thức</th>
+                            <th>Trạng thái</th>
+                            <th>Thời gian</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr v-for="(ev, idx) in logsSshData.events" :key="'ssh_' + idx">
+                            <td class="font-mono font-semibold text-xs">{{ ev.ip }}</td>
+                            <td class="font-mono text-xs text-muted">{{ ev.port }}</td>
+                            <td class="font-mono text-xs">{{ ev.user }}</td>
+                            <td class="text-xs text-sub">{{ ev.method }}</td>
+                            <td>
+                                <span class="ui-badge" :class="ev.status === 'success' ? 'ui-badge-success' : 'ui-badge-error'">
+                                    {{ ev.status === 'success' ? 'Accepted' : 'Failed' }}
+                                </span>
+                            </td>
+                            <td class="font-mono text-xs text-sub whitespace-nowrap">{{ ev.timestamp }}</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- ====================================================================== -->
+    <!-- TAB 5: SOFT LOGS (Service & Software Logs)                             -->
+    <!-- ====================================================================== -->
+    <div v-else-if="logsMainTab === 'soft'" class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <div class="lg:col-span-3 ui-card p-3 space-y-1.5">
+            <div class="px-2 py-1 text-xs font-semibold text-muted uppercase tracking-wider">Dịch Vụ &amp; Phần Mềm</div>
+            <button v-for="s in logsSoftList" :key="s.id" type="button"
+                @click="logsSelectedSoftId = s.id; fetchSoftLogContent();"
+                :class="logsSelectedSoftId === s.id ? 'bg-primary/10 text-primary font-semibold border-l-2 border-primary' : 'text-sub hover:bg-surface-hover hover:text-main'"
+                class="w-full text-left px-3 py-2 rounded text-xs transition flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                    <div class="truncate">{{ s.name }}</div>
+                    <div class="text-[11px] text-muted truncate">{{ s.service }}</div>
+                </div>
+                <span class="text-[11px] font-mono text-muted shrink-0">{{ s.size_mb }} MB</span>
+            </button>
+        </div>
+
+        <div class="lg:col-span-9 ui-card p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" @click="fetchSoftLogContent()" class="ui-btn ui-btn-primary ui-btn-sm">
+                        <i data-lucide="refresh-cw" class="w-3.5 h-3.5" :class="{'animate-spin': logsLoading}"></i>
+                        <span>Refresh</span>
+                    </button>
+                    <button type="button" @click="clearSoftLogFile()" class="ui-btn ui-btn-outline ui-btn-sm">
+                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                        <span>Clear Logs</span>
+                    </button>
+                    <button type="button" @click="exportCurrentLogText(logsSoftData.raw, (logsSelectedSoftId || 'service') + '.log')"
+                        class="ui-btn ui-btn-outline ui-btn-sm">
+                        <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                        <span>Export Logs</span>
+                    </button>
+                </div>
+                <input v-model="logsSearchKeyword" @keyup.enter="fetchSoftLogContent()" type="text"
+                    placeholder="Lọc từ khóa dịch vụ..." class="ui-input ui-input-sm w-56" />
+            </div>
+
+            <ui-skeleton v-if="logsLoading" variant="table" :rows="5"></ui-skeleton>
+            <div v-else-if="!logsSoftData.lines || logsSoftData.lines.length === 0">
+                <ui-empty-state icon="cpu" title="Tệp nhật ký dịch vụ đang trống"></ui-empty-state>
+            </div>
+            <div v-else class="rounded-lg border border-default bg-[#0a0f1a] text-slate-200 p-3.5 font-mono text-xs leading-relaxed h-[450px] overflow-auto custom-scrollbar space-y-0.5">
+                <div v-for="(line, idx) in logsSoftData.lines" :key="'slog_' + idx"
+                    class="whitespace-pre-wrap break-all hover:bg-white/5 px-1.5 py-0.5 rounded"
+                    v-html="formatLogLineHtml(line)"></div>
+            </div>
+
+            <div class="flex items-center justify-between text-xs">
+                <span class="text-muted font-mono">{{ logsSoftData.path }} ({{ logsSoftData.count || 0 }} dòng)</span>
+                <div class="flex items-center gap-1">
+                    <span class="text-muted mr-1">Last</span>
+                    <button v-for="n in [50, 100, 500, 2000]" :key="'slim_' + n" type="button"
+                        @click="logsLinesLimit = n; fetchSoftLogContent();"
+                        :class="logsLinesLimit === n ? 'bg-primary text-white border-primary' : 'bg-surface-subtle text-sub border-default'"
+                        class="px-2.5 py-1 rounded border text-xs font-mono font-semibold">
+                        {{ n === 2000 ? 'All' : n }}
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

@@ -71,8 +71,8 @@
         }
     </script>
     <!-- Design Tokens & Core Component Styles -->
-    <link rel="stylesheet" href="/static/css/tokens.css?v=0.8.5">
-    <link rel="stylesheet" href="/static/css/components.css?v=0.8.5">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=0.9.0">
+    <link rel="stylesheet" href="/static/css/components.css?v=0.9.0">
     <!-- Vue 3 CDN (Chạy trực tiếp không cần build npm) -->
     <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
     <!-- Lucide Icons -->
@@ -86,10 +86,10 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <!-- PressPanel Core UI Library -->
-    <script src="/static/components/ui/primitives.js?v=0.8.5"></script>
-    <script src="/static/components/ui/forms.js?v=0.8.5"></script>
-    <script src="/static/components/ui/overlays.js?v=0.8.5"></script>
-    <script src="/static/components/ui/index.js?v=0.8.5"></script>
+    <script src="/static/components/ui/primitives.js?v=0.9.0"></script>
+    <script src="/static/components/ui/forms.js?v=0.9.0"></script>
+    <script src="/static/components/ui/overlays.js?v=0.9.0"></script>
+    <script src="/static/components/ui/index.js?v=0.9.0"></script>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.min.css">
     <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.min.js"></script>
@@ -325,6 +325,15 @@
                                         <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800/80 text-slate-300 font-mono border border-slate-700/80">
                                             {{ cronJobs.length }}
                                         </span>
+                                    </button>
+
+                                    <!-- Logs Center -->
+                                    <button @click="currentTab = 'logs'; initLogsCenter();" :class="navClass('logs')">
+                                        <div class="flex items-center space-x-3">
+                                            <i data-lucide="file-text" class="w-4 h-4 text-emerald-400 group-hover:text-emerald-300 transition-colors"></i>
+                                            <span>Logs</span>
+                                        </div>
+                                        <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-500"></i>
                                     </button>
 
                                     <!-- Cloudflare Intelligent (Web Application & Admin) -->
@@ -576,10 +585,10 @@
                 'dashboard.html', 'domains.html', 'wp.html', 'apps.html',
                 'customers.html', 'user_editor.html', 'domain_editor.html', 'service_plans.html', 'plan_editor.html', 'databases.html',
                 'files.html', 'others.html', 'profile.html', 'crons.html', 'monitoring.html',
-                'firewall.html', 'backups.html', 'cloudflare.html'
+                'firewall.html', 'backups.html', 'cloudflare.html', 'logs.html'
             ];
             try {
-                const assetVer = '0.8.5_' + Date.now();
+                const assetVer = '0.9.0_' + Date.now();
                 const [viewContents, modalsHtml] = await Promise.all([
                     Promise.all(viewFiles.map(f => fetch('/static/views/' + f + '?v=' + assetVer).then(r => r.text()))),
                     fetch('/static/modals/modals.html?v=' + assetVer).then(r => r.text())
@@ -656,7 +665,7 @@
                     const validTabs = [
                         'dashboard', 'domains', 'mail', 'files', 'databases',
                         'monitoring', 'wp', 'service_plans', 'plan_editor', 'customers', 'user_editor', 'domain_editor',
-                        'apps', 'firewall', 'backups', 'tools_settings', 'profile', 'crons', 'cloudflare'
+                        'apps', 'firewall', 'backups', 'tools_settings', 'profile', 'crons', 'cloudflare', 'logs'
                     ];
                     let chosen = validTabs.includes(hash) ? hash : (isWebUser.value ? 'domains' : 'dashboard');
                     if (isWebUser.value && (chosen === 'dashboard' || chosen === 'service_plans' || chosen === 'plan_editor' || chosen === 'customers' || chosen === 'apps' || chosen === 'firewall' || chosen === 'tools_settings')) {
@@ -671,8 +680,11 @@
                     return chosen;
                 };
                 const currentTab = ref(getTabFromHash());
-                watch(currentTab, () => {
+                watch(currentTab, (val) => {
                     isSidebarOpen.value = false;
+                    if (val === 'logs') {
+                        initLogsCenter();
+                    }
                     nextTick(() => {
                         const mainEl = document.getElementById('main-scroll-area');
                         if (mainEl) mainEl.scrollTop = 0;
@@ -9831,6 +9843,9 @@ if ($host ~* ^www\\.(.*)$) {
                     if (currentTab.value === 'firewall') {
                         fetchFirewallData();
                     }
+                    if (currentTab.value === 'logs' && token.value) {
+                        initLogsCenter();
+                    }
                 });
 
                 // ==========================================
@@ -11064,6 +11079,278 @@ if ($host ~* ^www\\.(.*)$) {
                     if (timer) clearInterval(timer);
                 });
 
+                // ==========================================
+                // LOGS CENTER (aaPanel Style)
+                // ==========================================
+                const logsMainTab = ref('website');
+                const logsLoading = ref(false);
+                const logsSearchKeyword = ref('');
+                const logsLinesLimit = ref(100);
+                const logsStartDate = ref('');
+                const logsEndDate = ref('');
+
+                const logsWebsites = ref([]);
+                const logsWebsiteSearch = ref('');
+                const logsSelectedDomainId = ref(null);
+                const logsWebsiteSubTab = ref('logs');
+                const logsWebsiteType = ref('access');
+                const logsWebsiteData = ref({ lines: [], raw: '', count: 0, log_dir: '', file_path: '', total_dir_bytes: 0 });
+                const logsWebsiteAnalysis = ref({ analyzed_lines: 0, status_summary: {}, top_ips: [], top_error_uris: [], security_alerts: [] });
+
+                const logsPanelSubTab = ref('operations');
+                const logsPanelOps = ref([]);
+                const logsPanelRuntime = ref({ source: '', lines: [], raw: '', count: 0 });
+
+                const logsAuditFiles = ref([]);
+                const logsSelectedAuditId = ref('syslog');
+                const logsAuditData = ref({ path: '', lines: [], raw: '', count: 0 });
+
+                const logsSshStatus = ref('all');
+                const logsSshSearch = ref('');
+                const logsSshData = ref({ summary: { total: 0, success: 0, failed: 0, unique_ips: 0 }, events: [] });
+
+                const logsSoftList = ref([]);
+                const logsSelectedSoftId = ref('');
+                const logsSoftData = ref({ path: '', lines: [], raw: '', count: 0 });
+
+                const filteredLogsWebsites = computed(() => {
+                    const q = (logsWebsiteSearch.value || '').trim().toLowerCase();
+                    if (!q) return logsWebsites.value;
+                    return logsWebsites.value.filter(s => (s.domain_name || '').toLowerCase().includes(q));
+                });
+
+                const escapeHtmlSafe = (str) => String(str || '')
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;')
+                    .replace(/'/g, '&#39;');
+
+                const formatLogLineHtml = (line) => {
+                    let s = escapeHtmlSafe(line);
+                    s = s.replace(/\b(\d{1,3}(?:\.\d{1,3}){3})\b/g, '<span class="text-sky-400 font-semibold">$1</span>');
+                    s = s.replace(/\[(\d{2}\/[A-Za-z]{3}\/\d{4}:[^\]]+)\]/g, '<span class="text-slate-400">[$1]</span>');
+                    s = s.replace(/\s(2\d{2})\s/g, ' <span class="text-emerald-400 font-bold">$1</span> ');
+                    s = s.replace(/\s(3\d{2})\s/g, ' <span class="text-sky-300 font-bold">$1</span> ');
+                    s = s.replace(/\s(4\d{2})\s/g, ' <span class="text-amber-400 font-bold">$1</span> ');
+                    s = s.replace(/\s(5\d{2})\s/g, ' <span class="text-rose-400 font-bold">$1</span> ');
+                    s = s.replace(/\b(ERROR|CRITICAL|FATAL|FAILED|DENIED)\b/gi, '<span class="text-rose-400 font-bold">$1</span>');
+                    s = s.replace(/\b(WARN|WARNING)\b/gi, '<span class="text-amber-300 font-bold">$1</span>');
+                    return s;
+                };
+
+                const exportCurrentLogText = (content, filename) => {
+                    if (!content) {
+                        uiToast('Không có dữ liệu log để xuất.', 'warning');
+                        return;
+                    }
+                    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = filename || 'presspanel.log';
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    URL.revokeObjectURL(url);
+                };
+
+                const fetchWebsiteLogContent = async () => {
+                    if (!logsSelectedDomainId.value) return;
+                    logsLoading.value = true;
+                    try {
+                        const params = new URLSearchParams({
+                            log_type: logsWebsiteType.value,
+                            lines: String(logsLinesLimit.value),
+                            keyword: logsSearchKeyword.value || '',
+                            start_date: logsStartDate.value || '',
+                            end_date: logsEndDate.value || ''
+                        });
+                        const res = await apiFetch(`/api/v1/logs/websites/${logsSelectedDomainId.value}?${params.toString()}`);
+                        if (res.ok) logsWebsiteData.value = await res.json();
+                    } finally {
+                        logsLoading.value = false;
+                        refreshLucideIcons();
+                    }
+                };
+
+                const fetchWebsiteLogAnalysis = async () => {
+                    if (!logsSelectedDomainId.value) return;
+                    logsLoading.value = true;
+                    try {
+                        const res = await apiFetch(`/api/v1/logs/websites/${logsSelectedDomainId.value}/analysis`);
+                        if (res.ok) logsWebsiteAnalysis.value = await res.json();
+                    } finally {
+                        logsLoading.value = false;
+                        refreshLucideIcons();
+                    }
+                };
+
+                const selectLogsWebsite = async (domainId) => {
+                    logsSelectedDomainId.value = domainId;
+                    if (logsWebsiteSubTab.value === 'analysis') {
+                        await fetchWebsiteLogAnalysis();
+                    } else {
+                        await fetchWebsiteLogContent();
+                    }
+                };
+
+                const fetchLogsWebsitesSummary = async () => {
+                    logsLoading.value = true;
+                    try {
+                        const res = await apiFetch('/api/v1/logs/websites/summary');
+                        if (res.ok) {
+                            const data = await res.json();
+                            logsWebsites.value = data.websites || [];
+                            if (!logsSelectedDomainId.value && logsWebsites.value.length > 0) {
+                                logsSelectedDomainId.value = logsWebsites.value[0].id;
+                            }
+                        }
+                    } finally {
+                        logsLoading.value = false;
+                    }
+                    if (logsSelectedDomainId.value) {
+                        if (logsWebsiteSubTab.value === 'analysis') await fetchWebsiteLogAnalysis();
+                        else await fetchWebsiteLogContent();
+                    }
+                };
+
+                const clearWebsiteLogFile = async (logType) => {
+                    if (!logsSelectedDomainId.value) return;
+                    const ok = await uiConfirm({
+                        title: 'Xóa nhật ký Website',
+                        message: `Bạn có chắc muốn làm sạch (${logType === 'all' ? 'tất cả log' : logType}) của website này?`,
+                        variant: 'danger'
+                    });
+                    if (!ok) return;
+                    const res = await apiFetch(`/api/v1/logs/websites/${logsSelectedDomainId.value}/clear?log_type=${encodeURIComponent(logType)}`, { method: 'POST' });
+                    if (res.ok) {
+                        uiToast('Đã làm sạch nhật ký website.', 'success');
+                        await fetchLogsWebsitesSummary();
+                    }
+                };
+
+                const fetchPanelLogs = async () => {
+                    if (currentUser.value?.role !== 'admin') return;
+                    logsLoading.value = true;
+                    try {
+                        if (logsPanelSubTab.value === 'operations') {
+                            const res = await apiFetch(`/api/v1/logs/panel/operations?keyword=${encodeURIComponent(logsSearchKeyword.value || '')}&limit=${logsLinesLimit.value}`);
+                            if (res.ok) {
+                                const d = await res.json();
+                                logsPanelOps.value = d.items || [];
+                            }
+                        } else {
+                            const res = await apiFetch(`/api/v1/logs/panel/runtime?lines=${logsLinesLimit.value}&keyword=${encodeURIComponent(logsSearchKeyword.value || '')}`);
+                            if (res.ok) logsPanelRuntime.value = await res.json();
+                        }
+                    } finally {
+                        logsLoading.value = false;
+                        refreshLucideIcons();
+                    }
+                };
+
+                const fetchAuditLogContent = async () => {
+                    if (!logsSelectedAuditId.value) return;
+                    logsLoading.value = true;
+                    try {
+                        const res = await apiFetch(`/api/v1/logs/audit/read?file_id=${encodeURIComponent(logsSelectedAuditId.value)}&lines=${logsLinesLimit.value}&keyword=${encodeURIComponent(logsSearchKeyword.value || '')}`);
+                        if (res.ok) logsAuditData.value = await res.json();
+                    } finally {
+                        logsLoading.value = false;
+                        refreshLucideIcons();
+                    }
+                };
+
+                const fetchAuditLogFiles = async () => {
+                    if (currentUser.value?.role !== 'admin') return;
+                    logsLoading.value = true;
+                    try {
+                        const res = await apiFetch('/api/v1/logs/audit/files');
+                        if (res.ok) {
+                            const d = await res.json();
+                            logsAuditFiles.value = d.files || [];
+                            const firstAvail = logsAuditFiles.value.find(f => f.exists);
+                            if (!logsAuditFiles.value.some(f => f.id === logsSelectedAuditId.value && f.exists) && firstAvail) {
+                                logsSelectedAuditId.value = firstAvail.id;
+                            }
+                        }
+                    } finally {
+                        logsLoading.value = false;
+                    }
+                    await fetchAuditLogContent();
+                };
+
+                const fetchSshLogs = async () => {
+                    if (currentUser.value?.role !== 'admin') return;
+                    logsLoading.value = true;
+                    try {
+                        const res = await apiFetch(`/api/v1/logs/ssh?status=${encodeURIComponent(logsSshStatus.value)}&keyword=${encodeURIComponent(logsSshSearch.value || '')}&limit=200`);
+                        if (res.ok) logsSshData.value = await res.json();
+                    } finally {
+                        logsLoading.value = false;
+                        refreshLucideIcons();
+                    }
+                };
+
+                const fetchSoftLogContent = async () => {
+                    if (!logsSelectedSoftId.value) return;
+                    logsLoading.value = true;
+                    try {
+                        const res = await apiFetch(`/api/v1/logs/soft/read?soft_id=${encodeURIComponent(logsSelectedSoftId.value)}&lines=${logsLinesLimit.value}&keyword=${encodeURIComponent(logsSearchKeyword.value || '')}`);
+                        if (res.ok) logsSoftData.value = await res.json();
+                    } finally {
+                        logsLoading.value = false;
+                        refreshLucideIcons();
+                    }
+                };
+
+                const fetchSoftLogList = async () => {
+                    if (currentUser.value?.role !== 'admin') return;
+                    logsLoading.value = true;
+                    try {
+                        const res = await apiFetch('/api/v1/logs/soft/list');
+                        if (res.ok) {
+                            const d = await res.json();
+                            logsSoftList.value = d.items || [];
+                            if (!logsSelectedSoftId.value && logsSoftList.value.length > 0) {
+                                logsSelectedSoftId.value = logsSoftList.value[0].id;
+                            }
+                        }
+                    } finally {
+                        logsLoading.value = false;
+                    }
+                    if (logsSelectedSoftId.value) await fetchSoftLogContent();
+                };
+
+                const clearSoftLogFile = async () => {
+                    if (!logsSelectedSoftId.value) return;
+                    const ok = await uiConfirm({
+                        title: 'Xóa nhật ký dịch vụ',
+                        message: 'Bạn có chắc muốn làm sạch tệp log dịch vụ đang chọn?',
+                        variant: 'danger'
+                    });
+                    if (!ok) return;
+                    const res = await apiFetch(`/api/v1/logs/soft/clear?soft_id=${encodeURIComponent(logsSelectedSoftId.value)}`, { method: 'POST' });
+                    if (res.ok) {
+                        uiToast('Đã làm sạch nhật ký dịch vụ.', 'success');
+                        await fetchSoftLogList();
+                    }
+                };
+
+                const switchLogsMainTab = async (tab) => {
+                    logsMainTab.value = tab;
+                    logsSearchKeyword.value = '';
+                    if (tab === 'website') await fetchLogsWebsitesSummary();
+                    else if (tab === 'panel') await fetchPanelLogs();
+                    else if (tab === 'audit') await fetchAuditLogFiles();
+                    else if (tab === 'ssh') await fetchSshLogs();
+                    else if (tab === 'soft') await fetchSoftLogList();
+                };
+
+                const refreshCurrentLogsTab = () => switchLogsMainTab(logsMainTab.value);
+                const initLogsCenter = () => switchLogsMainTab(logsMainTab.value || 'website');
+
                 return {
                     token, currentUser, currentTab, domains, showAddDomainModal, isHostingUser, isWebUser,
                     pleskSubTab, showConnectionInfoModal,
@@ -11262,7 +11549,20 @@ if ($host ~* ^www\\.(.*)$) {
                     destForm, openAddDestModal, generateGdriveAuthUrl, exchangeGdriveAuthCode, testRawDestination, testSavedDestination,
                     submitAddDestination, handleDeleteDestination, fetchBackupSchedules, showAddScheduleModal,
                     savingSchedule, scheduleForm, openAddScheduleModal, submitAddSchedule, handleToggleSchedule,
-                    handleRunScheduleNow, handleDeleteSchedule, refreshCurrentBackupTab
+                    handleRunScheduleNow, handleDeleteSchedule, refreshCurrentBackupTab,
+                    // Logs Center
+                    logsMainTab, logsLoading, logsSearchKeyword, logsLinesLimit, logsStartDate, logsEndDate,
+                    logsWebsites, logsWebsiteSearch, filteredLogsWebsites, logsSelectedDomainId,
+                    logsWebsiteSubTab, logsWebsiteType, logsWebsiteData, logsWebsiteAnalysis,
+                    logsPanelSubTab, logsPanelOps, logsPanelRuntime,
+                    logsAuditFiles, logsSelectedAuditId, logsAuditData,
+                    logsSshStatus, logsSshSearch, logsSshData,
+                    logsSoftList, logsSelectedSoftId, logsSoftData,
+                    formatLogLineHtml, exportCurrentLogText,
+                    initLogsCenter, switchLogsMainTab, refreshCurrentLogsTab,
+                    selectLogsWebsite, fetchWebsiteLogContent, fetchWebsiteLogAnalysis, clearWebsiteLogFile,
+                    fetchPanelLogs, fetchAuditLogFiles, fetchAuditLogContent,
+                    fetchSshLogs, fetchSoftLogList, fetchSoftLogContent, clearSoftLogFile
                 };
             }
         });

@@ -33,6 +33,7 @@ import asyncio
 from app.api.v1.crons import router as crons_router
 from app.api.v1.backups import router as backups_router
 from app.api.v1.cloudflare import router as cloudflare_router, start_cloudflare_fail2ban_sync_worker
+from app.api.v1.logs import router as logs_router
 from app.services.metrics_collector import start_metrics_collector
 from app.services.mysql_controller import start_mysql_controller_worker
 from app.services.cloud_backup import run_due_backup_schedules_loop
@@ -97,6 +98,7 @@ app.include_router(databases_router, prefix=settings.API_V1_STR)
 app.include_router(crons_router, prefix=settings.API_V1_STR)
 app.include_router(backups_router, prefix=settings.API_V1_STR)
 app.include_router(cloudflare_router, prefix=settings.API_V1_STR)
+app.include_router(logs_router, prefix=settings.API_V1_STR)
 
 @app.get("/health", tags=["System"])
 async def health_check():
