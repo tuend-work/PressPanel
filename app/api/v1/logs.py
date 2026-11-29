@@ -217,22 +217,33 @@ async def get_panel_operation_logs(
     db = await get_db_connection()
     try:
         kw = (keyword or "").strip()
+        base_sql = (
+            "SELECT t.id, t.action, t.status, t.log_file, t.created_at, t.completed_at, u.username "
+            "FROM tasks t LEFT JOIN users u ON u.id = t.user_id "
+        )
         if kw:
             like = f"%{kw}%"
             cur = await db.execute(
-                "SELECT id, task_type, title, status, progress, log_output, created_at, updated_at "
-                "FROM tasks WHERE title LIKE ? OR task_type LIKE ? OR log_output LIKE ? "
-                "ORDER BY id DESC LIMIT ?",
-                (like, like, like, limit),
+                base_sql + "WHERE t.action LIKE ? OR t.status LIKE ? OR t.log_file LIKE ? OR u.username LIKE ? "
+                "ORDER BY t.created_at DESC LIMIT ?",
+                (like, like, like, like, limit),
             )
         else:
-            cur = await db.execute(
-                "SELECT id, task_type, title, status, progress, log_output, created_at, updated_at "
-                "FROM tasks ORDER BY id DESC LIMIT ?",
-                (limit,),
-            )
-        rows = [dict(r) for r in await cur.fetchall()]
-        return {"items": rows, "total": len(rows)}
+            cur = await db.execute(base_sql + "ORDER BY t.created_at DESC LIMIT ?", (limit,))
+        rows = await cur.fetchall()
+        items = [
+            {
+                "id": r["id"],
+                "task_type": r["action"],
+                "title": f"{r['action']}" + (f" (@{r['username']})" if r["username"] else ""),
+                "status": r["status"],
+                "log_output": r["log_file"],
+                "created_at": r["created_at"],
+                "completed_at": r["completed_at"],
+            }
+            for r in rows
+        ]
+        return {"items": items, "total": len(items)}
     finally:
         await db.close()
 
