@@ -1,3 +1,6 @@
+# CUSTOM1: Top of template, before server block
+include /etc/nginx/conf.d/{{USERNAME}}/{{DOMAIN}}.custom1.inc;
+
 server {
     listen 80;
     listen [::]:80;
@@ -74,13 +77,18 @@ server {
     limit_rate $limit_rate;
     fastcgi_limit_rate $limit_rate;
 
-    # Custom Rewrite Rules (Quản lý tập trung tại /etc/nginx/rewrite/{{DOMAIN}}.conf)
-    include /etc/nginx/rewrite/{{DOMAIN}}.conf;
+    # CUSTOM3: Just before rewrite / webapps include
+    include /etc/nginx/conf.d/{{USERNAME}}/{{DOMAIN}}.custom3.inc;
+
+    # Custom Rewrite Rules (Quản lý tập trung tại /etc/nginx/conf.d/{{USERNAME}}/{{DOMAIN}}.rewrite.inc)
+    include /etc/nginx/conf.d/{{USERNAME}}/{{DOMAIN}}.rewrite.inc;
 
     # ========================================================
     # 3. Xử lý PHP qua PHP-FPM socket độc lập của User
     # ========================================================
     location ~ \.php$ {
+        # CUSTOM2: Inside location / PHP processing
+        include /etc/nginx/conf.d/{{USERNAME}}/{{DOMAIN}}.custom2.inc;
         try_files $uri =404;
         fastcgi_split_path_info ^(.+\.php)(/.+)$;
         fastcgi_pass unix:{{PHP_SOCK}};
@@ -129,4 +137,7 @@ server {
         access_log off;
         log_not_found off;
     }
+
+    # CUSTOM4: Very last entry inside server block
+    include /etc/nginx/conf.d/{{USERNAME}}/{{DOMAIN}}.custom4.inc;
 }

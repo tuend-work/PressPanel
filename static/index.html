@@ -9854,6 +9854,11 @@ if ($host ~* ^www\\.(.*)$) {
                 const websiteRewriteFolder = ref('');
                 const websiteRewriteFolders = ref(['']);
                 const websiteRewriteWebserver = ref('ols');
+                const activeNginxCustomTab = ref('custom1');
+                const websiteRewriteCustom1 = ref('');
+                const websiteRewriteCustom2 = ref('');
+                const websiteRewriteCustom3 = ref('');
+                const websiteRewriteCustom4 = ref('');
                 const loadingRewriteRules = ref(false);
                 const savingRewriteRules = ref(false);
 
@@ -9873,6 +9878,10 @@ if ($host ~* ^www\\.(.*)$) {
                             websiteRewritePath.value = data.path || '';
                             websiteRewriteFolders.value = data.folders && data.folders.length ? data.folders : [''];
                             websiteRewriteWebserver.value = (data.webserver || domain.webserver || 'ols').toLowerCase();
+                            websiteRewriteCustom1.value = data.custom1 || '';
+                            websiteRewriteCustom2.value = data.custom2 || '';
+                            websiteRewriteCustom3.value = data.custom3 || '';
+                            websiteRewriteCustom4.value = data.custom4 || '';
                         }
                     } catch (e) {
                         console.error('Lỗi tải rewrite rules:', e);
@@ -9919,7 +9928,14 @@ if ($host ~* ^www\\.(.*)$) {
                                 'Content-Type': 'application/json',
                                 'Authorization': `Bearer ${token.value}`
                             },
-                            body: JSON.stringify({ rules: rewriteRulesContent.value, folder: websiteRewriteFolder.value })
+                            body: JSON.stringify({
+                                rules: rewriteRulesContent.value,
+                                folder: websiteRewriteFolder.value,
+                                custom1: websiteRewriteCustom1.value,
+                                custom2: websiteRewriteCustom2.value,
+                                custom3: websiteRewriteCustom3.value,
+                                custom4: websiteRewriteCustom4.value
+                            })
                         });
                         const data = await res.json();
                         if (res.ok) {
@@ -11612,6 +11628,7 @@ if ($host ~* ^www\\.(.*)$) {
                     defaultSystemWebsites, systemWebsites, loadingSystemWebsites, fetchSystemWebsites, restartSystemWebsite, handleRestartSystemWebsite, currentHostName,
                     // Website Sub-modals: Rewrite, Logs, Security
                     showWebsiteRewriteModal, selectedRewriteDomain, rewriteRulesContent, websiteRewritePath, websiteRewriteFolder, websiteRewriteFolders, websiteRewriteWebserver,
+                    activeNginxCustomTab, websiteRewriteCustom1, websiteRewriteCustom2, websiteRewriteCustom3, websiteRewriteCustom4,
                     loadingRewriteRules, savingRewriteRules, openWebsiteRewriteModal,
                     applyRewritePreset, saveWebsiteRewriteRules,
                     showWebsiteLogsModal, selectedLogsDomain, websiteLogsTab, websiteLogsContent,

@@ -5082,6 +5082,10 @@ async def rebuild_domain_vhost(domain_id: int, current_user: dict = Depends(get_
 class RewriteRulesRequest(BaseModel):
     rules: str
     folder: Optional[str] = ""
+    custom1: Optional[str] = None
+    custom2: Optional[str] = None
+    custom3: Optional[str] = None
+    custom4: Optional[str] = None
 
 
 def _resolve_htaccess_path(doc_root: str, folder: str = "") -> tuple[str, str]:
@@ -5093,58 +5097,96 @@ def _resolve_htaccess_path(doc_root: str, folder: str = "") -> tuple[str, str]:
     return clean_folder, os.path.join(target_dir, ".htaccess")
 
 
-def _ensure_nginx_rewrite_include(clean_domain: str, rewrite_file: str, rules_content: str = ""):
-    """Gom toàn bộ Nginx Rewrite vào /etc/nginx/rewrite/{domain}.conf:
-    - Đảm bảo vhost include file rewrite riêng của domain.
-    - Gỡ bỏ location / mặc định cứng trong vhost để mọi quy tắc rewrite chỉ nằm tại 1 nơi duy nhất.
-    """
-    inc_line = f"    include {rewrite_file};"
-    vhost_candidates = [
-        f"/etc/nginx/sites-available/{clean_domain}.conf",
-        f"/etc/nginx/conf.d/{clean_domain}.conf",
-    ]
-    changed = False
-    for vh in vhost_candidates:
-        raw = read_file_privileged(vh)
-        if not raw:
-            continue
-        updated = raw
-        if f"include {rewrite_file}" not in updated:
-            if re.search(r"^\s*location\s+/\s*\{", updated, flags=re.MULTILINE):
-                updated = re.sub(
-                    r"^(\s*location\s+/\s*\{)",
-                    f"{inc_line}\n\n\\1",
-                    updated,
-                    count=1,
-                    flags=re.MULTILINE,
-                )
-            elif re.search(r"^\s*location\s+~\s+\\\.php\$", updated, flags=re.MULTILINE):
-                updated = re.sub(
-                    r"^(\s*location\s+~\s+\\\.php\$)",
-                    f"{inc_line}\n\n\\1",
-                    updated,
-                    count=1,
-                    flags=re.MULTILINE,
-                )
+def _nginx_user_paths(clean_domain: str, isolated_user: str) -> dict:
+    user_dir = f"/etc/nginx/conf.d/{isolated_user}"
+    return {
+        "user_dir": user_dir,
+        "vhost_file": f"{user_dir}/{clean_domain}.conf",
+        "vhost_link": f"/etc/nginx/conf.d/{clean_domain}.conf",
+        "rules": f"{user_dir}/{clean_domain}.rewrite.inc",
+        "custom1": f"{user_dir}/{clean_domain}.custom1.inc",
+        "custom2": f"{user_dir}/{clean_domain}.custom2.inc",
+        "custom3": f"{user_dir}/{clean_domain}.custom3.inc",
+        "custom4": f"{user_dir}/{clean_domain}.custom4.inc",
+    }
 
-        # Gỡ bỏ location / { try_files $uri $uri/ /index.php?$args; } cứng khỏi vhost (kể cả bản comment cũ)
+
+def _ensure_nginx_user_structure(clean_domain: str, isolated_user: str) -> dict:
+    """
+    Tái cấu trúc cấu hình Nginx theo từng user: /etc/nginx/conf.d/{user}/
+    Gồm file VHost chính {domain}.conf + 5 file .inc (rewrite, custom1..custom4)
+    và symlink /etc/nginx/conf.d/{domain}.conf -> /etc/nginx/conf.d/{user}/{domain}.conf.
+    """
+    paths = _nginx_user_paths(clean_domain, isolated_user)
+    user_dir = paths["user_dir"]
+    subprocess.run(["sudo", "mkdir", "-p", user_dir], check=False)
+
+    legacy_rw = f"/etc/nginx/rewrite/{clean_domain}.conf"
+    if os.path.exists(legacy_rw) and not os.path.exists(paths["rules"]):
+        subprocess.run(["sudo", "mv", "-f", legacy_rw, paths["rules"]], check=False)
+
+    for k in ("rules", "custom1", "custom2", "custom3", "custom4"):
+        if not os.path.exists(paths[k]):
+            subprocess.run(["sudo", "touch", paths[k]], check=False)
+
+    vhost_file = paths["vhost_file"]
+    vhost_link = paths["vhost_link"]
+    if os.path.exists(vhost_link) and not os.path.islink(vhost_link):
+        if not os.path.exists(vhost_file):
+            subprocess.run(["sudo", "mv", "-f", vhost_link, vhost_file], check=False)
+        else:
+            subprocess.run(["sudo", "rm", "-f", vhost_link], check=False)
+    if os.path.exists(vhost_file) and not os.path.exists(vhost_link):
+        subprocess.run(["sudo", "ln", "-sf", vhost_file, vhost_link], check=False)
+
+    raw = read_file_privileged(vhost_file)
+    if raw:
+        updated = raw
+        updated = re.sub(rf"^\s*include\s+/etc/nginx/rewrite/{re.escape(clean_domain)}\.conf;\s*\n?", "", updated, flags=re.MULTILINE)
         updated = re.sub(
             r"^\s*location\s+/\s*\{\s*\n\s*try_files\s+\$uri\s+\$uri/\s+/index\.php\?\$args;\s*\n\s*\}\s*\n?",
             "",
             updated,
             flags=re.MULTILINE,
         )
-        updated = re.sub(
-            r"^\s*#\s*\[PP-REWRITE-OVERRIDE\][^\n]*\n?",
-            "",
-            updated,
-            flags=re.MULTILINE,
-        )
+        updated = re.sub(r"^\s*#\s*\[PP-REWRITE-OVERRIDE\][^\n]*\n?", "", updated, flags=re.MULTILINE)
+
+        if paths["custom1"] not in updated:
+            updated = f"# CUSTOM1: Top of template, before server block\ninclude {paths['custom1']};\n\n" + updated
+
+        if paths["custom2"] not in updated:
+            updated = re.sub(
+                r"(location\s+~\s+\\\.php\$\s*\{)",
+                f"\\1\n        include {paths['custom2']};",
+                updated,
+                count=1,
+            )
+
+        if paths["rules"] not in updated:
+            c3_inc = f"    include {paths['custom3']};\n" if paths["custom3"] not in updated else ""
+            rw_inc = f"    include {paths['rules']};\n"
+            updated = re.sub(
+                r"^(\s*location\s+~\s+\\\.php\$)",
+                f"{c3_inc}{rw_inc}\n\\1",
+                updated,
+                count=1,
+                flags=re.MULTILINE,
+            )
+        elif paths["custom3"] not in updated:
+            updated = updated.replace(f"include {paths['rules']};", f"include {paths['custom3']};\n    include {paths['rules']};", 1)
+
+        if paths["custom4"] not in updated:
+            idx_last = updated.rfind("}")
+            if idx_last != -1:
+                updated = updated[:idx_last] + f"\n    # CUSTOM4: Very last entry inside server block\n    include {paths['custom4']};\n" + updated[idx_last:]
 
         if updated != raw:
-            subprocess.run(["sudo", "tee", vh], input=updated, text=True, stdout=subprocess.DEVNULL, check=False)
-            changed = True
-    return changed
+            subprocess.run(["sudo", "tee", vhost_file], input=updated, text=True, stdout=subprocess.DEVNULL, check=False)
+            t_p = subprocess.run(["sudo", "nginx", "-t"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+            if t_p.returncode == 0:
+                subprocess.run(["sudo", "nginx", "-s", "reload"], check=False)
+
+    return paths
 
 
 @router.get("/{domain_id}/rewrite-rules")
@@ -5153,7 +5195,7 @@ async def get_domain_rewrite_rules(
     folder: str = Query("", description="Thư mục con tương đối trong docroot"),
     current_user: dict = Depends(get_current_user)
 ):
-    """Lấy quy tắc Rewrite (.htaccess cho OLS hoặc /etc/nginx/rewrite/<domain>.conf cho Nginx)"""
+    """Lấy quy tắc Rewrite (.htaccess cho OLS hoặc /etc/nginx/conf.d/<user>/ kèm CUSTOM1-4 cho Nginx)"""
     db = await get_db_connection()
     cursor = await db.execute("SELECT d.*, u.parent_id FROM domains d LEFT JOIN users u ON d.user_id = u.id WHERE d.id = ?", (domain_id,))
     domain = await cursor.fetchone()
@@ -5167,21 +5209,17 @@ async def get_domain_rewrite_rules(
     isolated_user = domain_to_linux_user(clean_domain)
     ws = (detect_running_webserver() or domain["webserver"] or "ols").lower()
     if ws == "nginx":
-        rw_dir = "/etc/nginx/rewrite"
-        rw_path = f"{rw_dir}/{clean_domain}.conf"
-        if not os.path.exists(rw_path):
-            subprocess.run(["sudo", "mkdir", "-p", rw_dir], check=False)
-            subprocess.run(["sudo", "touch", rw_path], check=False)
-        if _ensure_nginx_rewrite_include(clean_domain, rw_path):
-            t_p = subprocess.run(["sudo", "nginx", "-t"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
-            if t_p.returncode == 0:
-                subprocess.run(["sudo", "nginx", "-s", "reload"], check=False)
-        content = read_file_privileged(rw_path) or ""
+        paths = _ensure_nginx_user_structure(clean_domain, isolated_user)
         return {
             "status": "success",
             "webserver": "nginx",
-            "rules": content,
-            "path": rw_path,
+            "rules": read_file_privileged(paths["rules"]) or "",
+            "custom1": read_file_privileged(paths["custom1"]) or "",
+            "custom2": read_file_privileged(paths["custom2"]) or "",
+            "custom3": read_file_privileged(paths["custom3"]) or "",
+            "custom4": read_file_privileged(paths["custom4"]) or "",
+            "path": paths["rules"],
+            "user_dir": paths["user_dir"],
             "folder": "",
             "folders": [""],
         }
@@ -5200,12 +5238,23 @@ async def get_domain_rewrite_rules(
         pass
 
     content = read_file_privileged(ht_path) or ""
-    return {"status": "success", "webserver": "ols", "rules": content, "path": ht_path, "folder": clean_folder, "folders": folders}
+    return {
+        "status": "success",
+        "webserver": "ols",
+        "rules": content,
+        "custom1": "",
+        "custom2": "",
+        "custom3": "",
+        "custom4": "",
+        "path": ht_path,
+        "folder": clean_folder,
+        "folders": folders,
+    }
 
 
 @router.post("/{domain_id}/rewrite-rules")
 async def save_domain_rewrite_rules(domain_id: int, req: RewriteRulesRequest, current_user: dict = Depends(get_current_user)):
-    """Lưu quy tắc Rewrite (.htaccess cho OLS hoặc /etc/nginx/rewrite/<domain>.conf cho Nginx)"""
+    """Lưu quy tắc Rewrite (.htaccess cho OLS hoặc /etc/nginx/conf.d/<user>/ + CUSTOM1-4 cho Nginx)"""
     db = await get_db_connection()
     cursor = await db.execute("SELECT d.*, u.parent_id FROM domains d JOIN users u ON d.user_id = u.id WHERE d.id = ?", (domain_id,))
     domain = await cursor.fetchone()
@@ -5222,24 +5271,34 @@ async def save_domain_rewrite_rules(domain_id: int, req: RewriteRulesRequest, cu
     ws = (detect_running_webserver() or domain["webserver"] or "ols").lower()
 
     if ws == "nginx":
-        rw_dir = "/etc/nginx/rewrite"
-        rw_path = f"{rw_dir}/{clean_domain}.conf"
-        old_content = read_file_privileged(rw_path) or ""
-        subprocess.run(["sudo", "mkdir", "-p", rw_dir], check=False)
-        subprocess.run(["sudo", "tee", rw_path], input=normalized_rules, text=True, stdout=subprocess.DEVNULL, check=False)
-        subprocess.run(["sudo", "chmod", "644", rw_path], check=False)
-        _ensure_nginx_rewrite_include(clean_domain, rw_path, normalized_rules)
+        paths = _ensure_nginx_user_structure(clean_domain, isolated_user)
+        backups = {}
+        to_write = {"rules": normalized_rules}
+        for ck in ("custom1", "custom2", "custom3", "custom4"):
+            val = getattr(req, ck, None)
+            if val is not None:
+                to_write[ck] = val.replace("\r\n", "\n")
 
-        # Kiểm tra cú pháp nginx -t, nếu lỗi rollback lại file cũ
+        for k, new_val in to_write.items():
+            fp = paths[k]
+            backups[fp] = read_file_privileged(fp) or ""
+            subprocess.run(["sudo", "tee", fp], input=new_val, text=True, stdout=subprocess.DEVNULL, check=False)
+            subprocess.run(["sudo", "chmod", "644", fp], check=False)
+
         t_proc = subprocess.run(["sudo", "nginx", "-t"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=15)
         if t_proc.returncode != 0:
-            subprocess.run(["sudo", "tee", rw_path], input=old_content, text=True, stdout=subprocess.DEVNULL, check=False)
-            _ensure_nginx_rewrite_include(clean_domain, rw_path, old_content)
+            for fp, old_val in backups.items():
+                subprocess.run(["sudo", "tee", fp], input=old_val, text=True, stdout=subprocess.DEVNULL, check=False)
             err_msg = (t_proc.stderr or t_proc.stdout or "Cấu hình Nginx không hợp lệ").strip()
-            raise HTTPException(status_code=400, detail=f"Lỗi cú pháp Nginx Rewrite (đã tự khôi phục bản cũ):\n{err_msg}")
+            raise HTTPException(status_code=400, detail=f"Lỗi cú pháp Nginx (đã tự khôi phục bản cũ):\n{err_msg}")
 
         subprocess.run(["sudo", "nginx", "-s", "reload"], check=False)
-        return {"status": "success", "webserver": "nginx", "path": rw_path, "message": "Đã lưu Nginx Rewrite Rules, kiểm tra nginx -t & reload thành công!"}
+        return {
+            "status": "success",
+            "webserver": "nginx",
+            "path": paths["rules"],
+            "message": f"Đã lưu cấu hình Nginx tại {paths['user_dir']}, kiểm tra nginx -t & reload thành công!",
+        }
 
     _, ht_path = _resolve_htaccess_path(doc_root, req.folder or "")
     target_dir = os.path.dirname(ht_path)

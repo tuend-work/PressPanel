@@ -574,8 +574,11 @@ EOF
 
         # Cấu hình Nginx CHỈ KHI chọn Nginx hoặc all
         if [ "$WEBSERVER" = "nginx" ] || [ "$WEBSERVER" = "all" ]; then
-            mkdir -p /etc/nginx/conf.d /etc/nginx/sites-available /etc/nginx/sites-enabled /etc/nginx/rewrite
-            [ ! -f "/etc/nginx/rewrite/$DOMAIN.conf" ] && touch "/etc/nginx/rewrite/$DOMAIN.conf" 2>/dev/null || true
+            NGINX_USER_DIR="/etc/nginx/conf.d/$USERNAME"
+            mkdir -p /etc/nginx/conf.d "$NGINX_USER_DIR" /etc/nginx/sites-available /etc/nginx/sites-enabled
+            for inc_ext in rewrite custom1 custom2 custom3 custom4; do
+                [ ! -f "$NGINX_USER_DIR/$DOMAIN.$inc_ext.inc" ] && touch "$NGINX_USER_DIR/$DOMAIN.$inc_ext.inc" 2>/dev/null || true
+            done
             rm -f /etc/nginx/sites-enabled/default 2>/dev/null || true
             if [ -f "$WPC_DIR/templates/vhost_nginx/default.tpl" ]; then
                     # Tạo thư mục tạm và session riêng cho user nếu chưa có
@@ -629,7 +632,9 @@ EOF
                         -e "s|{{SSL_CERT}}|$SSL_CERT|g" \
                         -e "s|{{SSL_KEY}}|$SSL_KEY|g" \
                         -e "s/{{RATE_LIMIT}}/$VHOST_RATE/g" \
-                        "$WPC_DIR/templates/vhost_nginx/default.tpl" > "/etc/nginx/conf.d/$DOMAIN.conf"
+                        "$WPC_DIR/templates/vhost_nginx/default.tpl" > "$NGINX_USER_DIR/$DOMAIN.conf"
+                    rm -f "/etc/nginx/conf.d/$DOMAIN.conf" 2>/dev/null || true
+                    ln -sf "$NGINX_USER_DIR/$DOMAIN.conf" "/etc/nginx/conf.d/$DOMAIN.conf"
 
                     # Kiểm tra tính tương thích QUIC / HTTP3 và HTTP2 với phiên bản Nginx hiện tại
                     HAS_HTTP3=0

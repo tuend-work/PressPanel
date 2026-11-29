@@ -504,10 +504,21 @@ async def create_website_backup(
             vhost_candidates = []
             if webserver == "ols":
                 vhost_candidates.append((f"/usr/local/lsws/conf/vhosts/{domain_name}/vhconf.conf", "ols_vhconf.conf"))
+                ols_user_dir = f"/usr/local/lsws/{isolated_user}"
+                if os.path.isdir(ols_user_dir):
+                    dst_ols_cluster = os.path.join(meta_dir, "ols_user_conf")
+                    subprocess.run(["sudo", "cp", "-a", ols_user_dir, dst_ols_cluster], check=False)
+                    has_vhost = True
             else:
+                vhost_candidates.append((f"/etc/nginx/conf.d/{isolated_user}/{domain_name}.conf", "nginx_vhost.conf"))
                 vhost_candidates.append((f"/etc/nginx/sites-available/{domain_name}.conf", "nginx_vhost.conf"))
                 pver = str(dom_dict.get("php_version") or "8.2")
                 vhost_candidates.append((f"/etc/php/{pver}/fpm/users/{isolated_user}.conf", "php_fpm_pool.conf"))
+                ngx_user_dir = f"/etc/nginx/conf.d/{isolated_user}"
+                if os.path.isdir(ngx_user_dir):
+                    dst_ngx_cluster = os.path.join(meta_dir, "nginx_user_conf")
+                    subprocess.run(["sudo", "cp", "-a", ngx_user_dir, dst_ngx_cluster], check=False)
+                    has_vhost = True
             for src_path, dst_name in vhost_candidates:
                 raw = _read_file_sudo(src_path)
                 if raw:
@@ -934,14 +945,28 @@ async def restore_website_backup(
                 ols_vh = os.path.join(extract_target, "meta", "vhost", "ols_vhconf.conf")
                 ngx_vh = os.path.join(extract_target, "meta", "vhost", "nginx_vhost.conf")
                 fpm_vh = os.path.join(extract_target, "meta", "vhost", "php_fpm_pool.conf")
-                if ws == "ols" and os.path.exists(ols_vh):
-                    dst = f"/usr/local/lsws/conf/vhosts/{domain_name}/vhconf.conf"
-                    subprocess.run(["sudo", "cp", "-f", ols_vh, dst], check=False)
+                ols_cluster = os.path.join(extract_target, "meta", "ols_user_conf")
+                ngx_cluster = os.path.join(extract_target, "meta", "nginx_user_conf")
+                if ws == "ols":
+                    if os.path.isdir(ols_cluster):
+                        dst_u = f"/usr/local/lsws/{isolated_user}"
+                        subprocess.run(["sudo", "mkdir", "-p", dst_u], check=False)
+                        subprocess.run(["sudo", "cp", "-af", f"{ols_cluster}/.", dst_u], check=False)
+                    if os.path.exists(ols_vh):
+                        dst = f"/usr/local/lsws/conf/vhosts/{domain_name}/vhconf.conf"
+                        subprocess.run(["sudo", "mkdir", "-p", os.path.dirname(dst)], check=False)
+                        subprocess.run(["sudo", "cp", "-f", ols_vh, dst], check=False)
                     subprocess.run(["sudo", "pkill", "-9", "-u", isolated_user, "-f", "lsphp"], check=False)
                     subprocess.run(["sudo", "/usr/local/lsws/bin/lswsctrl", "restart"], check=False)
                 elif ws == "nginx":
-                    if os.path.exists(ngx_vh):
-                        subprocess.run(["sudo", "cp", "-f", ngx_vh, f"/etc/nginx/sites-available/{domain_name}.conf"], check=False)
+                    if os.path.isdir(ngx_cluster):
+                        dst_u = f"/etc/nginx/conf.d/{isolated_user}"
+                        subprocess.run(["sudo", "mkdir", "-p", dst_u], check=False)
+                        subprocess.run(["sudo", "cp", "-af", f"{ngx_cluster}/.", dst_u], check=False)
+                        if os.path.exists(f"{dst_u}/{domain_name}.conf"):
+                            subprocess.run(["sudo", "ln", "-sf", f"{dst_u}/{domain_name}.conf", f"/etc/nginx/conf.d/{domain_name}.conf"], check=False)
+                    elif os.path.exists(ngx_vh):
+                        subprocess.run(["sudo", "cp", "-f", ngx_vh, f"/etc/nginx/conf.d/{domain_name}.conf"], check=False)
                     if os.path.exists(fpm_vh):
                         pver = str(dom_cfg.get("php_version") or bk_dict.get("php_version") or "8.2")
                         subprocess.run(["sudo", "cp", "-f", fpm_vh, f"/etc/php/{pver}/fpm/users/{isolated_user}.conf"], check=False)
