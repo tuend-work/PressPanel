@@ -71,8 +71,8 @@
         }
     </script>
     <!-- Design Tokens & Core Component Styles -->
-    <link rel="stylesheet" href="/static/css/tokens.css?v=0.8.3">
-    <link rel="stylesheet" href="/static/css/components.css?v=0.8.3">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=0.8.4">
+    <link rel="stylesheet" href="/static/css/components.css?v=0.8.4">
     <!-- Vue 3 CDN (Chạy trực tiếp không cần build npm) -->
     <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
     <!-- Lucide Icons -->
@@ -86,10 +86,10 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <!-- PressPanel Core UI Library -->
-    <script src="/static/components/ui/primitives.js?v=0.8.3"></script>
-    <script src="/static/components/ui/forms.js?v=0.8.3"></script>
-    <script src="/static/components/ui/overlays.js?v=0.8.3"></script>
-    <script src="/static/components/ui/index.js?v=0.8.3"></script>
+    <script src="/static/components/ui/primitives.js?v=0.8.4"></script>
+    <script src="/static/components/ui/forms.js?v=0.8.4"></script>
+    <script src="/static/components/ui/overlays.js?v=0.8.4"></script>
+    <script src="/static/components/ui/index.js?v=0.8.4"></script>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.min.css">
     <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.min.js"></script>
@@ -579,7 +579,7 @@
                 'firewall.html', 'backups.html', 'cloudflare.html'
             ];
             try {
-                const assetVer = '0.8.3_' + Date.now();
+                const assetVer = '0.8.4_' + Date.now();
                 const [viewContents, modalsHtml] = await Promise.all([
                     Promise.all(viewFiles.map(f => fetch('/static/views/' + f + '?v=' + assetVer).then(r => r.text()))),
                     fetch('/static/modals/modals.html?v=' + assetVer).then(r => r.text())
@@ -2643,11 +2643,52 @@ geo $limit_rate {
                     }
                     const w = 500;
                     const step = w / Math.max(1, (dataPoints.length - 1));
-                    return dataPoints.map((val, idx) => {
-                        const x = (idx * step).toFixed(1);
-                        const y = (95 - (Math.min(maxVal, Math.max(0, val)) / Math.max(1, maxVal)) * 90).toFixed(1);
-                        return (idx === 0 ? 'M' : 'L') + ` ${x} ${y}`;
-                    }).join(' ');
+                    const pts = dataPoints.map((val, idx) => ({
+                        x: idx * step,
+                        y: 95 - (Math.min(maxVal, Math.max(0, val)) / Math.max(1, maxVal)) * 90
+                    }));
+                    if (pts.length === 1) return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+                    if (pts.length === 2) {
+                        return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)} L ${pts[1].x.toFixed(1)} ${pts[1].y.toFixed(1)}`;
+                    }
+                    // Monotone cubic spline (Fritsch-Carlson) prevents overshoot & smooths spikes
+                    const n = pts.length;
+                    const d = [];
+                    const m = new Array(n).fill(0);
+                    for (let i = 0; i < n - 1; i++) {
+                        const dx = pts[i + 1].x - pts[i].x;
+                        d.push(dx !== 0 ? (pts[i + 1].y - pts[i].y) / dx : 0);
+                    }
+                    m[0] = d[0];
+                    m[n - 1] = d[n - 2];
+                    for (let i = 1; i < n - 1; i++) {
+                        m[i] = d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2;
+                    }
+                    for (let i = 0; i < n - 1; i++) {
+                        if (d[i] === 0) {
+                            m[i] = 0;
+                            m[i + 1] = 0;
+                        } else {
+                            const a = m[i] / d[i];
+                            const b = m[i + 1] / d[i];
+                            const s = a * a + b * b;
+                            if (s > 9) {
+                                const tau = 3 / Math.sqrt(s);
+                                m[i] = tau * a * d[i];
+                                m[i + 1] = tau * b * d[i];
+                            }
+                        }
+                    }
+                    let path = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+                    for (let i = 0; i < n - 1; i++) {
+                        const dx = (pts[i + 1].x - pts[i].x) / 3;
+                        const cp1x = (pts[i].x + dx).toFixed(1);
+                        const cp1y = Math.min(95, Math.max(5, pts[i].y + m[i] * dx)).toFixed(1);
+                        const cp2x = (pts[i + 1].x - dx).toFixed(1);
+                        const cp2y = Math.min(95, Math.max(5, pts[i + 1].y - m[i + 1] * dx)).toFixed(1);
+                        path += ` C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${pts[i + 1].x.toFixed(1)} ${pts[i + 1].y.toFixed(1)}`;
+                    }
+                    return path;
                 };
 
                 const generateSvgAreaPath = (dataPoints, customMax = null) => {

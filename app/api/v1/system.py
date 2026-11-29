@@ -18,6 +18,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/system", tags=["System Status"])
 
 _prev_net = {"bytes_sent": 0, "bytes_recv": 0, "packets_sent": 0, "packets_recv": 0, "time": 0.0}
+_CPU_SAMPLE_CACHE = {"ts": 0.0, "val": None}
 
 # Bộ đệm lưu trữ mẫu dữ liệu chuỗi thời gian thực (Time-series Metric Store)
 # Cấu trúc: target_key -> list of dicts: [{"t": timestamp, "cpu": float, "ram": int, "disk": float, ...}]
@@ -51,13 +52,24 @@ def get_system_stats():
     cpu_cores = os.cpu_count() or 1
     load_percent = min(100.0, round((load1 / cpu_cores) * 100, 1)) if cpu_cores else 0.0
 
-    # 2. CPU Usage thực tế từ psutil (nếu có) hoặc tính từ load
+    # 2. CPU Usage thực tế từ psutil (cache >= 1.5s & làm mượt EMA tránh spike giả khi nhiều API gọi trùng)
     cpu_percent = load_percent
     try:
         import psutil
-        real_cpu = psutil.cpu_percent(interval=None)
-        if real_cpu >= 0:
-            cpu_percent = round(real_cpu, 1)
+        now_mono = time.monotonic()
+        cached_val = _CPU_SAMPLE_CACHE.get("val")
+        if cached_val is not None and (now_mono - _CPU_SAMPLE_CACHE["ts"]) < 1.5:
+            cpu_percent = cached_val
+        else:
+            real_cpu = psutil.cpu_percent(interval=None)
+            if real_cpu >= 0:
+                if cached_val is not None and (now_mono - _CPU_SAMPLE_CACHE["ts"]) <= 10.0:
+                    smoothed = round(0.6 * real_cpu + 0.4 * cached_val, 1)
+                else:
+                    smoothed = round(real_cpu, 1)
+                _CPU_SAMPLE_CACHE["ts"] = now_mono
+                _CPU_SAMPLE_CACHE["val"] = smoothed
+                cpu_percent = smoothed
     except Exception:
         pass
 
@@ -1036,8 +1048,21 @@ async def get_resource_monitor(
         time_labels.append(lbl)
 
         if idx == 0:
-            # Điểm hiện tại: Là số đo thực tế tức thời hiện tại
-            c_val = round(base_cpu, 1)
+            # Điểm hiện tại: Làm mượt với các mẫu mới nhất (SQLite trong cửa sổ hiện tại hoặc mẫu live gần nhất)
+            recent_mem = [s["cpu"] for s in history[-4:] if (now_ts - s["t"]) <= 35.0]
+            if time_range not in ("1m", "15m", "30m"):
+                matched_db_now = [r for r in db_metrics_rows if r["ts"] and abs(int(r["ts"]) - t_point_ts) <= half_window]
+                if matched_db_now:
+                    db_cpus = [r["cpu_pct"] for r in matched_db_now] + [base_cpu]
+                    c_val = round(sum(db_cpus) / len(db_cpus), 1)
+                elif recent_mem:
+                    c_val = round(sum(recent_mem) / len(recent_mem), 1)
+                else:
+                    c_val = round(base_cpu, 1)
+            elif recent_mem:
+                c_val = round(sum(recent_mem) / len(recent_mem), 1)
+            else:
+                c_val = round(base_cpu, 1)
             r_mb = base_ram_mb
             d_gb = round(base_disk_gb, 2)
             b_in = round(base_bw_in, 1)
