@@ -9897,6 +9897,12 @@ if ($host ~* ^www\\.(.*)$) {
                     if (ws === 'nginx') {
                         if (preset === 'wordpress') {
                             snippet = `# WordPress Permalink Rewrite (Nginx)\nrewrite ^/wp-admin$ /wp-admin/ permanent;\nif (!-e $request_filename) {\n    rewrite ^/(.*)$ /index.php?$1 last;\n}`;
+                        } else if (preset === 'wordpress_subfolder') {
+                            const subIn = prompt('Nhập tên thư mục con chứa WordPress (vd: blog hoặc shop/wp):', 'blog');
+                            if (!subIn) return;
+                            const cleanSub = subIn.trim().replace(/^\/+|\/+$/g, '');
+                            if (!cleanSub) return;
+                            snippet = `# WordPress Subfolder Rewrite: /${cleanSub}/\nlocation /${cleanSub}/ {\n    try_files $uri $uri/ /${cleanSub}/index.php?$args;\n}`;
                         } else if (preset === 'laravel') {
                             snippet = `# Laravel Public Rewrite (Nginx)\nlocation / {\n    try_files /public$uri /public$uri/ /public/index.php?$query_string;\n}`;
                         } else if (preset === 'spa') {
@@ -9907,6 +9913,15 @@ if ($host ~* ^www\\.(.*)$) {
                         const base = cleanSub ? `/${cleanSub}/` : '/';
                         if (preset === 'wordpress') {
                             snippet = `# BEGIN WordPress\n<IfModule mod_rewrite.c>\nRewriteEngine On\nRewriteBase ${base}\nRewriteRule ^index\\.php$ - [L]\nRewriteCond %{REQUEST_FILENAME} !-f\nRewriteCond %{REQUEST_FILENAME} !-d\nRewriteRule . ${base}index.php [L]\n</IfModule>\n# END WordPress`;
+                        } else if (preset === 'wordpress_subfolder') {
+                            let sub = cleanSub;
+                            if (!sub) {
+                                const subIn = prompt('Nhập tên thư mục con chứa WordPress (vd: blog):', 'blog');
+                                if (!subIn) return;
+                                sub = subIn.trim().replace(/^\/+|\/+$/g, '');
+                            }
+                            const subBase = sub ? `/${sub}/` : '/';
+                            snippet = `# BEGIN WordPress (${subBase})\n<IfModule mod_rewrite.c>\nRewriteEngine On\nRewriteBase ${subBase}\nRewriteRule ^index\\.php$ - [L]\nRewriteCond %{REQUEST_FILENAME} !-f\nRewriteCond %{REQUEST_FILENAME} !-d\nRewriteRule . ${subBase}index.php [L]\n</IfModule>\n# END WordPress`;
                         } else if (preset === 'laravel') {
                             snippet = `# Laravel Public Redirect (.htaccess)\n<IfModule mod_rewrite.c>\n    RewriteEngine On\n    RewriteRule ^(.*)$ public/$1 [L]\n</IfModule>`;
                         } else if (preset === 'spa') {
