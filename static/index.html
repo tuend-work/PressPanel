@@ -7588,6 +7588,62 @@ if ($host ~* ^www\\.(.*)$) {
                     }
                 };
 
+                const revealedDbIds = ref([]);
+                const toggleRevealDbPassword = (db) => {
+                    if (!db) return;
+                    if (revealedDbIds.value.includes(db.id)) {
+                        revealedDbIds.value = revealedDbIds.value.filter(id => id !== db.id);
+                    } else {
+                        revealedDbIds.value = [...revealedDbIds.value, db.id];
+                    }
+                };
+                const copyDbPassword = (db) => {
+                    if (!db || !db.db_password) {
+                        showAlert('Chưa có mật khẩu lưu cho DB này (bạn có thể bấm Password để đặt mới).');
+                        return;
+                    }
+                    copyToClipboard(db.db_password);
+                };
+                const handleDbPermission = async (db) => {
+                    const perm = prompt(`Nhập quyền truy cập Host cho ${db.db_user} (${db.db_name}):\n- Nhập localhost (chỉ nội bộ máy chủ)\n- Nhập % (cho phép mọi IP)\n- Hoặc nhập địa chỉ IP cụ thể:`, db.location === 'Everyone (%)' ? '%' : 'localhost');
+                    if (perm === null) return;
+                    try {
+                        const res = await api(`/databases/${db.id}/permission`, 'POST', { permission: perm.trim() || 'localhost' });
+                        if (res && res.status === 'ok') {
+                            showAlert(res.message);
+                            await fetchDatabasesList();
+                        }
+                    } catch (e) {
+                        showAlert('Lỗi cập nhật Permission: ' + (e.message || e));
+                    }
+                };
+                const handleDbTools = async (db) => {
+                    if (!confirm(`Tối ưu hóa & tự động sửa chữa bảng cho database ${db.db_name}?`)) return;
+                    try {
+                        const res = await api(`/databases/${db.id}/optimize`, 'POST');
+                        if (res && res.status === 'ok') showAlert(res.message);
+                    } catch (e) {
+                        showAlert('Lỗi Tools: ' + (e.message || e));
+                    }
+                };
+                const handleChangeDbPassword = async (db) => {
+                    const newPw = prompt(`Nhập mật khẩu mới cho user ${db.db_user} (${db.db_name}):`, '');
+                    if (!newPw) return;
+                    try {
+                        const res = await api('/databases/mysql-users/password', 'POST', {
+                            username: db.db_user,
+                            host: 'localhost',
+                            new_password: newPw
+                        });
+                        if (res && res.status === 'ok') {
+                            showAlert(res.message);
+                            await fetchDatabasesList();
+                        }
+                    } catch (e) {
+                        showAlert('Lỗi đổi mật khẩu: ' + (e.message || e));
+                    }
+                };
+
                 const syncMysqlFromServer = async () => {
                     syncingMysqlDbs.value = true;
                     try {
@@ -11414,6 +11470,7 @@ if ($host ~* ^www\\.(.*)$) {
                     selectedDbIds, isAllDbsSelected, toggleSelectAllDbs, filteredDatabases, fetchDatabasesList,
                     mysqlSubTab, mysqlUsersList, loadingMysqlUsers, showCreateMysqlUserModal, mysqlUserForm,
                     mysqlUserPrefix, filteredMysqlDbsForUserModal, onMysqlUserDomainChange, syncingMysqlDbs, lastSyncMysqlResult,
+                    revealedDbIds, toggleRevealDbPassword, copyDbPassword, handleDbPermission, handleDbTools, handleChangeDbPassword,
                     syncMysqlFromServer, fetchMysqlUsers, openCreateMysqlUserModal, submitCreateMysqlUser, changeMysqlUserPassword, deleteMysqlUser,
                     showAddDbModal, creatingDb, newDb, openAddDbModal, handleCreateDatabase, handleDeleteDatabase, handleBackupDatabase,
                     showRootPasswordModal, updatingRootPassword, rootPasswordForm, handleUpdateRootPassword,

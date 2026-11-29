@@ -54,10 +54,23 @@ class RedisUserApplyWpRequest(BaseModel):
     domain_name: Optional[str] = None
     target_user: Optional[str] = None
 
+async def _ensure_db_extra_cols(db):
+    try:
+        cur = await db.execute("PRAGMA table_info(databases)")
+        cols = {r[1] for r in await cur.fetchall()}
+        for cname, cdef in [("db_password", "TEXT DEFAULT ''"), ("db_host", "TEXT DEFAULT 'Localhost'")]:
+            if cname not in cols:
+                await db.execute(f"ALTER TABLE databases ADD COLUMN {cname} {cdef}")
+        await db.commit()
+    except Exception:
+        pass
+
+
 @router.get("/")
 async def list_databases(db_type: str = "all", current_user: dict = Depends(get_current_user)):
     """Trả về danh sách database hỗ trợ đa loại (MySQL, SQLServer, MongoDB, Redis, PgSQL) kèm phân quyền RBAC"""
     db = await get_db_connection()
+    await _ensure_db_extra_cols(db)
     try:
         # 1. Lọc theo RBAC (3 cấp: admin, user, application)
         if current_user["role"] == "admin":
@@ -108,6 +121,8 @@ async def list_databases(db_type: str = "all", current_user: dict = Depends(get_
                     "user_id": d["user_id"],
                     "db_name": d["db_name"],
                     "db_user": d["db_user"],
+                    "db_password": d.get("db_password") or "",
+                    "location": d.get("db_host") or "Localhost",
                     "db_type": d_type,
                     "domain_id": d.get("domain_id"),
                     "domain_name": d.get("domain_name") or "Chưa gán",
@@ -412,11 +427,12 @@ FLUSH PRIVILEGES;
                 )
 
     # 3. Lưu vào CSDL SQLite Panel
+    await _ensure_db_extra_cols(db)
     try:
         cursor = await db.execute("""
-            INSERT INTO databases (user_id, db_name, db_user, db_type, domain_id, charset, description, backup_enabled)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 0)
-        """, (target_owner_id, clean_name, clean_user, req.db_type, effective_domain_id, req.charset, req.description))
+            INSERT INTO databases (user_id, db_name, db_user, db_password, db_host, db_type, domain_id, charset, description, backup_enabled)
+            VALUES (?, ?, ?, ?, 'Localhost', ?, ?, ?, ?, 0)
+        """, (target_owner_id, clean_name, clean_user, req.password, req.db_type, effective_domain_id, req.charset, req.description))
         await db.commit()
         db_id = cursor.lastrowid
     except Exception as e:
@@ -1387,7 +1403,83 @@ async def change_mysql_user_password(req: MysqlUserPasswordReq, current_user: di
     res = subprocess.run(["sudo", "mysql", "-e", sql], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=20)
     if res.returncode != 0:
         raise HTTPException(status_code=500, detail=f"Không thể đổi mật khẩu: {res.stderr.strip()}")
+    db2 = await get_db_connection()
+    try:
+        await _ensure_db_extra_cols(db2)
+        await db2.execute("UPDATE databases SET db_password = ? WHERE db_user = ?", (pw, uname))
+        await db2.commit()
+    finally:
+        await db2.close()
     return {"status": "ok", "message": f"Đã đổi mật khẩu cho '{uname}'@'{uhost}' thành công!"}
+
+
+class DbPermissionReq(BaseModel):
+    permission: str = "localhost"  # 'localhost' | '%' | custom IP
+
+
+@router.post("/{db_id}/permission")
+async def update_db_permission(db_id: int, req: DbPermissionReq, current_user: dict = Depends(get_current_user)):
+    """Cập nhật quyền truy cập host cho Database User (Localhost / Everyone % / IP)."""
+    perm = (req.permission or "localhost").strip()
+    if perm.lower() == "localhost":
+        perm = "localhost"
+    elif perm == "%":
+        perm = "%"
+    elif not re.match(r"^[0-9.%]+$", perm):
+        raise HTTPException(status_code=400, detail="Giá trị Permission không hợp lệ (dùng localhost, % hoặc IP)!")
+
+    db = await get_db_connection()
+    await _ensure_db_extra_cols(db)
+    try:
+        is_admin, allowed_dbs, _ = await _get_allowed_db_scope(db, current_user)
+        cur = await db.execute("SELECT id, db_name, db_user, COALESCE(db_password, '') as db_password FROM databases WHERE id = ?", (db_id,))
+        row = await cur.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Không tìm thấy database!")
+        if not is_admin and row["db_name"] not in (allowed_dbs or set()):
+            raise HTTPException(status_code=403, detail="Bạn không có quyền chỉnh sửa database này!")
+
+        uname = row["db_user"]
+        dname = row["db_name"]
+        pw = row["db_password"] or ""
+        if perm != "localhost" and uname:
+            esc_pw = pw.replace("'", "\\'")
+            if esc_pw:
+                sql = f"CREATE USER IF NOT EXISTS '{uname}'@'{perm}' IDENTIFIED BY '{esc_pw}'; GRANT ALL PRIVILEGES ON `{dname}`.* TO '{uname}'@'{perm}'; FLUSH PRIVILEGES;"
+            else:
+                sql = f"GRANT ALL PRIVILEGES ON `{dname}`.* TO '{uname}'@'{perm}'; FLUSH PRIVILEGES;"
+            subprocess.run(["sudo", "mysql", "-e", sql], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+
+        loc_label = "Localhost" if perm == "localhost" else ("Everyone (%)" if perm == "%" else perm)
+        await db.execute("UPDATE databases SET db_host = ? WHERE id = ?", (loc_label, db_id))
+        await db.commit()
+        return {"status": "ok", "location": loc_label, "message": f"Đã cập nhật quyền truy cập '{loc_label}' cho {dname}!"}
+    finally:
+        await db.close()
+
+
+@router.post("/{db_id}/optimize")
+async def optimize_database_tables(db_id: int, current_user: dict = Depends(get_current_user)):
+    """Tối ưu hóa & tự động sửa chữa bảng của Database."""
+    db = await get_db_connection()
+    try:
+        is_admin, allowed_dbs, _ = await _get_allowed_db_scope(db, current_user)
+        cur = await db.execute("SELECT id, db_name FROM databases WHERE id = ?", (db_id,))
+        row = await cur.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Không tìm thấy database!")
+        if not is_admin and row["db_name"] not in (allowed_dbs or set()):
+            raise HTTPException(status_code=403, detail="Bạn không có quyền thao tác với database này!")
+        dname = row["db_name"]
+        res = subprocess.run(
+            ["sudo", "mysqlcheck", "--optimize", "--auto-repair", dname],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=60,
+        )
+        if res.returncode != 0:
+            raise HTTPException(status_code=500, detail=f"Lỗi tối ưu DB: {res.stderr.strip()}")
+        return {"status": "ok", "message": f"Đã tối ưu hóa & kiểm tra toàn vẹn các bảng của {dname}!"}
+    finally:
+        await db.close()
 
 
 @router.delete("/mysql-users/{username}")
