@@ -35,6 +35,7 @@ from app.api.v1.backups import router as backups_router
 from app.api.v1.cloudflare import router as cloudflare_router, start_cloudflare_fail2ban_sync_worker
 from app.services.metrics_collector import start_metrics_collector
 from app.services.mysql_controller import start_mysql_controller_worker
+from app.services.cloud_backup import run_due_backup_schedules_loop
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -46,11 +47,14 @@ async def lifespan(app: FastAPI):
     mysql_controller_task = asyncio.create_task(start_mysql_controller_worker())
     # Khởi động tiến trình ngầm đồng bộ Fail2ban -> Cloudflare
     cf_sync_task = asyncio.create_task(start_cloudflare_fail2ban_sync_worker())
+    # Khởi động tiến trình ngầm thực thi Lịch Sao Lưu Tự Động
+    backup_scheduler_task = asyncio.create_task(run_due_backup_schedules_loop())
     yield
     # Tắt dịch vụ: cleanup nếu cần
     metrics_task.cancel()
     mysql_controller_task.cancel()
     cf_sync_task.cancel()
+    backup_scheduler_task.cancel()
 
 _ENABLE_DOCS = os.getenv("PRESSPANEL_DEV_DOCS") == "1" or CONF_DATA.get("enable_docs", "0") in ("1", "true", "yes")
 
