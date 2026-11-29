@@ -376,7 +376,11 @@ def get_system_stats():
 
 @router.get("/status")
 async def system_status(current_user: dict = Depends(get_current_user)):
+    from app.services.realtime_metrics import get_realtime_snapshot, get_users_realtime_usage
+    snap = await get_realtime_snapshot()
     stats = get_system_stats()
+    if platform.system() == "Linux" and snap.get("server_cpu_pct") is not None:
+        stats["cpu"]["percent"] = snap["server_cpu_pct"]
     role = current_user.get("role", "user")
     user_id = current_user.get("id")
     username = current_user.get("username", "")
@@ -454,10 +458,9 @@ async def system_status(current_user: dict = Depends(get_current_user)):
         query_users = valid_users if valid_users else [u for u in target_users if u]
 
         # ----------------------------------------------------
-        # 1. ĐO LƯỜNG TIẾN TRÌNH THỰC TẾ (REAL-TIME DELTA CPU % & RAM RSS)
+        # 1. ĐO LƯỜNG TIẾN TRÌNH THỰC TẾ (SINGLE SNAPSHOT HUB)
         # ----------------------------------------------------
-        status_cache_key = f"status:{role}:{user_id}:{current_user.get('web_domain_id') or 0}"
-        real_cpu_pct, real_rss_bytes, active_pids = await _measure_realtime_users_cpu_rss(query_users, status_cache_key)
+        real_cpu_pct, real_rss_bytes, _hub_cg_mem, active_pids = await get_users_realtime_usage(query_users)
 
         # ----------------------------------------------------
         # 2. KIỂM TRA CGROUP V2 & TỰ ĐỘNG GẮN PID VÀO CGROUPS NẾU CHƯA CÓ
@@ -809,8 +812,12 @@ async def get_resource_monitor(
             target_label = f"User: {sel_u['username']}"
             target_scope = "user"
 
-    # 3. Lấy thông số thực tế hiện tại
+    # 3. Lấy thông số thực tế hiện tại từ Single Snapshot Hub
+    from app.services.realtime_metrics import get_realtime_snapshot, get_users_realtime_usage
+    snap = await get_realtime_snapshot()
     stats = get_system_stats()
+    if platform.system() == "Linux" and snap.get("server_cpu_pct") is not None:
+        stats["cpu"]["percent"] = snap["server_cpu_pct"]
     cpu_cores = stats["cpu_cores"]
 
     # Thu thập danh sách Linux users và thư mục để đo lường tài nguyên thực tế
@@ -912,8 +919,9 @@ async def get_resource_monitor(
         query_sys_users = valid_sys_users if valid_sys_users else [u for u in target_system_users if u]
 
         if query_sys_users:
-            mon_cache_key = f"monitor:{target_scope}:{target_domain_id or target_user_id or current_uid}"
-            real_user_cpu_pct, real_user_rss_bytes, active_user_pids = await _measure_realtime_users_cpu_rss(query_sys_users, mon_cache_key)
+            real_user_cpu_pct, real_user_rss_bytes, _hub_cg_mem2, active_user_pids = await get_users_realtime_usage(query_sys_users)
+            if _hub_cg_mem2 > cgroup_mem_bytes:
+                cgroup_mem_bytes = _hub_cg_mem2
 
         # Quét Cgroup v2 memory
         for su in query_sys_users:
@@ -1093,21 +1101,24 @@ async def get_resource_monitor(
         time_labels.append(lbl)
 
         if idx == 0:
-            # Điểm hiện tại: Làm mượt với các mẫu mới nhất (SQLite trong cửa sổ hiện tại hoặc mẫu live gần nhất)
-            recent_mem = [s["cpu"] for s in history[-4:] if (now_ts - s["t"]) <= 35.0]
-            if time_range not in ("1m", "15m", "30m"):
-                matched_db_now = [r for r in db_metrics_rows if r["ts"] and abs(int(r["ts"]) - t_point_ts) <= half_window]
-                if matched_db_now:
-                    db_cpus = [r["cpu_pct"] for r in matched_db_now] + [base_cpu]
-                    c_val = round(sum(db_cpus) / len(db_cpus), 1)
+            # Điểm hiện tại: Nếu ở chế độ realtime 1m thì dùng trực tiếp base_cpu từ Single Snapshot Hub để khớp 100% với Topbar & Bảng Websites
+            if time_range == "1m":
+                c_val = round(base_cpu, 1)
+            else:
+                recent_mem = [s["cpu"] for s in history[-4:] if (now_ts - s["t"]) <= 35.0]
+                if time_range not in ("1m", "15m", "30m"):
+                    matched_db_now = [r for r in db_metrics_rows if r["ts"] and abs(int(r["ts"]) - t_point_ts) <= half_window]
+                    if matched_db_now:
+                        db_cpus = [r["cpu_pct"] for r in matched_db_now] + [base_cpu]
+                        c_val = round(sum(db_cpus) / len(db_cpus), 1)
+                    elif recent_mem:
+                        c_val = round(sum(recent_mem) / len(recent_mem), 1)
+                    else:
+                        c_val = round(base_cpu, 1)
                 elif recent_mem:
                     c_val = round(sum(recent_mem) / len(recent_mem), 1)
                 else:
                     c_val = round(base_cpu, 1)
-            elif recent_mem:
-                c_val = round(sum(recent_mem) / len(recent_mem), 1)
-            else:
-                c_val = round(base_cpu, 1)
             r_mb = base_ram_mb
             d_gb = round(base_disk_gb, 2)
             b_in = round(base_bw_in, 1)

@@ -71,8 +71,8 @@
         }
     </script>
     <!-- Design Tokens & Core Component Styles -->
-    <link rel="stylesheet" href="/static/css/tokens.css?v=0.9.5">
-    <link rel="stylesheet" href="/static/css/components.css?v=0.9.5">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=0.9.7">
+    <link rel="stylesheet" href="/static/css/components.css?v=0.9.7">
     <!-- Vue 3 CDN (Chạy trực tiếp không cần build npm) -->
     <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
     <!-- Lucide Icons -->
@@ -86,10 +86,10 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <!-- PressPanel Core UI Library -->
-    <script src="/static/components/ui/primitives.js?v=0.9.5"></script>
-    <script src="/static/components/ui/forms.js?v=0.9.5"></script>
-    <script src="/static/components/ui/overlays.js?v=0.9.5"></script>
-    <script src="/static/components/ui/index.js?v=0.9.5"></script>
+    <script src="/static/components/ui/primitives.js?v=0.9.7"></script>
+    <script src="/static/components/ui/forms.js?v=0.9.7"></script>
+    <script src="/static/components/ui/overlays.js?v=0.9.7"></script>
+    <script src="/static/components/ui/index.js?v=0.9.7"></script>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.min.css">
     <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.min.js"></script>
@@ -588,7 +588,7 @@
                 'firewall.html', 'backups.html', 'cloudflare.html', 'logs.html'
             ];
             try {
-                const assetVer = '0.9.5_' + Date.now();
+                const assetVer = '0.9.7_' + Date.now();
                 const [viewContents, modalsHtml] = await Promise.all([
                     Promise.all(viewFiles.map(f => fetch('/static/views/' + f + '?v=' + assetVer).then(r => r.text()))),
                     fetch('/static/modals/modals.html?v=' + assetVer).then(r => r.text())
@@ -9844,20 +9844,25 @@ if ($host ~* ^www\\.(.*)$) {
                         fetchSystemWebsites();
                     }
                     refreshLucideIcons();
-                    // Tự động làm mới số liệu và kiểm tra task chạy ngầm mỗi 3 giây
-                    timer = setInterval(() => {
-                        if (token.value) {
-                            fetchSystemStatus(); // Cập nhật live tài nguyên CPU, RAM, Disk trên Header
+                    // Tự động làm mới số liệu đồng bộ trong cùng 1 nhịp mỗi 3 giây
+                    let isPollingTick = false;
+                    timer = setInterval(async () => {
+                        if (!token.value || isPollingTick) return;
+                        isPollingTick = true;
+                        try {
+                            const jobs = [fetchSystemStatus(), fetchTasks()];
                             if (currentTab.value === 'domains') {
-                                fetchDomains();
+                                jobs.push(fetchDomains());
                             }
                             if (currentTab.value === 'monitoring' && !loadingMonitor.value) {
-                                fetchResourceMonitorData();
+                                jobs.push(fetchResourceMonitorData());
                             }
                             if (currentTab.value === 'apps' && (runningTasks.value.length > 0 || activeInstallingAppIds.value.length > 0)) {
-                                fetchAppsList();
+                                jobs.push(fetchAppsList());
                             }
-                            fetchTasks();
+                            await Promise.allSettled(jobs);
+                        } finally {
+                            isPollingTick = false;
                         }
                     }, 3000);
 

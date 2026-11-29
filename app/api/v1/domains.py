@@ -553,53 +553,19 @@ async def list_domains(current_user: dict = Depends(get_current_user)):
     rows = await cursor.fetchall()
     await db.close()
 
-    # Thu thập thống kê tiến trình thực tế trên Linux theo delta thời gian thực (/proc + cgroup cpu.stat)
-    global _DOMAIN_CPU_PREV_STATE
-    user_proc_stats = {}  # { username: {"cpu": 0.0, "rss_bytes": 0} }
+    # Thu thập thống kê tiến trình thực tế từ Single Snapshot Hub (đồng bộ 100% với Topbar & Resource Monitor)
+    user_proc_stats = {}  # { username: {"cpu": 0.0, "rss_bytes": 0, "cgroup_mem_bytes": 0} }
 
     if platform.system() == "Linux" and rows:
         try:
-            domain_targets = {
-                domain_to_linux_user(r_item["domain_name"]): (r_item["user_id"] or 1)
-                for r_item in rows
-            }
-            now_mono = time.monotonic()
-            prev_snap = _DOMAIN_CPU_PREV_STATE
-            if prev_snap is None or (now_mono - prev_snap["ts"]) < 0.15 or (now_mono - prev_snap["ts"]) > 15.0:
-                prev_snap = _sample_linux_domain_metrics(domain_targets)
-                await asyncio.sleep(0.2)
-
-            curr_snap = _sample_linux_domain_metrics(domain_targets)
-            _DOMAIN_CPU_PREV_STATE = curr_snap
-
-            dt = max(0.05, curr_snap["ts"] - prev_snap["ts"])
-            clk_tck = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
-            max_cpu_total = float((os.cpu_count() or 1) * 100)
-
-            ticks_by_user = {}
-            rss_by_user = {}
-            prev_procs = prev_snap["procs"]
-            for pid, (u_name, ticks, rss_bytes) in curr_snap["procs"].items():
-                rss_by_user[u_name] = rss_by_user.get(u_name, 0) + rss_bytes
-                prev_entry = prev_procs.get(pid)
-                if prev_entry is not None and ticks >= prev_entry[1]:
-                    delta_ticks = ticks - prev_entry[1]
-                else:
-                    delta_ticks = ticks
-                ticks_by_user[u_name] = ticks_by_user.get(u_name, 0) + delta_ticks
-
-            for iso_u in domain_targets:
-                proc_cpu = ((ticks_by_user.get(iso_u, 0) / clk_tck) / dt) * 100.0
-                cg_cpu = 0.0
-                if iso_u in curr_snap["cgroups"] and iso_u in prev_snap["cgroups"]:
-                    curr_us = curr_snap["cgroups"][iso_u]
-                    prev_us = prev_snap["cgroups"][iso_u]
-                    if curr_us >= prev_us:
-                        cg_cpu = (((curr_us - prev_us) / 1_000_000.0) / dt) * 100.0
-                real_cpu_pct = min(max_cpu_total, max(proc_cpu, cg_cpu))
+            from app.services.realtime_metrics import get_all_domains_realtime_usage
+            domain_users = [domain_to_linux_user(r_item["domain_name"]) for r_item in rows]
+            hub_stats = await get_all_domains_realtime_usage(domain_users)
+            for iso_u, st in hub_stats.items():
                 user_proc_stats[iso_u] = {
-                    "cpu": real_cpu_pct,
-                    "rss_bytes": rss_by_user.get(iso_u, 0),
+                    "cpu": float(st.get("cpu_pct", 0.0)),
+                    "rss_bytes": int(st.get("rss_bytes", 0)),
+                    "cgroup_mem_bytes": int(st.get("cgroup_mem_bytes", 0)),
                 }
         except Exception:
             pass
