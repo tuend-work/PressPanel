@@ -74,12 +74,8 @@ server {
     limit_rate $limit_rate;
     fastcgi_limit_rate $limit_rate;
 
-    # Custom Rewrite Rules (Quản lý từ PressPanel Rewrite Rules)
+    # Custom Rewrite Rules (Quản lý tập trung tại /etc/nginx/rewrite/{{DOMAIN}}.conf)
     include /etc/nginx/rewrite/{{DOMAIN}}.conf;
-
-    location / {
-        try_files $uri $uri/ /index.php?$args;
-    }
 
     # ========================================================
     # 3. Xử lý PHP qua PHP-FPM socket độc lập của User

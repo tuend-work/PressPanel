@@ -574,7 +574,8 @@ EOF
 
         # Cấu hình Nginx CHỈ KHI chọn Nginx hoặc all
         if [ "$WEBSERVER" = "nginx" ] || [ "$WEBSERVER" = "all" ]; then
-            mkdir -p /etc/nginx/conf.d /etc/nginx/sites-available /etc/nginx/sites-enabled
+            mkdir -p /etc/nginx/conf.d /etc/nginx/sites-available /etc/nginx/sites-enabled /etc/nginx/rewrite
+            [ ! -f "/etc/nginx/rewrite/$DOMAIN.conf" ] && touch "/etc/nginx/rewrite/$DOMAIN.conf" 2>/dev/null || true
             rm -f /etc/nginx/sites-enabled/default 2>/dev/null || true
             if [ -f "$WPC_DIR/templates/vhost_nginx/default.tpl" ]; then
                     # Tạo thư mục tạm và session riêng cho user nếu chưa có
@@ -1695,7 +1696,8 @@ EOF_VHSSL
             rm -rf /tmp/lshttpd/*.sock 2>/dev/null || true
 
             # Chuẩn bị cấu hình Nginx
-            mkdir -p /etc/nginx/conf.d /etc/nginx/sites-available /etc/nginx/sites-enabled
+            mkdir -p /etc/nginx/conf.d /etc/nginx/sites-available /etc/nginx/sites-enabled /etc/nginx/rewrite
+            [ ! -f "/etc/nginx/rewrite/$DOMAIN.conf" ] && touch "/etc/nginx/rewrite/$DOMAIN.conf" 2>/dev/null || true
             rm -f /etc/nginx/sites-enabled/default 2>/dev/null || true
 
             # Chuẩn hóa phân quyền 711 /home

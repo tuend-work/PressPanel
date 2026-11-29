@@ -5093,21 +5093,23 @@ def _resolve_htaccess_path(doc_root: str, folder: str = "") -> tuple[str, str]:
     return clean_folder, os.path.join(target_dir, ".htaccess")
 
 
-def _ensure_nginx_rewrite_include(clean_domain: str, rewrite_file: str, rules_content: str):
-    """Đảm bảo Nginx vhost có include /etc/nginx/rewrite/{domain}.conf và tránh duplicate location /."""
-    has_root_loc = bool(re.search(r"^\s*location\s+(?:=\s*)?/\s*\{", rules_content or "", flags=re.MULTILINE))
+def _ensure_nginx_rewrite_include(clean_domain: str, rewrite_file: str, rules_content: str = ""):
+    """Gom toàn bộ Nginx Rewrite vào /etc/nginx/rewrite/{domain}.conf:
+    - Đảm bảo vhost include file rewrite riêng của domain.
+    - Gỡ bỏ location / mặc định cứng trong vhost để mọi quy tắc rewrite chỉ nằm tại 1 nơi duy nhất.
+    """
     inc_line = f"    include {rewrite_file};"
     vhost_candidates = [
         f"/etc/nginx/sites-available/{clean_domain}.conf",
         f"/etc/nginx/conf.d/{clean_domain}.conf",
     ]
+    changed = False
     for vh in vhost_candidates:
         raw = read_file_privileged(vh)
         if not raw:
             continue
         updated = raw
         if f"include {rewrite_file}" not in updated:
-            # Chèn ngay trước block location / hoặc location ~ \.php$
             if re.search(r"^\s*location\s+/\s*\{", updated, flags=re.MULTILINE):
                 updated = re.sub(
                     r"^(\s*location\s+/\s*\{)",
@@ -5125,19 +5127,24 @@ def _ensure_nginx_rewrite_include(clean_domain: str, rewrite_file: str, rules_co
                     flags=re.MULTILINE,
                 )
 
-        # Tránh duplicate location / nếu user định nghĩa location / { ... } trong file rewrite
-        if has_root_loc:
-            updated = re.sub(
-                r"^(\s*location\s+/\s*\{\s*\n\s*try_files\s+\$uri\s+\$uri/\s+/index\.php\?\$args;\s*\n\s*\})",
-                lambda m: "\n".join(f"    # [PP-REWRITE-OVERRIDE] {ln.lstrip()}" for ln in m.group(1).splitlines()),
-                updated,
-                flags=re.MULTILINE,
-            )
-        else:
-            updated = re.sub(r"^\s*#\s*\[PP-REWRITE-OVERRIDE\]\s*", "    ", updated, flags=re.MULTILINE)
+        # Gỡ bỏ location / { try_files $uri $uri/ /index.php?$args; } cứng khỏi vhost (kể cả bản comment cũ)
+        updated = re.sub(
+            r"^\s*location\s+/\s*\{\s*\n\s*try_files\s+\$uri\s+\$uri/\s+/index\.php\?\$args;\s*\n\s*\}\s*\n?",
+            "",
+            updated,
+            flags=re.MULTILINE,
+        )
+        updated = re.sub(
+            r"^\s*#\s*\[PP-REWRITE-OVERRIDE\][^\n]*\n?",
+            "",
+            updated,
+            flags=re.MULTILINE,
+        )
 
         if updated != raw:
             subprocess.run(["sudo", "tee", vh], input=updated, text=True, stdout=subprocess.DEVNULL, check=False)
+            changed = True
+    return changed
 
 
 @router.get("/{domain_id}/rewrite-rules")
@@ -5162,6 +5169,13 @@ async def get_domain_rewrite_rules(
     if ws == "nginx":
         rw_dir = "/etc/nginx/rewrite"
         rw_path = f"{rw_dir}/{clean_domain}.conf"
+        if not os.path.exists(rw_path):
+            subprocess.run(["sudo", "mkdir", "-p", rw_dir], check=False)
+            subprocess.run(["sudo", "touch", rw_path], check=False)
+        if _ensure_nginx_rewrite_include(clean_domain, rw_path):
+            t_p = subprocess.run(["sudo", "nginx", "-t"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+            if t_p.returncode == 0:
+                subprocess.run(["sudo", "nginx", "-s", "reload"], check=False)
         content = read_file_privileged(rw_path) or ""
         return {
             "status": "success",
