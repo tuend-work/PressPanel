@@ -7,6 +7,7 @@ import subprocess
 from typing import List, Tuple, Any
 from app.db.session import get_db_connection
 from app.api.v1.system import get_system_stats
+from app.services.realtime_metrics import get_users_realtime_usage
 
 _last_alert_time = {"cpu": 0.0, "ram": 0.0}
 
@@ -115,6 +116,7 @@ async def start_metrics_collector():
                 LEFT JOIN users u ON d.user_id = u.id
             """)
             domains_list = await c_dom.fetchall()
+            user_domain_map = {}
 
             for d in domains_list:
                 dom_id = d["id"]
@@ -122,6 +124,8 @@ async def start_metrics_collector():
                 doc_root = d["document_root"] or ""
                 clean_d = re.sub(r"^(https?://)?(www\.)?", "", dom_name.strip().lower()).rstrip("/")
                 clean_u = re.sub(r"[^a-z0-9]", "", clean_d)[:30]
+                if d["user_id"] and clean_u:
+                    user_domain_map.setdefault(d["user_id"], set()).add(clean_u)
 
                 target_users = set()
                 if clean_u:
@@ -141,51 +145,11 @@ async def start_metrics_collector():
                 d_disk_mb = 0
 
                 if platform.system() == "Linux" and target_users:
-                    u_arg = ",".join(target_users)
-                    # Quét CPU và RAM từ ps
                     try:
-                        p = subprocess.run(
-                            ["ps", "-u", u_arg, "-o", "pid,%cpu,rss", "--no-headers"],
-                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=1.0
-                        )
-                        if p.returncode == 0 and p.stdout:
-                            for l in p.stdout.splitlines():
-                                parts = l.strip().split()
-                                if len(parts) >= 3:
-                                    try:
-                                        d_cpu += float(parts[1])
-                                        d_ram_mb += int(int(parts[2]) / 1024)
-                                    except ValueError:
-                                        pass
+                        d_cpu, d_ram_b, _, _ = await get_users_realtime_usage(list(target_users))
+                        d_ram_mb = int(round(d_ram_b / (1024 * 1024)))
                     except Exception:
                         pass
-
-                    # Fallback quét pool FPM nếu chưa có tiến trình nào
-                    if d_cpu == 0.0 and d_ram_mb == 0:
-                        try:
-                            fpm_patt = f"pool ({'|'.join(target_users)})"
-                            pg = subprocess.run(
-                                ["pgrep", "-f", fpm_patt],
-                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=0.8
-                            )
-                            if pg.returncode == 0 and pg.stdout:
-                                pids = [pid.strip() for pid in pg.stdout.splitlines() if pid.strip()]
-                                if pids:
-                                    ps_fpm = subprocess.run(
-                                        ["ps", "-p", ",".join(pids[:20]), "-o", "pid,%cpu,rss", "--no-headers"],
-                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=0.8
-                                    )
-                                    if ps_fpm.returncode == 0 and ps_fpm.stdout:
-                                        for l in ps_fpm.stdout.splitlines():
-                                            parts = l.strip().split()
-                                            if len(parts) >= 3:
-                                                try:
-                                                    d_cpu += float(parts[1])
-                                                    d_ram_mb += int(int(parts[2]) / 1024)
-                                                except ValueError:
-                                                    pass
-                        except Exception:
-                            pass
 
                     # Đo dung lượng thư mục web
                     if doc_root and os.path.exists(doc_root):
@@ -214,19 +178,9 @@ async def start_metrics_collector():
 
                 if platform.system() == "Linux":
                     try:
-                        p = subprocess.run(
-                            ["ps", "-u", uname, "-o", "pid,%cpu,rss", "--no-headers"],
-                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=1.0
-                        )
-                        if p.returncode == 0 and p.stdout:
-                            for l in p.stdout.splitlines():
-                                parts = l.strip().split()
-                                if len(parts) >= 3:
-                                    try:
-                                        u_cpu += float(parts[1])
-                                        u_ram_mb += int(int(parts[2]) / 1024)
-                                    except ValueError:
-                                        pass
+                        u_targets = list({uname} | user_domain_map.get(uid, set()))
+                        u_cpu, u_ram_b, _, _ = await get_users_realtime_usage(u_targets)
+                        u_ram_mb = int(round(u_ram_b / (1024 * 1024)))
                     except Exception:
                         pass
 

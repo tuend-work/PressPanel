@@ -1237,48 +1237,11 @@ async def get_resource_monitor(
 
                 if target_u_set:
                     try:
-                        p = subprocess.run(
-                            ["ps", "-u", ",".join(target_u_set), "-o", "pid,%cpu,rss", "--no-headers"],
-                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=1.0
-                        )
-                        if p.returncode == 0 and p.stdout:
-                            for l in p.stdout.splitlines():
-                                parts = l.strip().split()
-                                if len(parts) >= 3:
-                                    try:
-                                        d_cpu_val += float(parts[1])
-                                        d_ram_val_mb += int(int(parts[2]) / 1024)
-                                    except ValueError:
-                                        pass
+                        d_cpu, d_ram_b, _, _ = await get_users_realtime_usage(list(target_u_set))
+                        d_cpu_val = d_cpu
+                        d_ram_val_mb = int(round(d_ram_b / (1024 * 1024)))
                     except Exception:
                         pass
-
-                    # Fallback quét pool PHP-FPM
-                    if d_cpu_val == 0.0 and d_ram_val_mb == 0:
-                        try:
-                            fpm_patt = f"pool ({'|'.join(target_u_set)})"
-                            pg = subprocess.run(
-                                ["pgrep", "-f", fpm_patt],
-                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=0.8
-                            )
-                            if pg.returncode == 0 and pg.stdout:
-                                pids = [pid.strip() for pid in pg.stdout.splitlines() if pid.strip()]
-                                if pids:
-                                    ps_fpm = subprocess.run(
-                                        ["ps", "-p", ",".join(pids[:20]), "-o", "pid,%cpu,rss", "--no-headers"],
-                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=0.8
-                                    )
-                                    if ps_fpm.returncode == 0 and ps_fpm.stdout:
-                                        for l in ps_fpm.stdout.splitlines():
-                                            parts = l.strip().split()
-                                            if len(parts) >= 3:
-                                                try:
-                                                    d_cpu_val += float(parts[1])
-                                                    d_ram_val_mb += int(int(parts[2]) / 1024)
-                                                except ValueError:
-                                                    pass
-                        except Exception:
-                            pass
 
             ws_current_cpu = round(d_cpu_val, 1)
             ws_current_ram_mb = d_ram_val_mb
@@ -1372,28 +1335,11 @@ async def get_resource_monitor(
             covered_users.add("phpmyadminsys")
 
         ps_user_stats = {}
-        if platform.system() == "Linux":
-            try:
-                ps_all = subprocess.run(
-                    ["ps", "-eo", "user:32,rss,pcpu", "--no-headers"],
-                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=2
-                )
-                if ps_all.returncode == 0 and ps_all.stdout:
-                    for line in ps_all.stdout.splitlines():
-                        parts = line.strip().split()
-                        if len(parts) >= 3:
-                            u_name = parts[0]
-                            try:
-                                r_mb = float(parts[1]) / 1024.0
-                                c_pct = float(parts[2])
-                            except ValueError:
-                                continue
-                            if u_name not in ps_user_stats:
-                                ps_user_stats[u_name] = {"ram_mb": 0.0, "cpu_pct": 0.0}
-                            ps_user_stats[u_name]["ram_mb"] += r_mb
-                            ps_user_stats[u_name]["cpu_pct"] += c_pct
-            except Exception:
-                pass
+        for u_name, u_stat in (snap.get("users", {}) or {}).items():
+            ps_user_stats[u_name] = {
+                "ram_mb": float(u_stat.get("rss_bytes", 0)) / (1024.0 * 1024.0),
+                "cpu_pct": float(u_stat.get("cpu_pct", 0.0)),
+            }
 
         # Danh sách các Linux user dịch vụ cần hiển thị line riêng
         priority_users = ["presspanel", "mysql", "www-data", "nginx", "valkey", "redis", "lsadm", "nobody"]

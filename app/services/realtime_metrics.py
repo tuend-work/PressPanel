@@ -122,11 +122,6 @@ def _read_raw_linux_sample() -> Dict[str, Any]:
                 ticks = int(fields[11]) + int(fields[12])
                 rss_bytes = max(0, int(fields[21])) * page_size
 
-                # Bo qua tien trinh he thong khong phai user/web neu khong can
-                if uid < 1000 and u_name not in ("www-data", "nginx", "nobody", "pma", "roundcube", "pgadmin"):
-                    if not ("lsphp" in comm or "php-fpm" in comm):
-                        continue
-
                 target_user = u_name
                 if ("lsphp" in comm or "php-fpm" in comm or "pool" in comm) and uid < 1000:
                     try:
