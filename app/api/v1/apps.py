@@ -2634,6 +2634,8 @@ async def get_webserver_settings(webserver: str = "ols", current_user: dict = De
             if m: settings["gracefulTimeout"] = int(m.group(1))
             m = re.search(r"allowSymbolLink\s+(\d+)", content)
             if m: settings["allowSymbolLink"] = m.group(1)
+            m = re.search(r"enableEarlyHints\s+(\d+)", content, flags=re.IGNORECASE)
+            if m: settings["earlyHintsEnabled"] = (m.group(1) == "1")
         else:
             m = re.search(r"worker_processes\s+([^;]+);", content)
             if m: settings["workerProcesses"] = m.group(1).strip()
@@ -2702,6 +2704,12 @@ async def save_webserver_settings(req: WebserverSettingsUpdateRequest, current_u
             content = re.sub(r"(gracefulRestartTimeout\s+)[0-9]+", rf"\g<1>{req.gracefulTimeout}", content)
         if req.allowSymbolLink is not None:
             content = re.sub(r"(allowSymbolLink\s+)[0-9]+", rf"\g<1>{req.allowSymbolLink}", content)
+        if req.earlyHintsEnabled is not None:
+            eh_val = "1" if req.earlyHintsEnabled else "0"
+            if re.search(r"enableEarlyHints\s+\d+", content, flags=re.IGNORECASE):
+                content = re.sub(r"(enableEarlyHints\s+)[0-9]+", rf"\g<1>{eh_val}", content, flags=re.IGNORECASE)
+            elif re.search(r"tuning\s*\{", content):
+                content = re.sub(r"(tuning\s*\{)", rf"\1\n    enableEarlyHints          {eh_val}", content, count=1)
     else:
         if req.workerProcesses is not None:
             content = re.sub(r"worker_processes\s+[^;]+;", f"worker_processes {req.workerProcesses};", content)
