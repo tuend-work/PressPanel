@@ -125,45 +125,102 @@ async def list_databases(db_type: str = "all", current_user: dict = Depends(get_
 
 @router.post("/sync")
 async def sync_all_databases(current_user: dict = Depends(get_current_user)):
-    """Đồng bộ danh sách CSDL từ hệ thống MySQL vào Panel"""
+    """Đồng bộ toàn bộ CSDL bị thiếu từ MySQL/MariaDB thật & wp-config.php vào Panel."""
     db = await get_db_connection()
-    synced_count = 0
+    synced_dbs: List[str] = []
     try:
         if current_user["role"] == "admin":
-            cursor_doms = await db.execute("SELECT id, user_id, domain_name, document_root FROM domains")
+            cursor_doms = await db.execute("SELECT id, user_id, domain_name, document_root FROM domains WHERE is_system = 0")
         elif current_user.get("web_domain_id"):
             cursor_doms = await db.execute("SELECT id, user_id, domain_name, document_root FROM domains WHERE id = ?", (current_user["web_domain_id"],))
         else:
-            cursor_doms = await db.execute("SELECT id, user_id, domain_name, document_root FROM domains WHERE user_id = ?", (current_user["id"],))
-        doms = await cursor_doms.fetchall()
+            cursor_doms = await db.execute("SELECT id, user_id, domain_name, document_root FROM domains WHERE user_id = ? AND is_system = 0", (current_user["id"],))
+        doms = [dict(r) for r in await cursor_doms.fetchall()]
+
+        # 1. Lấy danh sách DB & DB User thực tế từ MariaDB/MySQL
+        real_dbs = set()
+        db_to_user: Dict[str, str] = {}
+        try:
+            r_dbs = subprocess.run(["sudo", "mysql", "-N", "-B", "-e", "SHOW DATABASES;"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=15)
+            if r_dbs.returncode == 0:
+                sys_dbs = {"information_schema", "mysql", "performance_schema", "sys", "phpmyadmin"}
+                for line in r_dbs.stdout.splitlines():
+                    dn = line.strip()
+                    if dn and dn not in sys_dbs:
+                        real_dbs.add(dn)
+            r_priv = subprocess.run(["sudo", "mysql", "-N", "-B", "-e", "SELECT Db, User FROM mysql.db;"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=15)
+            if r_priv.returncode == 0:
+                for line in r_priv.stdout.splitlines():
+                    parts = line.split("\t")
+                    if len(parts) >= 2 and parts[1].strip() not in ("root", "phpmyadmin", "mariadb.sys"):
+                        db_to_user.setdefault(parts[0].strip().replace("\\_", "_"), parts[1].strip())
+        except Exception:
+            pass
+
+        async def _upsert_panel_db(owner_uid: int, dom_id: int, dom_name: str, found_db: str, found_usr: str):
+            check = await db.execute("SELECT id, domain_id FROM databases WHERE db_name = ?", (found_db,))
+            row = await check.fetchone()
+            if not row:
+                await db.execute(
+                    """
+                    INSERT INTO databases (user_id, db_name, db_user, db_type, domain_id, charset, description, backup_enabled)
+                    VALUES (?, ?, ?, 'mysql', ?, 'utf8mb4_unicode_ci', ?, 0)
+                    """,
+                    (owner_uid, found_db, found_usr or f"usr_{found_db[:12]}", dom_id, f"Đồng bộ từ MySQL ({dom_name})"),
+                )
+                synced_dbs.append(found_db)
+            elif not row["domain_id"]:
+                await db.execute("UPDATE databases SET domain_id = ? WHERE id = ?", (dom_id, row["id"]))
+                synced_dbs.append(found_db)
+
         for dom in doms:
-            doc_root = dom["document_root"] or f"/home/{dom['domain_name']}/public_html"
-            wp_config = os.path.join(doc_root, "wp-config.php")
-            if os.path.isfile(wp_config):
+            dom_name = dom["domain_name"]
+            prefix = re.sub(r"[^a-z0-9]", "", dom_name.lower())[:20]
+            # 1a. Khớp theo prefix {webuser}_ trong MySQL thật
+            if prefix:
+                for real_db in sorted(real_dbs):
+                    if real_db.startswith(prefix + "_"):
+                        await _upsert_panel_db(dom["user_id"], dom["id"], dom_name, real_db, db_to_user.get(real_db, ""))
+
+            # 1b. Quét wp-config.php ở doc_root & subfolder cấp 1
+            doc_root = dom["document_root"] or f"/home/{prefix}/domains/{dom_name}/public_html"
+            wp_configs = [os.path.join(doc_root, "wp-config.php")]
+            try:
+                r_find = subprocess.run(
+                    ["sudo", "find", doc_root, "-maxdepth", "2", "-name", "wp-config.php"],
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=10,
+                )
+                if r_find.returncode == 0:
+                    for p in r_find.stdout.splitlines():
+                        if p.strip() and p.strip() not in wp_configs:
+                            wp_configs.append(p.strip())
+            except Exception:
+                pass
+            for wpc in wp_configs:
                 try:
-                    with open(wp_config, "r", encoding="utf-8", errors="ignore") as f:
-                        cfg_content = f.read()
-                    m_db = re.search(r"define\(\s*['\"]DB_NAME['\"]\s*,\s*['\"]([^'\"]+)['\"]\s*\)", cfg_content)
-                    m_usr = re.search(r"define\(\s*['\"]DB_USER['\"]\s*,\s*['\"]([^'\"]+)['\"]\s*\)", cfg_content)
+                    r_cat = subprocess.run(["sudo", "cat", wpc], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=10)
+                    if r_cat.returncode != 0 or not r_cat.stdout:
+                        continue
+                    m_db = re.search(r"define\(\s*['\"]DB_NAME['\"]\s*,\s*['\"]([^'\"]+)['\"]\s*\)", r_cat.stdout)
+                    m_usr = re.search(r"define\(\s*['\"]DB_USER['\"]\s*,\s*['\"]([^'\"]+)['\"]\s*\)", r_cat.stdout)
                     if m_db:
-                        found_db = m_db.group(1).strip()
-                        found_usr = m_usr.group(1).strip() if m_usr else f"usr_{found_db[:12]}"
-                        check = await db.execute("SELECT id FROM databases WHERE db_name = ?", (found_db,))
-                        if not await check.fetchone():
-                            await db.execute("""
-                                INSERT INTO databases (user_id, db_name, db_user, db_type, domain_id, charset, description, backup_enabled)
-                                VALUES (?, ?, ?, 'mysql', ?, 'utf8mb4_unicode_ci', ?, 0)
-                            """, (dom["user_id"], found_db, found_usr, dom["id"], f"CSDL tự động từ {dom['domain_name']}"))
-                            await db.commit()
-                            synced_count += 1
+                        fdb = m_db.group(1).strip()
+                        fusr = m_usr.group(1).strip() if m_usr else db_to_user.get(fdb, "")
+                        if not real_dbs or fdb in real_dbs:
+                            await _upsert_panel_db(dom["user_id"], dom["id"], dom_name, fdb, fusr)
                 except Exception:
                     pass
-    except Exception as e:
-        pass
+
+        await db.commit()
     finally:
         await db.close()
 
-    return {"status": "ok", "message": f"Đã đồng bộ thành công {synced_count} cơ sở dữ liệu!"}
+    return {
+        "status": "ok",
+        "synced_count": len(synced_dbs),
+        "synced_dbs": synced_dbs,
+        "message": f"Đã đồng bộ thành công {len(synced_dbs)} cơ sở dữ liệu từ MySQL!" if synced_dbs else "Tất cả cơ sở dữ liệu trong MySQL đã được đồng bộ đầy đủ.",
+    }
 
 def get_mysql_root_password() -> Optional[str]:
     """Tìm mật khẩu root MariaDB/MySQL từ /root/.my.cnf hoặc /opt/presspanel/conf/presspanel.conf (fallback /opt/presspanel/conf/presspanel.conf)"""
@@ -1179,6 +1236,7 @@ class MysqlUserCreateReq(BaseModel):
     password: str
     host: str = "localhost"
     db_name: Optional[str] = ""
+    domain_id: Optional[int] = None
 
 
 class MysqlUserPasswordReq(BaseModel):
@@ -1280,6 +1338,13 @@ async def create_mysql_user(req: MysqlUserCreateReq, current_user: dict = Depend
     db = await get_db_connection()
     try:
         is_admin, allowed_dbs, _ = await _get_allowed_db_scope(db, current_user)
+        if req.domain_id:
+            c_dom = await db.execute("SELECT domain_name FROM domains WHERE id = ?", (req.domain_id,))
+            d_row = await c_dom.fetchone()
+            if d_row:
+                prefix = re.sub(r"[^a-z0-9]", "", d_row["domain_name"].lower())[:20]
+                if prefix and not uname.startswith(prefix + "_"):
+                    uname = f"{prefix}_{uname}"[:32]
         if not is_admin:
             if not target_db or target_db not in (allowed_dbs or set()):
                 raise HTTPException(status_code=403, detail="Bạn phải chọn 1 database thuộc quyền của mình để gán cho DB User mới!")

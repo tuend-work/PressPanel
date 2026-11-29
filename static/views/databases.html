@@ -158,7 +158,7 @@
                                 <!-- HIỂN THỊ ĐẦY ĐỦ MENU CHỨC NĂNG, TOOLBAR & BẢNG QUẢN TRỊ  -->
                                 <!-- ======================================================== -->
                                 <template v-else>
-                                <!-- 1. TAB MYSQL / MARIADB: SUB-TABS (Databases | Database Users | Settings) -->
+                                <!-- 1. TAB MYSQL / MARIADB: SUB-TABS (Databases | Database Users | Settings | Tools) -->
                                 <div v-if="dbTypeTab === 'mysql'" class="flex flex-wrap items-center gap-1.5 border-b border-[#262f3c] pb-2.5 text-xs">
                                     <button @click="mysqlSubTab = 'databases'"
                                         :class="mysqlSubTab === 'databases' ? 'px-3.5 py-1.5 rounded-lg bg-blue-600 text-white font-semibold shadow-sm' : 'px-3.5 py-1.5 rounded-lg bg-[#151922] text-slate-300 border border-[#262f3c] hover:bg-[#1e2533]'">
@@ -172,6 +172,38 @@
                                         :class="mysqlSubTab === 'settings' ? 'px-3.5 py-1.5 rounded-lg bg-blue-600 text-white font-semibold shadow-sm' : 'px-3.5 py-1.5 rounded-lg bg-[#151922] text-slate-300 border border-[#262f3c] hover:bg-[#1e2533]'">
                                         ⚙️ Settings
                                     </button>
+                                    <button @click="mysqlSubTab = 'tools'"
+                                        :class="mysqlSubTab === 'tools' ? 'px-3.5 py-1.5 rounded-lg bg-blue-600 text-white font-semibold shadow-sm' : 'px-3.5 py-1.5 rounded-lg bg-[#151922] text-slate-300 border border-[#262f3c] hover:bg-[#1e2533]'">
+                                        🛠️ Tools
+                                    </button>
+                                </div>
+
+                                <!-- 1C. MYSQL SUB-TAB: TOOLS (Sync Database từ MySQL ra Panel) -->
+                                <div v-if="dbTypeTab === 'mysql' && mysqlSubTab === 'tools'" class="space-y-4">
+                                    <div class="p-4 rounded-xl bg-slate-900/70 border border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
+                                        <div class="space-y-1">
+                                            <div class="font-bold text-white text-sm flex items-center gap-2">
+                                                <span>🔄 Đồng Bộ Cơ Sở Dữ Liệu Từ MySQL / MariaDB</span>
+                                            </div>
+                                            <p class="text-slate-400 text-[11.5px]">
+                                                Quét toàn bộ database thực tế trong MySQL/MariaDB (khớp theo prefix <code>{webuser}_</code> hoặc tệp <code>wp-config.php</code>) để nạp lại vào Panel nếu bị thiếu hoặc chưa hiển thị.
+                                            </p>
+                                        </div>
+                                        <button @click="syncMysqlFromServer" :disabled="syncingMysqlDbs"
+                                            class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold transition shadow-sm shrink-0 disabled:opacity-60">
+                                            {{ syncingMysqlDbs ? 'Đang quét MySQL...' : '⚡ Sync Databases Ngay' }}
+                                        </button>
+                                    </div>
+
+                                    <div v-if="lastSyncMysqlResult" class="p-3.5 rounded-xl bg-emerald-950/30 border border-emerald-500/30 text-xs text-emerald-200 space-y-1.5">
+                                        <div class="font-bold">{{ lastSyncMysqlResult.message }}</div>
+                                        <div v-if="(lastSyncMysqlResult.synced_dbs || []).length > 0" class="flex flex-wrap gap-1.5">
+                                            <span v-for="dn in lastSyncMysqlResult.synced_dbs" :key="dn"
+                                                class="px-2 py-0.5 rounded bg-emerald-600/25 border border-emerald-500/40 font-mono text-[11px]">
+                                                + {{ dn }}
+                                            </span>
+                                        </div>
+                                    </div>
                                 </div>
 
                                 <!-- 1A. MYSQL SUB-TAB: SETTINGS (Controller & Thông số dịch vụ) -->
@@ -1603,9 +1635,22 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                 </div>
                                 <div class="space-y-2.5">
                                     <div>
-                                        <label class="text-slate-300 font-medium block mb-1">Username:</label>
-                                        <input type="text" v-model="mysqlUserForm.username" placeholder="vd: site_user1"
-                                            class="w-full px-3 py-2 rounded-lg bg-[#0e1118] border border-[#222a3a] text-slate-200 font-mono">
+                                        <label class="text-slate-300 font-medium block mb-1">Website:</label>
+                                        <select v-model="mysqlUserForm.domain_id" @change="onMysqlUserDomainChange" :disabled="isWebUser"
+                                            class="w-full px-3 py-2 rounded-lg bg-[#0e1118] border border-[#222a3a] text-slate-200 disabled:opacity-70">
+                                            <option v-if="isWebUser" :value="currentUser.web_domain_id">{{ currentUser.domain_name }}</option>
+                                            <option v-else v-for="d in domains" :key="'mu_dom_' + d.id" :value="d.id">{{ d.domain_name }}</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label class="text-slate-300 font-medium block mb-1">Username (Tự động gắn tiền tố website):</label>
+                                        <div class="flex items-center rounded-lg bg-[#0e1118] border border-[#222a3a] overflow-hidden focus-within:border-blue-500">
+                                            <span v-if="mysqlUserPrefix" class="px-2.5 py-2 bg-[#161c28] text-sky-300 font-mono border-r border-[#222a3a] select-none shrink-0">
+                                                {{ mysqlUserPrefix }}_
+                                            </span>
+                                            <input type="text" v-model="mysqlUserForm.username" placeholder="user1"
+                                                class="flex-1 px-3 py-2 bg-transparent text-slate-200 font-mono focus:outline-none">
+                                        </div>
                                     </div>
                                     <div>
                                         <label class="text-slate-300 font-medium block mb-1">Mật khẩu:</label>
@@ -1625,7 +1670,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                             <label class="text-slate-300 font-medium block mb-1">Gán quyền vào DB:</label>
                                             <select v-model="mysqlUserForm.db_name" class="w-full px-3 py-2 rounded-lg bg-[#0e1118] border border-[#222a3a] text-slate-200">
                                                 <option v-if="currentUser.role === 'admin'" value="">-- Không gán ngay --</option>
-                                                <option v-for="d in databasesList.filter(x => (x.db_type || 'mysql') === 'mysql')" :key="d.id" :value="d.db_name">{{ d.db_name }}</option>
+                                                <option v-for="d in filteredMysqlDbsForUserModal" :key="d.id" :value="d.db_name">{{ d.db_name }}</option>
                                             </select>
                                         </div>
                                     </div>

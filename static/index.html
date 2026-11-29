@@ -7500,12 +7500,39 @@ if ($host ~* ^www\\.(.*)$) {
                 // ==========================================
                 // MYSQL RESOURCE CONTROLLER METHODS
                 // ==========================================
-                // MySQL Sub-tabs (Databases | Database Users | Settings)
+                // MySQL Sub-tabs (Databases | Database Users | Settings | Tools)
                 const mysqlSubTab = ref('databases');
                 const mysqlUsersList = ref([]);
                 const loadingMysqlUsers = ref(false);
                 const showCreateMysqlUserModal = ref(false);
-                const mysqlUserForm = ref({ username: '', password: '', host: 'localhost', db_name: '' });
+                const mysqlUserForm = ref({ domain_id: '', username: '', password: '', host: 'localhost', db_name: '' });
+                const syncingMysqlDbs = ref(false);
+                const lastSyncMysqlResult = ref(null);
+
+                const mysqlUserPrefix = computed(() => {
+                    const domId = mysqlUserForm.value.domain_id;
+                    let domName = '';
+                    if (isWebUser.value) {
+                        domName = currentUser.value?.domain_name || '';
+                    } else {
+                        const found = (domains.value || []).find(d => d.id === domId);
+                        domName = found ? found.domain_name : '';
+                    }
+                    return domName.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 20);
+                });
+
+                const filteredMysqlDbsForUserModal = computed(() => {
+                    const domId = mysqlUserForm.value.domain_id;
+                    const allMysql = (databasesList.value || []).filter(x => (x.db_type || 'mysql') === 'mysql');
+                    if (!domId) return allMysql;
+                    const byDom = allMysql.filter(x => x.domain_id === domId);
+                    return byDom.length > 0 ? byDom : allMysql;
+                });
+
+                const onMysqlUserDomainChange = () => {
+                    const list = filteredMysqlDbsForUserModal.value;
+                    mysqlUserForm.value.db_name = list.length > 0 ? list[0].db_name : '';
+                };
 
                 const fetchMysqlUsers = async () => {
                     loadingMysqlUsers.value = true;
@@ -7522,19 +7549,35 @@ if ($host ~* ^www\\.(.*)$) {
                 };
 
                 const openCreateMysqlUserModal = () => {
-                    const mysqlDbs = (databasesList.value || []).filter(x => (x.db_type || 'mysql') === 'mysql');
+                    const defaultDomId = isWebUser.value
+                        ? currentUser.value.web_domain_id
+                        : ((domains.value || []).length > 0 ? domains.value[0].id : '');
                     mysqlUserForm.value = {
+                        domain_id: defaultDomId,
                         username: '',
                         password: '',
                         host: 'localhost',
-                        db_name: (currentUser.value?.role !== 'admin' && mysqlDbs.length > 0) ? mysqlDbs[0].db_name : ''
+                        db_name: ''
                     };
+                    onMysqlUserDomainChange();
                     showCreateMysqlUserModal.value = true;
                 };
 
                 const submitCreateMysqlUser = async () => {
+                    const suffix = (mysqlUserForm.value.username || '').trim();
+                    if (!suffix) {
+                        showAlert('Vui lòng nhập tên user!');
+                        return;
+                    }
+                    const fullUsername = mysqlUserPrefix.value ? `${mysqlUserPrefix.value}_${suffix}` : suffix;
                     try {
-                        const res = await api('/databases/mysql-users/create', 'POST', mysqlUserForm.value);
+                        const res = await api('/databases/mysql-users/create', 'POST', {
+                            username: fullUsername,
+                            password: mysqlUserForm.value.password,
+                            host: mysqlUserForm.value.host,
+                            db_name: mysqlUserForm.value.db_name,
+                            domain_id: mysqlUserForm.value.domain_id ? parseInt(mysqlUserForm.value.domain_id) : null
+                        });
                         if (res && res.status === 'ok') {
                             showAlert(res.message);
                             showCreateMysqlUserModal.value = false;
@@ -7542,6 +7585,22 @@ if ($host ~* ^www\\.(.*)$) {
                         }
                     } catch (e) {
                         showAlert('Lỗi tạo MySQL User: ' + (e.message || e));
+                    }
+                };
+
+                const syncMysqlFromServer = async () => {
+                    syncingMysqlDbs.value = true;
+                    try {
+                        const res = await api('/databases/sync', 'POST');
+                        if (res && res.status === 'ok') {
+                            lastSyncMysqlResult.value = res;
+                            await fetchDatabasesList();
+                            await fetchMysqlUsers();
+                        }
+                    } catch (e) {
+                        showAlert('Lỗi đồng bộ MySQL: ' + (e.message || e));
+                    } finally {
+                        syncingMysqlDbs.value = false;
                     }
                 };
 
@@ -9481,6 +9540,7 @@ if ($host ~* ^www\\.(.*)$) {
                 };
                 const toggleCronStatus = handleToggleCron;
 
+
                 const handleDeleteCron = async (job) => {
                     const confirmRes = await Swal.fire({
                         title: 'Xóa Cronjob?',
@@ -11353,7 +11413,8 @@ if ($host ~* ^www\\.(.*)$) {
                     dbTypeTab, dbAutoBackup, dbSearchQuery, dbWebsiteFilter, databasesList, fetchingDatabases,
                     selectedDbIds, isAllDbsSelected, toggleSelectAllDbs, filteredDatabases, fetchDatabasesList,
                     mysqlSubTab, mysqlUsersList, loadingMysqlUsers, showCreateMysqlUserModal, mysqlUserForm,
-                    fetchMysqlUsers, openCreateMysqlUserModal, submitCreateMysqlUser, changeMysqlUserPassword, deleteMysqlUser,
+                    mysqlUserPrefix, filteredMysqlDbsForUserModal, onMysqlUserDomainChange, syncingMysqlDbs, lastSyncMysqlResult,
+                    syncMysqlFromServer, fetchMysqlUsers, openCreateMysqlUserModal, submitCreateMysqlUser, changeMysqlUserPassword, deleteMysqlUser,
                     showAddDbModal, creatingDb, newDb, openAddDbModal, handleCreateDatabase, handleDeleteDatabase, handleBackupDatabase,
                     showRootPasswordModal, updatingRootPassword, rootPasswordForm, handleUpdateRootPassword,
                     showRemoteDbModal, savingRemoteDb, remoteDbForm, handleSaveRemoteAccess,
