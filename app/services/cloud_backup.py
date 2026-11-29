@@ -15,6 +15,7 @@ import os
 import re
 import gzip
 import json
+import socket
 import shutil
 import tarfile
 import logging
@@ -37,6 +38,27 @@ SNAR_DIR = os.path.join(BACKUP_LOCAL_DIR, ".snar")
 def _domain_to_linux_user(domain_name: str) -> str:
     clean = re.sub(r"[^a-z0-9]", "", (domain_name or "").lower())
     return clean[:20] or "siteuser"
+
+
+def _get_host_ip_folder() -> str:
+    """Tạo tên thư mục {hostname}-{ip} an toàn cho cấu trúc /PressPanel/{hostname-ip}/{yyyy-mm-dd-hh-mm-ss}/."""
+    try:
+        host = socket.gethostname().split(".")[0].strip() or "server"
+    except Exception:
+        host = "server"
+    host = re.sub(r"[^a-zA-Z0-9._-]", "-", host)
+
+    ip = ""
+    try:
+        r = subprocess.run(["hostname", "-I"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=5)
+        if r.returncode == 0 and r.stdout.strip():
+            ip = r.stdout.strip().split()[0]
+    except Exception:
+        pass
+    if not ip:
+        ip = str(getattr(settings, "SERVERNAME", "") or "127.0.0.1").strip()
+    ip = re.sub(r"[^a-zA-Z0-9._-]", "-", ip)
+    return f"{host}-{ip}" if ip and ip != host else host
 
 
 def ensure_backup_dir():
@@ -328,7 +350,11 @@ async def create_website_backup(
         webserver = dom_dict.get("webserver") or "ols"
         owner_uid = dom_dict["user_id"]
 
-        timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        now_dt = datetime.datetime.now()
+        timestamp = now_dt.strftime("%Y%m%d_%H%M%S")
+        ts_folder = now_dt.strftime("%Y-%m-%d-%H-%M-%S")
+        host_ip_dir = _get_host_ip_folder()
+        rel_subfolder = f"{host_ip_dir}/{ts_folder}"
 
         # Xác định Full hay Incremental dựa trên chuỗi hiện tại & max_incremental_versions
         actual_type = "full"
@@ -361,7 +387,9 @@ async def create_website_backup(
 
         tag = "full" if actual_type == "full" else f"inc{inc_index}"
         backup_filename = f"backup_{domain_name}_{tag}_{timestamp}.tar.gz"
-        local_archive = os.path.join(BACKUP_LOCAL_DIR, backup_filename)
+        local_archive_dir = os.path.join(BACKUP_LOCAL_DIR, "PressPanel", host_ip_dir, ts_folder)
+        os.makedirs(local_archive_dir, exist_ok=True)
+        local_archive = os.path.join(local_archive_dir, backup_filename)
 
         # Tạo bản ghi trạng thái 'running'
         cursor = await db.execute(
@@ -471,6 +499,17 @@ async def create_website_backup(
 
             # 4. Databases
             db_names = await _collect_domain_databases(db, domain_id, owner_uid, domain_name)
+            db_user_map: Dict[str, Dict[str, str]] = {}
+            try:
+                cur_dbm = await db.execute("SELECT db_name, db_user, charset FROM databases WHERE user_id = ? OR domain_id = ?", (owner_uid, domain_id))
+                for dr in await cur_dbm.fetchall():
+                    db_user_map[str(dr["db_name"])] = {
+                        "db_user": str(dr["db_user"] or ""),
+                        "charset": str(dr["charset"] or "utf8mb4_unicode_ci") if "charset" in dr.keys() else "utf8mb4_unicode_ci",
+                    }
+            except Exception:
+                pass
+
             db_manifest = []
             for db_name in db_names:
                 dump_gz = os.path.join(db_dir, f"{db_name}.sql.gz")
@@ -484,13 +523,18 @@ async def create_website_backup(
                     if proc.returncode == 0 and proc.stdout:
                         with gzip.open(dump_gz, "wb") as gf:
                             gf.write(proc.stdout)
+                        meta_info = db_user_map.get(db_name, {})
                         db_manifest.append({
                             "name": db_name,
+                            "db_user": meta_info.get("db_user") or f"usr_{db_name[:12]}",
+                            "charset": meta_info.get("charset") or "utf8mb4_unicode_ci",
                             "file": f"databases/{db_name}.sql.gz",
                             "size_bytes": os.path.getsize(dump_gz),
                         })
                 except Exception as de:
                     logger.warning(f"Bỏ qua mysqldump {db_name}: {de}")
+            with open(os.path.join(meta_dir, "databases_meta.json"), "w", encoding="utf-8") as f:
+                json.dump(db_manifest, f, ensure_ascii=False, indent=2)
 
             # 5. Files (GNU tar --listed-incremental)
             files_tar = os.path.join(stage_dir, "files.tar.gz")
@@ -583,7 +627,7 @@ async def create_website_backup(
                 provider = get_provider(dest_info["storage_type"], dest_info["config"])
                 loop = asyncio.get_event_loop()
                 up_res = await loop.run_in_executor(
-                    None, provider.upload_file, local_archive, backup_filename, domain_name
+                    None, provider.upload_file, local_archive, backup_filename, rel_subfolder
                 )
                 storage_type = dest_info["storage_type"]
                 remote_file_id = up_res.get("file_id") or ""
@@ -863,10 +907,25 @@ async def restore_website_backup(
                     restored_summary.append("Toàn bộ mã nguồn website")
 
         # ------------------------------------------------------------------
-        # 4. KHÔI PHỤC CƠ SỞ DỮ LIỆU (Granular per-DB)
+        # 4. KHÔI PHỤC CƠ SỞ DỮ LIỆU (Granular per-DB + Đồng bộ bảng databases)
         # ------------------------------------------------------------------
         if "databases" in comps:
             restored_dbs = []
+            db_meta_map: Dict[str, Dict[str, str]] = {}
+            meta_db_file = os.path.join(extract_target, "meta", "databases_meta.json")
+            if os.path.exists(meta_db_file):
+                try:
+                    with open(meta_db_file, "r", encoding="utf-8") as mf:
+                        for item in json.load(mf):
+                            if isinstance(item, dict) and item.get("name"):
+                                db_meta_map[item["name"]] = item
+                except Exception:
+                    pass
+
+            # Đảm bảo bảng databases có đủ cột để INSERT đồng bộ
+            c_dbcols = await db.execute("PRAGMA table_info(databases)")
+            existing_db_cols = {r[1] for r in await c_dbcols.fetchall()}
+
             if is_v2:
                 dbs_folder = os.path.join(extract_target, "databases")
                 if os.path.isdir(dbs_folder):
@@ -880,7 +939,7 @@ async def restore_website_backup(
                         if not re.match(r"^[a-zA-Z0-9_]+$", db_name):
                             continue
                         gz_path = os.path.join(dbs_folder, fname)
-                        # Đảm bảo database tồn tại
+                        # Đảm bảo database tồn tại trong MariaDB/MySQL
                         subprocess.run(["sudo", "mysql", "-e", f"CREATE DATABASE IF NOT EXISTS `{db_name}`;"], check=False)
                         with gzip.open(gz_path, "rb") as gf:
                             sql_bytes = gf.read()
@@ -893,6 +952,29 @@ async def restore_website_backup(
                         )
                         if r_imp.returncode == 0:
                             restored_dbs.append(db_name)
+                            # Đồng bộ lại vào bảng databases của SQLite để hiển thị trong menu Databases
+                            meta_item = db_meta_map.get(db_name, {})
+                            db_user = meta_item.get("db_user") or f"usr_{db_name[:12]}"
+                            charset = meta_item.get("charset") or "utf8mb4_unicode_ci"
+                            c_chk = await db.execute("SELECT id, domain_id FROM databases WHERE db_name = ?", (db_name,))
+                            chk_row = await c_chk.fetchone()
+                            if not chk_row:
+                                if "domain_id" in existing_db_cols and "db_type" in existing_db_cols:
+                                    await db.execute(
+                                        """
+                                        INSERT INTO databases (user_id, db_name, db_user, db_type, domain_id, charset, description, backup_enabled)
+                                        VALUES (?, ?, ?, 'mysql', ?, ?, ?, 0)
+                                        """,
+                                        (bk_dict["user_id"], db_name, db_user, domain_id, charset, f"Khôi phục từ backup {domain_name}"),
+                                    )
+                                else:
+                                    await db.execute(
+                                        "INSERT INTO databases (user_id, db_name, db_user) VALUES (?, ?, ?)",
+                                        (bk_dict["user_id"], db_name, db_user),
+                                    )
+                            elif "domain_id" in existing_db_cols and not chk_row["domain_id"]:
+                                await db.execute("UPDATE databases SET domain_id = ? WHERE id = ?", (domain_id, chk_row["id"]))
+                            await db.commit()
             else:
                 # Fallback v1
                 c_wp = await db.execute("SELECT db_name FROM wp_instances WHERE domain_id = ?", (domain_id,))

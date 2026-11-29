@@ -1811,8 +1811,10 @@ function showToast(message, type = 'success') {
 
                         // Nếu có tác vụ hoàn tất, tự động tải lại App Store và các dịch vụ liên quan!
                         if (taskJustFinished) {
-                            console.log('[PressPanel] Tác vụ nền hoàn tất -> Tự động nạp lại danh sách App Store!');
+                            console.log('[PressPanel] Tác vụ nền hoàn tất -> Tự động nạp lại danh sách liên quan!');
                             await fetchAppsList();
+                            if (currentTab.value === 'backups') await fetchBackups();
+                            if (currentTab.value === 'databases' && typeof fetchDatabases === 'function') await fetchDatabases();
                             fetchSystemStatus();
                             fetchDatabasesList();
                             fetchInstalledPhpList();
@@ -10444,6 +10446,7 @@ if ($host ~* ^www\\.(.*)$) {
                         if (res && res.status === 'ok') {
                             showAlert(res.message);
                             showCreateBackupModal.value = false;
+                            await fetchTasks();
                             await fetchBackups();
                         }
                     } catch (e) {
@@ -10523,9 +10526,10 @@ if ($host ~* ^www\\.(.*)$) {
                             restoreChainSteps.value = res.chain_steps || [];
                             const dbs = (res.manifest?.components?.databases || []).map(d => d.name);
                             const hasCrons = !!res.manifest?.components?.crons?.available;
+                            const isAdm = currentUser.value?.role === 'admin';
                             restoreForm.value = {
-                                package_config: true,
-                                domain_config: true,
+                                package_config: isAdm,
+                                domain_config: isAdm,
                                 files: true,
                                 files_mode: 'all',
                                 selected_paths: [],
@@ -10546,8 +10550,9 @@ if ($host ~* ^www\\.(.*)$) {
                 const selectAllRestoreComponents = (checked) => {
                     const dbs = (restoreManifest.value?.components?.databases || []).map(d => d.name);
                     const hasCrons = !!restoreManifest.value?.components?.crons?.available;
-                    restoreForm.value.package_config = checked;
-                    restoreForm.value.domain_config = checked;
+                    const isAdm = currentUser.value?.role === 'admin';
+                    restoreForm.value.package_config = isAdm ? checked : false;
+                    restoreForm.value.domain_config = isAdm ? checked : false;
                     restoreForm.value.files = checked;
                     restoreForm.value.databases = checked && dbs.length > 0;
                     restoreForm.value.selected_databases = checked ? dbs : [];
@@ -10557,8 +10562,9 @@ if ($host ~* ^www\\.(.*)$) {
                 const submitGranularRestore = async () => {
                     if (!restoreTargetBackup.value) return;
                     const comps = [];
-                    if (restoreForm.value.package_config) comps.push('package_config');
-                    if (restoreForm.value.domain_config) comps.push('domain_config');
+                    const isAdm = currentUser.value?.role === 'admin';
+                    if (isAdm && restoreForm.value.package_config) comps.push('package_config');
+                    if (isAdm && restoreForm.value.domain_config) comps.push('domain_config');
                     if (restoreForm.value.files) comps.push('files');
                     if (restoreForm.value.databases) comps.push('databases');
                     if (restoreForm.value.crons) comps.push('crons');
@@ -10584,6 +10590,7 @@ if ($host ~* ^www\\.(.*)$) {
                         if (res && res.status === 'ok') {
                             showAlert(res.message);
                             showRestoreModal.value = false;
+                            await fetchTasks();
                             await fetchBackups();
                         }
                     } catch (e) {

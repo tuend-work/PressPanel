@@ -412,8 +412,8 @@
                                         <span class="text-[11px] text-amber-400">⚠️ Các thành phần được chọn sẽ ghi đè dữ liệu hiện tại</span>
                                     </div>
 
-                                    <!-- 1. Cấu hình gói -->
-                                    <label class="flex items-start gap-3 p-3 rounded-lg bg-[#0f131b] border border-[#222a3a] hover:border-blue-500/40 cursor-pointer">
+                                    <!-- 1. Cấu hình gói (Chỉ Admin) -->
+                                    <label v-if="currentUser.role === 'admin'" class="flex items-start gap-3 p-3 rounded-lg bg-[#0f131b] border border-[#222a3a] hover:border-blue-500/40 cursor-pointer">
                                         <input type="checkbox" v-model="restoreForm.package_config" class="mt-0.5 rounded accent-blue-500">
                                         <div class="flex-1">
                                             <div class="font-bold text-slate-100">⚙️ Cấu hình Gói & Giới hạn Tài nguyên (Package Config)</div>
@@ -425,8 +425,8 @@
                                         </div>
                                     </label>
 
-                                    <!-- 2. Cấu hình tên miền -->
-                                    <label class="flex items-start gap-3 p-3 rounded-lg bg-[#0f131b] border border-[#222a3a] hover:border-blue-500/40 cursor-pointer">
+                                    <!-- 2. Cấu hình tên miền (Chỉ Admin) -->
+                                    <label v-if="currentUser.role === 'admin'" class="flex items-start gap-3 p-3 rounded-lg bg-[#0f131b] border border-[#222a3a] hover:border-blue-500/40 cursor-pointer">
                                         <input type="checkbox" v-model="restoreForm.domain_config" class="mt-0.5 rounded accent-blue-500">
                                         <div class="flex-1">
                                             <div class="font-bold text-slate-100">🌐 Cấu hình Tên miền, PHP & VHost (Domain Config)</div>

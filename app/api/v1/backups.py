@@ -9,6 +9,8 @@ PressPanel: backups.py - API Quản Lý Sao Lưu & Khôi Phục (JetBackup-style
 
 import os
 import json
+import uuid
+import time
 import logging
 import asyncio
 import datetime
@@ -30,10 +32,60 @@ from app.services.cloud_backup import (
     _ensure_archive_available,
 )
 from app.services.backup_providers import get_provider, BackupProviderError
+from app.api.v1.tasks import TASKS_LOG_DIR
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/backups", tags=["Backups & Restore"])
+
+
+async def _run_async_panel_task(user_id: int, action_name: str, coro) -> str:
+    """Đưa tác vụ Backup / Restore thủ công vào hàng đợi Task chạy nền và ghi log vào /opt/presspanel/logs/tasks."""
+    os.makedirs(TASKS_LOG_DIR, exist_ok=True)
+    task_id = str(uuid.uuid4())[:8]
+    log_file = os.path.join(TASKS_LOG_DIR, f"{task_id}.log")
+    with open(log_file, "w", encoding="utf-8") as f:
+        f.write(f"[Task {task_id}] Khởi tạo tác vụ: {action_name}\n")
+        f.write(f"Thời gian bắt đầu: {time.strftime('%Y-%m-%d %H:%M:%S')}\n\n")
+
+    db = await get_db_connection()
+    try:
+        await db.execute(
+            "INSERT INTO tasks (id, user_id, action, status, log_file) VALUES (?, ?, ?, 'running', ?)",
+            (task_id, user_id, action_name, log_file),
+        )
+        await db.commit()
+    finally:
+        await db.close()
+
+    async def _runner():
+        t0 = time.time()
+        status = "completed"
+        try:
+            res = await coro
+            ok = isinstance(res, dict) and res.get("status") == "ok"
+            status = "completed" if ok else "failed"
+            msg = (res or {}).get("message", "") if isinstance(res, dict) else str(res)
+            with open(log_file, "a", encoding="utf-8") as f:
+                f.write(f"Kết quả: {msg}\n")
+                f.write(f"=== Hoàn tất sau {int(time.time() - t0)}s (trạng thái: {status}) ===\n")
+        except Exception as e:
+            status = "failed"
+            with open(log_file, "a", encoding="utf-8") as f:
+                f.write(f"[Lỗi ngoại lệ]: {e}\n")
+        finally:
+            db_u = await get_db_connection()
+            try:
+                await db_u.execute(
+                    "UPDATE tasks SET status = ?, completed_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    (status, task_id),
+                )
+                await db_u.commit()
+            finally:
+                await db_u.close()
+
+    asyncio.create_task(_runner())
+    return task_id
 
 
 class BackupCreateReq(BaseModel):
@@ -271,7 +323,7 @@ async def get_backup_manifest(backup_id: int, current_user: dict = Depends(get_c
 
 @router.post("/create")
 async def create_backup(req: BackupCreateReq, current_user: dict = Depends(get_current_user)):
-    """Tạo bản sao lưu Website (Full hoặc Lũy tiến / Incremental)."""
+    """Tạo bản sao lưu Website chạy nền qua Task (Full hoặc Lũy tiến / Incremental)."""
     db = await get_db_connection()
     await ensure_backup_schema(db)
     try:
@@ -281,21 +333,29 @@ async def create_backup(req: BackupCreateReq, current_user: dict = Depends(get_c
             raise HTTPException(status_code=404, detail="Không tìm thấy website cần sao lưu!")
         _check_domain_access(current_user, req.domain_id, dom["user_id"])
         owner_uid = dom["user_id"]
+        domain_name = dom["domain_name"]
     finally:
         await db.close()
 
-    # Non-admin chỉ được chọn destination đang tồn tại (mặc định 0 = Local)
     dest_id = int(req.destination_id or 0)
-    res = await create_website_backup(
-        domain_id=req.domain_id,
-        user_id=owner_uid,
-        destination_id=dest_id,
-        backup_mode=req.backup_mode or "full",
-        max_incremental_versions=req.max_incremental_versions or 6,
+    bmode = (req.backup_mode or "full").strip().lower()
+    mode_lbl = "Lũy tiến" if bmode == "incremental" else "Full"
+    task_id = await _run_async_panel_task(
+        user_id=current_user["id"],
+        action_name=f"Sao lưu ({mode_lbl}) website {domain_name}",
+        coro=create_website_backup(
+            domain_id=req.domain_id,
+            user_id=owner_uid,
+            destination_id=dest_id,
+            backup_mode=bmode,
+            max_incremental_versions=req.max_incremental_versions or 6,
+        ),
     )
-    if res.get("status") == "error":
-        raise HTTPException(status_code=500, detail=res.get("message", "Lỗi tạo bản sao lưu"))
-    return res
+    return {
+        "status": "ok",
+        "task_id": task_id,
+        "message": f"Đã đưa tác vụ sao lưu {domain_name} ({mode_lbl}) vào chạy nền (Task #{task_id}). Bạn có thể theo dõi ở mục Tiến trình!",
+    }
 
 
 @router.post("/restore/{backup_id}")
@@ -304,13 +364,13 @@ async def restore_backup(
     req: Optional[BackupRestoreReq] = None,
     current_user: dict = Depends(get_current_user),
 ):
-    """Khôi phục Website toàn bộ hoặc từng phần (JetBackup Granular Restore)."""
+    """Khôi phục Website toàn bộ hoặc từng phần chạy nền qua Task (JetBackup Granular Restore)."""
     db = await get_db_connection()
     await ensure_backup_schema(db)
     try:
         c = await db.execute(
             """
-            SELECT b.id, b.domain_id, d.user_id as domain_owner_id
+            SELECT b.id, b.domain_id, d.user_id as domain_owner_id, d.domain_name
             FROM backups b
             JOIN domains d ON b.domain_id = d.id
             WHERE b.id = ?
@@ -321,20 +381,44 @@ async def restore_backup(
         if not b:
             raise HTTPException(status_code=404, detail="Không tìm thấy bản sao lưu!")
         _check_domain_access(current_user, b["domain_id"], b["domain_owner_id"])
+        domain_name = b["domain_name"]
     finally:
         await db.close()
 
     body = req or BackupRestoreReq()
-    res = await restore_website_backup(
-        backup_id=backup_id,
-        components=body.components,
-        selected_databases=body.selected_databases,
-        selected_paths=body.selected_paths,
-        clean_files=bool(body.clean_files),
+    is_admin = (current_user.get("role") == "admin")
+    raw_comps = [str(x).strip().lower() for x in (body.components or ["all"]) if x]
+    if not is_admin:
+        # Người dùng thường chỉ được phép khôi phục File, Database, Cronjob
+        allowed_user_comps = {"files", "databases", "crons"}
+        if "all" in raw_comps:
+            comps = ["files", "databases", "crons"]
+        else:
+            comps = [c for c in raw_comps if c in allowed_user_comps]
+        if not comps:
+            raise HTTPException(
+                status_code=403,
+                detail="Bạn chỉ được phép khôi phục Mã nguồn (Files), Cơ sở dữ liệu (Database) và Cronjobs!",
+            )
+    else:
+        comps = raw_comps
+
+    task_id = await _run_async_panel_task(
+        user_id=current_user["id"],
+        action_name=f"Khôi phục website {domain_name} (Backup #{backup_id})",
+        coro=restore_website_backup(
+            backup_id=backup_id,
+            components=comps,
+            selected_databases=body.selected_databases,
+            selected_paths=body.selected_paths,
+            clean_files=bool(body.clean_files),
+        ),
     )
-    if res.get("status") == "error":
-        raise HTTPException(status_code=500, detail=res.get("message", "Lỗi khôi phục"))
-    return res
+    return {
+        "status": "ok",
+        "task_id": task_id,
+        "message": f"Đã đưa tác vụ khôi phục {domain_name} vào chạy nền (Task #{task_id}). Bạn có thể theo dõi ở mục Tiến trình!",
+    }
 
 
 @router.get("/{backup_id}/download")
