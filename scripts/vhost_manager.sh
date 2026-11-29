@@ -38,7 +38,7 @@ ensure_linux_user() {
 
     # Neu la website con thuoc Hosting User, them vao group cua Hosting User
     if [ -n "$h_user" ] && [ "$h_user" != "$u" ]; then
-        id -g "$h_user" &>/dev/null || groupadd "$h_user" 2>/dev/null || true
+        getent group "$h_user" &>/dev/null || groupadd "$h_user" 2>/dev/null || true
         usermod -a -G "$h_user" "$u" 2>/dev/null || true
     fi
 }

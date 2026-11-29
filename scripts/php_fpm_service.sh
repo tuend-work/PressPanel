@@ -261,12 +261,12 @@ EOF
 
         # 2. Xoá file pool cũ trong pool.d để tránh trùng lặp
         rm -f "$PHP_CONF_DIR/pool.d/${USERNAME}.conf" 2>/dev/null || true
-        rm -f "$SOCK_FILE" 2>/dev/null || true
 
         # 3. Đảm bảo Systemd Template Service tồn tại: /etc/systemd/system/presspanel-php${PHP_VER}-fpm@.service
         ACTUAL_BIN="${FPM_BIN:-/usr/sbin/php-fpm${PHP_VER}}"
         TEMPLATE_FILE="/etc/systemd/system/presspanel-php${PHP_VER}-fpm@.service"
-        cat << EOF > "$TEMPLATE_FILE"
+        TEMPLATE_TMP="${TEMPLATE_FILE}.tmp.$$"
+        cat << EOF > "$TEMPLATE_TMP"
 [Unit]
 Description=PressPanel PHP-FPM Service for user %i
 After=network.target
@@ -307,25 +307,39 @@ InaccessiblePaths=-/root -/boot -/opt/presspanel -/opt/wpc -/etc/nginx -/usr/loc
 WantedBy=multi-user.target
 EOF
 
+        # Chỉ nạp lại systemd daemon nếu file template thực sự thay đổi
+        NEED_DAEMON_RELOAD=0
+        if [ ! -f "$TEMPLATE_FILE" ] || ! cmp -s "$TEMPLATE_TMP" "$TEMPLATE_FILE" 2>/dev/null; then
+            mv -f "$TEMPLATE_TMP" "$TEMPLATE_FILE" 2>/dev/null || true
+            NEED_DAEMON_RELOAD=1
+        else
+            rm -f "$TEMPLATE_TMP" 2>/dev/null || true
+        fi
+
         # Tương thích ngược: tạo symlink wpc-php... trỏ về presspanel-php...
-        ln -sf "$TEMPLATE_FILE" "/etc/systemd/system/wpc-php${PHP_VER}-fpm@.service" 2>/dev/null || true
+        [ -L "/etc/systemd/system/wpc-php${PHP_VER}-fpm@.service" ] || ln -sf "$TEMPLATE_FILE" "/etc/systemd/system/wpc-php${PHP_VER}-fpm@.service" 2>/dev/null || true
 
-        # 4. Kích hoạt và nạp lại daemon
-        systemctl daemon-reload 2>/dev/null || true
-        systemctl enable "$SVC_NAME" 2>/dev/null || true
-        systemctl restart "$SVC_NAME" 2>/dev/null || true
+        # 4. Kích hoạt và nạp lại daemon (chỉ chạy khi cần thiết)
+        [ "$NEED_DAEMON_RELOAD" -eq 1 ] && systemctl daemon-reload 2>/dev/null || true
+        systemctl is-enabled --quiet "$SVC_NAME" 2>/dev/null || systemctl enable "$SVC_NAME" 2>/dev/null || true
 
-        # 5. Kiểm tra socket riêng có được sinh ra thành công hay không
         SOCKET_READY=0
-        for i in {1..15}; do
-            if [ -S "$SOCK_FILE" ]; then
-                chmod 666 "$SOCK_FILE" 2>/dev/null || true
-                ln -sf "$SOCK_FILE" "/tmp/lshttpd/php${PHP_VER}-fpm-${USERNAME}.sock" 2>/dev/null || true
-                SOCKET_READY=1
-                break
-            fi
-            sleep 0.2
-        done
+        if [ "${SKIP_RELOAD:-0}" = "1" ] && [ -S "$SOCK_FILE" ] && systemctl is-active --quiet "$SVC_NAME" 2>/dev/null; then
+            SOCKET_READY=1
+        else
+            rm -f "$SOCK_FILE" 2>/dev/null || true
+            systemctl restart "$SVC_NAME" 2>/dev/null || true
+            # 5. Kiểm tra socket riêng có được sinh ra thành công hay không
+            for i in {1..15}; do
+                if [ -S "$SOCK_FILE" ]; then
+                    chmod 666 "$SOCK_FILE" 2>/dev/null || true
+                    ln -sf "$SOCK_FILE" "/tmp/lshttpd/php${PHP_VER}-fpm-${USERNAME}.sock" 2>/dev/null || true
+                    SOCKET_READY=1
+                    break
+                fi
+                sleep 0.2
+            done
+        fi
 
         # 6. FALLBACK CỨU NGUY (BẢO VỆ CHỐNG LỖI 502):
         # Nếu service riêng chưa lên socket, tự khởi động service PHP-FPM mặc định và symlink sang $SOCK_FILE
