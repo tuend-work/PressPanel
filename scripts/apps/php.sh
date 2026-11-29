@@ -115,17 +115,18 @@ case "$ACTION" in
             for ocdir in "/etc/php/${VERSION_CLEAN}/fpm/conf.d" "/etc/php/${VERSION_CLEAN}/mods-available" "/usr/local/lsws/lsphp${LSPHP_NUM}/etc/php/${VERSION_CLEAN}/mods-available" "/usr/local/lsws/lsphp${LSPHP_NUM}/etc/php.d"; do
                 if [ -d "$ocdir" ]; then
                     cat << 'EOF' > "${ocdir}/99-presspanel-opcache.ini"
-; PressPanel Default OPcache Optimization
+; PressPanel Default OPcache & JIT Optimization
 opcache.enable=1
 opcache.enable_cli=0
-opcache.memory_consumption=128
-opcache.interned_strings_buffer=16
-opcache.max_accelerated_files=20000
+opcache.memory_consumption=256
+opcache.interned_strings_buffer=32
+opcache.max_accelerated_files=40000
 opcache.validate_timestamps=1
 opcache.revalidate_freq=60
 opcache.save_comments=1
-opcache.jit_buffer_size=0
-realpath_cache_size=2048K
+opcache.jit=tracing
+opcache.jit_buffer_size=64M
+realpath_cache_size=4096K
 realpath_cache_ttl=600
 EOF
                 fi
@@ -244,17 +245,18 @@ EOF
             for ocdir in "/etc/opt/remi/${PHP_PKG_PREFIX}/php.d" "/usr/local/lsws/lsphp${LSPHP_NUM}/etc/php.d"; do
                 if [ -d "$ocdir" ]; then
                     cat << 'EOF' > "${ocdir}/99-presspanel-opcache.ini"
-; PressPanel Default OPcache Optimization
+; PressPanel Default OPcache & JIT Optimization
 opcache.enable=1
 opcache.enable_cli=0
-opcache.memory_consumption=128
-opcache.interned_strings_buffer=16
-opcache.max_accelerated_files=20000
+opcache.memory_consumption=256
+opcache.interned_strings_buffer=32
+opcache.max_accelerated_files=40000
 opcache.validate_timestamps=1
 opcache.revalidate_freq=60
 opcache.save_comments=1
-opcache.jit_buffer_size=0
-realpath_cache_size=2048K
+opcache.jit=tracing
+opcache.jit_buffer_size=64M
+realpath_cache_size=4096K
 realpath_cache_ttl=600
 EOF
                 fi
