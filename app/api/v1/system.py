@@ -757,10 +757,14 @@ async def get_resource_monitor(
         dom_id = selected_domain["id"]
         d_info_cur = await db_conn.execute("""
             SELECT d.id, d.domain_name, d.document_root, d.user_id,
-                   COALESCE(d.cpu_pct, p_dom.cpu_pct, p.cpu_pct, u.cpu_pct, 100) as cpu_pct,
-                   COALESCE(d.mem_mb, p_dom.mem_mb, p.mem_mb, u.mem_mb, 1024) as mem_mb,
-                   COALESCE(d.disk_mb, p_dom.disk_mb, p.disk_mb, u.disk_mb, 5120) as disk_mb,
-                   u.username as owner_username
+                   COALESCE(d.cpu_pct, p_dom.cpu_pct, u.cpu_pct, p.cpu_pct, 100) as cpu_pct,
+                   COALESCE(d.mem_mb, p_dom.mem_mb, u.mem_mb, p.mem_mb, 1024) as mem_mb,
+                   COALESCE(d.disk_mb, p_dom.disk_mb, u.disk_mb, p.disk_mb, 5120) as disk_mb,
+                   u.username as owner_username,
+                   u.role as owner_role,
+                   COALESCE(u.cpu_pct, p.cpu_pct, 100) as owner_cpu_pct,
+                   COALESCE(u.mem_mb, p.mem_mb, 1024) as owner_mem_mb,
+                   COALESCE(u.disk_mb, p.disk_mb, 5120) as owner_disk_mb
             FROM domains d
             LEFT JOIN users u ON d.user_id = u.id
             LEFT JOIN packages p ON u.package_id = p.id
@@ -772,6 +776,13 @@ async def get_resource_monitor(
             cpu_limit_pct = int(d_row["cpu_pct"] or 100)
             mem_limit_mb = int(d_row["mem_mb"] or 1024)
             disk_limit_mb = int(d_row["disk_mb"] or 5120)
+            if d_row["owner_role"] != "admin":
+                if d_row["owner_cpu_pct"]:
+                    cpu_limit_pct = min(cpu_limit_pct, int(d_row["owner_cpu_pct"]))
+                if d_row["owner_mem_mb"]:
+                    mem_limit_mb = min(mem_limit_mb, int(d_row["owner_mem_mb"]))
+                if d_row["owner_disk_mb"]:
+                    disk_limit_mb = min(disk_limit_mb, int(d_row["owner_disk_mb"]))
             if d_row["owner_username"]:
                 target_system_users.add(d_row["owner_username"])
 

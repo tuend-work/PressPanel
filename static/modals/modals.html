@@ -2250,6 +2250,17 @@
                             </div>
                         </div>
 
+                        <!-- Option: ghi đè thông số thủ công (mặc định: Có) -->
+                        <label class="flex items-start gap-2.5 p-3 rounded-xl bg-surface-subtle border border-default cursor-pointer select-none">
+                            <input type="checkbox" v-model="changePlanOverwriteCustom" class="ui-checkbox mt-0.5 shrink-0" />
+                            <div>
+                                <div class="font-semibold text-main text-xs">Ghi đè các thông số đã cấu hình thủ công</div>
+                                <div class="text-[11px] text-muted mt-0.5">
+                                    Mặc định <b>Có</b>: Áp dụng toàn bộ CPU, RAM, Disk, I/O của gói mới. Bỏ chọn nếu chỉ muốn đổi tên gói và giữ nguyên thông số custom hiện tại.
+                                </div>
+                            </div>
+                        </label>
+
                         <!-- Actions -->
                         <div class="flex justify-end space-x-2 pt-3 border-t border-default">
                             <button type="button" @click="showChangePlanModal = false" 

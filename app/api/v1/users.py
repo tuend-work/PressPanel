@@ -39,6 +39,7 @@ class CustomerDeleteRequest(BaseModel):
 
 class CustomerChangePlan(BaseModel):
     package_id: int
+    overwrite_custom: bool = True
 
 async def _ensure_user_resource_columns(db):
     """Đảm bảo bảng users có đầy đủ cột tùy chỉnh tài nguyên riêng."""
@@ -418,18 +419,40 @@ async def change_customer_plan(user_id: int, req: CustomerChangePlan, current_us
         raise HTTPException(status_code=403, detail="Bạn chỉ có thể đổi plan cho user do bạn quản lý")
 
     # Lấy thông tin package mới
-    pkg_cur = await db.execute("SELECT id, name, cpu_pct, mem_mb, disk_mb, max_domains, max_databases FROM packages WHERE id = ?", (req.package_id,))
+    pkg_cur = await db.execute(
+        "SELECT id, name, cpu_pct, mem_mb, disk_mb, max_domains, max_databases, io_weight, pids_max, io_mbps, iops_limit, max_inodes FROM packages WHERE id = ?",
+        (req.package_id,)
+    )
     pkg = await pkg_cur.fetchone()
     if not pkg:
         await db.close()
         raise HTTPException(status_code=404, detail="Không tìm thấy Service Plan đã chọn")
 
-    # Cập nhật thông số vào users table
+    if not req.overwrite_custom:
+        # Chỉ gán lại tên gói, giữ nguyên toàn bộ thông số CPU/RAM/Disk... đã cấu hình thủ công
+        await db.execute("UPDATE users SET package_id = ? WHERE id = ?", (pkg["id"], user_id))
+        await db.commit()
+        await db.close()
+        return {
+            "status": "ok",
+            "message": f"Đã gán gói '{pkg['name']}' cho {target_user['username']} (giữ nguyên thông số đã cấu hình thủ công)."
+        }
+
+    # Mặc định (overwrite_custom=True): Ghi đè thông số vào users table theo gói mới
+    await _ensure_user_resource_columns(db)
     await db.execute("""
         UPDATE users 
-        SET package_id = ?, disk_mb = ?, cpu_pct = ?, mem_mb = ?
+        SET package_id = ?, disk_mb = ?, cpu_pct = ?, mem_mb = ?,
+            io_weight = ?, pids_max = ?, io_mbps = ?, iops_limit = ?, inode_limit = ?
         WHERE id = ?
-    """, (pkg["id"], pkg["disk_mb"], pkg["cpu_pct"], pkg["mem_mb"], user_id))
+    """, (
+        pkg["id"], pkg["disk_mb"], pkg["cpu_pct"], pkg["mem_mb"],
+        pkg["io_weight"] or 100, pkg["pids_max"] or 100,
+        pkg["io_mbps"] if pkg["io_mbps"] is not None else 50,
+        pkg["iops_limit"] if pkg["iops_limit"] is not None else 2000,
+        pkg["max_inodes"] if pkg["max_inodes"] is not None else 250000,
+        user_id
+    ))
     await db.commit()
 
     username = target_user["username"]

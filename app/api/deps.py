@@ -54,23 +54,36 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
                 d_cur = await db2.execute("""
                     SELECT d.domain_name, d.document_root, d.package_id,
                            p.name as package_name,
-                           COALESCE(d.cpu_pct, p.cpu_pct) as cpu_pct,
-                           COALESCE(d.mem_mb, p.mem_mb) as mem_mb,
-                           COALESCE(d.disk_mb, p.disk_mb) as disk_mb
+                           COALESCE(d.cpu_pct, p.cpu_pct, u.cpu_pct, p_u.cpu_pct, 100) as cpu_pct,
+                           COALESCE(d.mem_mb, p.mem_mb, u.mem_mb, p_u.mem_mb, 1024) as mem_mb,
+                           COALESCE(d.disk_mb, p.disk_mb, u.disk_mb, p_u.disk_mb, 5120) as disk_mb,
+                           u.role as owner_role,
+                           COALESCE(u.cpu_pct, p_u.cpu_pct, 100) as owner_cpu,
+                           COALESCE(u.mem_mb, p_u.mem_mb, 1024) as owner_mem,
+                           COALESCE(u.disk_mb, p_u.disk_mb, 5120) as owner_disk
                     FROM domains d
                     LEFT JOIN packages p ON d.package_id = p.id
+                    LEFT JOIN users u ON d.user_id = u.id
+                    LEFT JOIN packages p_u ON u.package_id = p_u.id
                     WHERE d.id = ?
                 """, (payload["web_domain_id"],))
                 d_row = await d_cur.fetchone()
                 if d_row:
                     if d_row["package_name"]:
                         user_dict["package_name"] = d_row["package_name"]
-                    if d_row["cpu_pct"] is not None:
-                        user_dict["cpu_pct"] = d_row["cpu_pct"]
-                    if d_row["mem_mb"] is not None:
-                        user_dict["mem_mb"] = d_row["mem_mb"]
-                    if d_row["disk_mb"] is not None:
-                        user_dict["disk_mb"] = d_row["disk_mb"]
+                    eff_cpu = int(d_row["cpu_pct"] or 100)
+                    eff_mem = int(d_row["mem_mb"] or 1024)
+                    eff_disk = int(d_row["disk_mb"] or 5120)
+                    if d_row["owner_role"] != "admin":
+                        if d_row["owner_cpu"] and int(d_row["owner_cpu"]) > 0:
+                            eff_cpu = min(eff_cpu, int(d_row["owner_cpu"]))
+                        if d_row["owner_mem"] and int(d_row["owner_mem"]) > 0:
+                            eff_mem = min(eff_mem, int(d_row["owner_mem"]))
+                        if d_row["owner_disk"] and int(d_row["owner_disk"]) > 0:
+                            eff_disk = min(eff_disk, int(d_row["owner_disk"]))
+                    user_dict["cpu_pct"] = eff_cpu
+                    user_dict["mem_mb"] = eff_mem
+                    user_dict["disk_mb"] = eff_disk
                     user_dict["domain_name"] = d_row["domain_name"]
                     user_dict["document_root"] = d_row["document_root"]
             finally:

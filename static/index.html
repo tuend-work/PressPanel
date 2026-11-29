@@ -71,8 +71,8 @@
         }
     </script>
     <!-- Design Tokens & Core Component Styles -->
-    <link rel="stylesheet" href="/static/css/tokens.css?v=0.9.3">
-    <link rel="stylesheet" href="/static/css/components.css?v=0.9.3">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=0.9.5">
+    <link rel="stylesheet" href="/static/css/components.css?v=0.9.5">
     <!-- Vue 3 CDN (Chạy trực tiếp không cần build npm) -->
     <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
     <!-- Lucide Icons -->
@@ -86,10 +86,10 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <!-- PressPanel Core UI Library -->
-    <script src="/static/components/ui/primitives.js?v=0.9.3"></script>
-    <script src="/static/components/ui/forms.js?v=0.9.3"></script>
-    <script src="/static/components/ui/overlays.js?v=0.9.3"></script>
-    <script src="/static/components/ui/index.js?v=0.9.3"></script>
+    <script src="/static/components/ui/primitives.js?v=0.9.5"></script>
+    <script src="/static/components/ui/forms.js?v=0.9.5"></script>
+    <script src="/static/components/ui/overlays.js?v=0.9.5"></script>
+    <script src="/static/components/ui/index.js?v=0.9.5"></script>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.min.css">
     <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.min.js"></script>
@@ -588,7 +588,7 @@
                 'firewall.html', 'backups.html', 'cloudflare.html', 'logs.html'
             ];
             try {
-                const assetVer = '0.9.3_' + Date.now();
+                const assetVer = '0.9.5_' + Date.now();
                 const [viewContents, modalsHtml] = await Promise.all([
                     Promise.all(viewFiles.map(f => fetch('/static/views/' + f + '?v=' + assetVer).then(r => r.text()))),
                     fetch('/static/modals/modals.html?v=' + assetVer).then(r => r.text())
@@ -3054,11 +3054,20 @@ geo $limit_rate {
                     }
                 };
 
-                const onEditDomainPlanChange = () => {
+                const onEditDomainPlanChange = async () => {
                     const pid = editDomainForm.value.package_id;
                     if (!pid) return;
                     const found = (websitePlans.value || []).find(p => p.id === pid);
-                    if (found) {
+                    if (!found) return;
+                    const overwrite = await uiConfirm({
+                        title: 'Áp dụng thông số của gói mới?',
+                        message: `Bạn có muốn ghi đè các thông số CPU, RAM, Disk... đã cấu hình thủ công bằng thông số của gói "${found.name}" không?`,
+                        confirmText: 'Có, ghi đè theo gói',
+                        cancelText: 'Không, giữ nguyên custom',
+                        variant: 'primary'
+                    });
+                    if (overwrite) {
+                        editDomainForm.value.use_custom_limits = false;
                         editDomainForm.value.cpu_pct = found.cpu_pct ?? 100;
                         editDomainForm.value.mem_mb = found.mem_mb ?? 1024;
                         editDomainForm.value.disk_mb = found.disk_mb ?? 5120;
@@ -3067,6 +3076,8 @@ geo $limit_rate {
                         editDomainForm.value.inode_limit = found.max_inodes ?? 250000;
                         editDomainForm.value.max_databases = found.max_databases ?? 10;
                         if (found.rate_limit !== undefined) editDomainForm.value.rate_limit = found.rate_limit || '0';
+                    } else {
+                        editDomainForm.value.use_custom_limits = true;
                     }
                 };
 
@@ -3490,9 +3501,12 @@ geo $limit_rate {
                     }
                 };
 
+                const changePlanOverwriteCustom = ref(true);
+
                 const openChangePlanModal = (customer) => {
                     selectedCustomerForPlan.value = customer;
                     targetPlanId.value = customer.package_id || (servicePlans.value.length > 0 ? servicePlans.value[0].id : null);
+                    changePlanOverwriteCustom.value = true;
                     showChangePlanModal.value = true;
                     if (servicePlans.value.length === 0) {
                         fetchServicePlans();
@@ -3512,13 +3526,20 @@ geo $limit_rate {
                                 'Content-Type': 'application/json',
                                 'Authorization': `Bearer ${token.value}`
                             },
-                            body: JSON.stringify({ package_id: targetPlanId.value })
+                            body: JSON.stringify({
+                                package_id: targetPlanId.value,
+                                overwrite_custom: !!changePlanOverwriteCustom.value
+                            })
                         });
                         const data = await res.json();
                         if (res.ok) {
                             showAlert(data.message || 'Đổi gói dịch vụ thành công!');
                             showChangePlanModal.value = false;
-                            fetchCustomers();
+                            await fetchCustomers();
+                            if (currentTab.value === 'user_editor' && editingCustomer.value?.id === selectedCustomerForPlan.value.id) {
+                                const updated = customers.value.find(c => c.id === editingCustomer.value.id);
+                                if (updated) openEditCustomerModal(updated);
+                            }
                         } else {
                             showAlert('Lỗi: ' + (data.detail || 'Không thể đổi gói dịch vụ'));
                         }
@@ -11372,7 +11393,7 @@ if ($host ~* ^www\\.(.*)$) {
                     customersSubTab, showEditPlanModal, editingPlan, editPlanForm, updatingPlan, openEditPlanModal, handleUpdatePlan, handleDeletePlan,
                     planEditorMode, activePlanForm, openAddPlanPage, closePlanEditor,
                     showChangePlanModal, selectedCustomerForPlan, targetPlanId, changingPlan, selectedPlanPreview,
-                    openChangePlanModal, confirmChangePlan,
+                    changePlanOverwriteCustom, openChangePlanModal, confirmChangePlan,
                     panelVersion, showUpdateModal, isUpdating, updateCompleted, updateCountdown, updateLogText, handlePanelUpdate, reloadNow,
                     showMessagesBox, msgBoxTab, runningTasks, completedTasks,
                     selectedTaskId, selectedTaskLog, fetchTasks, viewTaskLog,

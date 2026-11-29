@@ -517,9 +517,13 @@ async def list_domains(current_user: dict = Depends(get_current_user)):
                d.iops_limit as custom_iops_limit,
                d.inode_limit as custom_inode_limit,
                d.max_databases as custom_max_databases,
-               COALESCE(d.cpu_pct, p_dom.cpu_pct, p.cpu_pct, 100) as cpu_pct,
-               COALESCE(d.mem_mb, p_dom.mem_mb, p.mem_mb, 1024) as mem_mb,
-               COALESCE(d.disk_mb, p_dom.disk_mb, p.disk_mb, 5120) as disk_mb,
+               COALESCE(d.cpu_pct, p_dom.cpu_pct, u.cpu_pct, p.cpu_pct, 100) as cpu_pct,
+               COALESCE(d.mem_mb, p_dom.mem_mb, u.mem_mb, p.mem_mb, 1024) as mem_mb,
+               COALESCE(d.disk_mb, p_dom.disk_mb, u.disk_mb, p.disk_mb, 5120) as disk_mb,
+               u.role as owner_role,
+               COALESCE(u.cpu_pct, p.cpu_pct, 100) as owner_cpu_pct,
+               COALESCE(u.mem_mb, p.mem_mb, 1024) as owner_mem_mb,
+               COALESCE(u.disk_mb, p.disk_mb, 5120) as owner_disk_mb,
                COALESCE(d.io_weight, p_dom.io_weight, p.io_weight, 100) as io_weight,
                COALESCE(d.pids_max, p_dom.pids_max, p.pids_max, 100) as pids_max,
                COALESCE(d.io_mbps, p_dom.io_mbps, u.io_mbps, p.io_mbps, 50) as io_mbps,
@@ -603,9 +607,19 @@ async def list_domains(current_user: dict = Depends(get_current_user)):
     results = []
     for r in rows:
         d_dict = dict(r)
-        cpu_limit = d_dict.get("cpu_pct") or 100
-        mem_limit = d_dict.get("mem_mb") or 1024
-        disk_limit = d_dict.get("disk_mb") or 5120
+        cpu_limit = int(d_dict.get("cpu_pct") or 100)
+        mem_limit = int(d_dict.get("mem_mb") or 1024)
+        disk_limit = int(d_dict.get("disk_mb") or 5120)
+        if d_dict.get("owner_role") != "admin":
+            if d_dict.get("owner_cpu_pct"):
+                cpu_limit = min(cpu_limit, int(d_dict["owner_cpu_pct"]))
+            if d_dict.get("owner_mem_mb"):
+                mem_limit = min(mem_limit, int(d_dict["owner_mem_mb"]))
+            if d_dict.get("owner_disk_mb"):
+                disk_limit = min(disk_limit, int(d_dict["owner_disk_mb"]))
+            d_dict["cpu_pct"] = cpu_limit
+            d_dict["mem_mb"] = mem_limit
+            d_dict["disk_mb"] = disk_limit
         d_status = d_dict.get("status", "active")
         d_name = d_dict.get("domain_name", "")
         isolated_u = domain_to_linux_user(d_name)
@@ -997,13 +1011,13 @@ async def update_domain(domain_id: int, req: DomainUpdateRequest, current_user: 
         apply_res_sync = True
 
     if req.cpu_pct is not None:
-        new_d_cpu = req.cpu_pct
+        new_d_cpu = min(req.cpu_pct, int(dom["parent_cpu"])) if (dom.get("owner_role") != "admin" and dom.get("parent_cpu")) else req.cpu_pct
         apply_res_sync = True
     if req.mem_mb is not None:
-        new_d_mem = req.mem_mb
+        new_d_mem = min(req.mem_mb, int(dom["parent_mem"])) if (dom.get("owner_role") != "admin" and dom.get("parent_mem")) else req.mem_mb
         apply_res_sync = True
     if req.disk_mb is not None:
-        new_d_disk = req.disk_mb
+        new_d_disk = min(req.disk_mb, int(dom["parent_disk"])) if (dom.get("owner_role") != "admin" and dom.get("parent_disk")) else req.disk_mb
         apply_res_sync = True
     if req.io_weight is not None:
         new_d_io = req.io_weight
