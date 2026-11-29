@@ -351,7 +351,9 @@ EOF
                 sed -i '/virtualhost[[:space:]]\+phpmyadmin[[:space:]]*{/,/^[[:space:]]*}/d' "$OLS_MAIN_CONF" 2>/dev/null || true
                 sed -i '/listener[[:space:]]\+PMA_888[[:space:]]*{/,/^[[:space:]]*}/d' "$OLS_MAIN_CONF" 2>/dev/null || true
                 rm -rf "/usr/local/lsws/conf/vhosts/phpmyadmin" 2>/dev/null || true
-                /usr/local/lsws/bin/lswsctrl restart 2>/dev/null || systemctl restart lshttpd 2>/dev/null || systemctl restart lsws 2>/dev/null || true
+                if pgrep -x "litespeed" >/dev/null 2>&1 || systemctl is-active --quiet lshttpd 2>/dev/null; then
+                    /usr/local/lsws/bin/lswsctrl reload 2>/dev/null || true
+                fi
             fi
             fuser -k "${PMA_PORT}/tcp" 2>/dev/null || true
 
