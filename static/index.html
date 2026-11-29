@@ -11068,6 +11068,7 @@ if ($host ~* ^www\\.(.*)$) {
                             showAlert(res.message);
                             showAddScheduleModal.value = false;
                             await fetchBackupSchedules();
+                            if (res.task_id) await fetchTasks();
                         }
                     } catch (e) {
                         showAlert('Lỗi tạo lịch: ' + (e.message || e));

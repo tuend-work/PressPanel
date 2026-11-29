@@ -916,10 +916,13 @@ async def add_schedule(req: ScheduleCreateReq, current_user: dict = Depends(get_
         bmode = "full"
     max_inc = max(1, min(100, int(req.max_incremental_versions or 6)))
 
+    freq = req.frequency if req.frequency in ("daily", "weekly", "monthly", "once_now") else "daily"
+    is_once_now = (freq == "once_now")
+
     db = await get_db_connection()
     await ensure_backup_schema(db)
     try:
-        await db.execute(
+        cur = await db.execute(
             """
             INSERT INTO backup_schedules
                 (name, target_type, target_id, destination_id, backup_mode, max_incremental_versions,
@@ -933,17 +936,31 @@ async def add_schedule(req: ScheduleCreateReq, current_user: dict = Depends(get_
                 int(req.destination_id or 0),
                 bmode,
                 max_inc,
-                req.frequency if req.frequency in ("daily", "weekly", "monthly") else "daily",
+                freq,
                 max(0, min(23, int(req.time_hour or 2))),
                 max(0, min(59, int(req.time_min or 0))),
                 max(1, min(100, int(req.retention_count or 7))),
-                1 if req.enabled else 0,
+                0 if is_once_now else (1 if req.enabled else 0),
             ),
         )
+        sched_id = cur.lastrowid
         await db.commit()
-        return {"status": "ok", "message": f"Đã thiết lập lịch sao lưu '{name}' thành công!"}
     finally:
         await db.close()
+
+    if is_once_now:
+        task_id = await _run_async_panel_task(
+            user_id=current_user["id"],
+            action_name=f"Sao lưu 1 lần ngay: {name}",
+            coro=execute_schedule(sched_id),
+        )
+        return {
+            "status": "ok",
+            "task_id": task_id,
+            "message": f"Đã đưa lịch sao lưu '{name}' vào chạy nền ngay bây giờ (Task #{task_id})!",
+        }
+
+    return {"status": "ok", "message": f"Đã thiết lập lịch sao lưu '{name}' thành công!"}
 
 
 @router.post("/schedules/{schedule_id}/toggle")

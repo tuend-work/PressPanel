@@ -182,7 +182,37 @@ async def ensure_backup_schema(db):
             if col_sql[0] not in d_cols:
                 await db.execute(f"ALTER TABLE backup_destinations ADD COLUMN {col_sql[0]} {col_sql[1]}")
 
-        # 3. Bổ sung cột chế độ backup & max_incremental_versions cho backup_schedules
+        # 3. Bổ sung cột chế độ backup & max_incremental_versions cho backup_schedules (gỡ CHECK frequency cũ nếu có)
+        cur = await db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='backup_schedules'")
+        row = await cur.fetchone()
+        if row and row[0] and "CHECK(frequency IN" in row[0]:
+            await db.execute("""
+                CREATE TABLE IF NOT EXISTS backup_schedules_v2 (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL,
+                    target_type TEXT NOT NULL DEFAULT 'all',
+                    target_id INTEGER DEFAULT 0,
+                    destination_id INTEGER DEFAULT 0,
+                    backup_mode TEXT NOT NULL DEFAULT 'full',
+                    max_incremental_versions INTEGER NOT NULL DEFAULT 6,
+                    frequency TEXT NOT NULL DEFAULT 'daily',
+                    time_hour INTEGER DEFAULT 2,
+                    time_min INTEGER DEFAULT 0,
+                    retention_count INTEGER DEFAULT 7,
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    last_run DATETIME,
+                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            await db.execute("""
+                INSERT INTO backup_schedules_v2 (id, name, target_type, target_id, destination_id, frequency, time_hour, time_min, retention_count, enabled, last_run, created_at)
+                SELECT id, name, target_type, target_id, destination_id, frequency, time_hour, time_min, retention_count, enabled, last_run, created_at
+                FROM backup_schedules
+            """)
+            await db.execute("DROP TABLE backup_schedules")
+            await db.execute("ALTER TABLE backup_schedules_v2 RENAME TO backup_schedules")
+            await db.commit()
+
         cur = await db.execute("PRAGMA table_info(backup_schedules)")
         s_cols = {r[1] for r in await cur.fetchall()}
         for col_sql in [
