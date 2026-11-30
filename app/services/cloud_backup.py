@@ -240,9 +240,54 @@ async def ensure_backup_schema(db):
             ("status", "TEXT DEFAULT 'active'"),
             ("last_tested_at", "DATETIME DEFAULT NULL"),
             ("user_id", "INTEGER NOT NULL DEFAULT 0"),
+            ("is_default", "INTEGER NOT NULL DEFAULT 0"),
         ]:
             if col_sql[0] not in d_cols:
                 await db.execute(f"ALTER TABLE backup_destinations ADD COLUMN {col_sql[0]} {col_sql[1]}")
+
+        # Đảm bảo luôn có Destination mặc định: Local Server Storage
+        c_def = await db.execute(
+            "SELECT id FROM backup_destinations WHERE is_default = 1 OR (storage_type = 'local' AND COALESCE(user_id, 0) = 0) ORDER BY id ASC LIMIT 1"
+        )
+        def_row = await c_def.fetchone()
+        if def_row:
+            default_local_id = int(def_row["id"])
+            await db.execute("UPDATE backup_destinations SET is_default = 1 WHERE id = ?", (default_local_id,))
+        else:
+            c_ins_def = await db.execute(
+                """
+                INSERT INTO backup_destinations (name, storage_type, config_json, status, user_id, is_default)
+                VALUES ('Local Server Storage', 'local', ?, 'active', 0, 1)
+                """,
+                (json.dumps({"local_path": BACKUP_LOCAL_DIR}, ensure_ascii=False),),
+            )
+            default_local_id = int(c_ins_def.lastrowid)
+
+        # Di chuyển các bản ghi cũ (destination_id = 0) sang Local Server Storage mặc định
+        try:
+            await db.execute(
+                "UPDATE backups SET destination_id = ? WHERE COALESCE(destination_id, 0) = 0 AND storage_type = 'local' AND COALESCE(created_by_role, 'admin') = 'admin'",
+                (default_local_id,),
+            )
+            await db.execute(
+                "UPDATE backup_schedules SET destination_id = ? WHERE COALESCE(destination_id, 0) = 0",
+                (default_local_id,),
+            )
+            c_sch = await db.execute("SELECT id, destination_ids_json FROM backup_schedules")
+            for sr in await c_sch.fetchall():
+                try:
+                    dlist = json.loads(sr["destination_ids_json"] or "[]")
+                    if isinstance(dlist, list) and 0 in dlist:
+                        new_dlist = []
+                        for x in dlist:
+                            val = default_local_id if x == 0 else x
+                            if val not in new_dlist:
+                                new_dlist.append(val)
+                        await db.execute("UPDATE backup_schedules SET destination_ids_json = ? WHERE id = ?", (json.dumps(new_dlist), sr["id"]))
+                except Exception:
+                    pass
+        except Exception:
+            pass
 
         # 3. Bổ sung cột chế độ backup & max_incremental_versions cho backup_schedules (gỡ CHECK frequency cũ nếu có)
         cur = await db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='backup_schedules'")
@@ -481,7 +526,9 @@ async def create_website_backup(
     backup_mode = (backup_mode or "full").strip().lower()
     if backup_mode not in ("full", "incremental"):
         backup_mode = "full"
-    max_inc = max(1, min(100, int(max_incremental_versions or 6)))
+    max_inc = int(max_incremental_versions or 0)
+    if max_inc > 0:
+        max_inc = min(100, max_inc)
 
     comp_set = set(str(c).strip().lower() for c in (components or ["all"]) if c)
     if "all" in comp_set or not comp_set:
@@ -574,7 +621,7 @@ async def create_website_backup(
                 cand_chain = last_bk["chain_id"]
                 cand_snar = os.path.join(SNAR_DIR, f"{cand_chain}.snar")
                 last_inc = int(last_bk["inc_index"] or 0)
-                if os.path.exists(cand_snar) and last_inc < max_inc:
+                if os.path.exists(cand_snar) and (max_inc <= 0 or last_inc < max_inc):
                     actual_type = "incremental"
                     chain_id = cand_chain
                     inc_index = last_inc + 1
@@ -596,16 +643,11 @@ async def create_website_backup(
 
         tag = "full" if actual_type == "full" else f"inc{inc_index}"
         backup_filename = f"backup_{domain_name}_{tag}_{timestamp}.tar.gz"
-        if created_by_role != "admin":
-            user_bk_root = f"/home/{isolated_user}/backups"
-            local_archive_dir = os.path.join(user_bk_root, host_ip_dir, domain_name, chain_folder_name)
-            subprocess.run(["sudo", "mkdir", "-p", local_archive_dir], check=False)
-            subprocess.run(["sudo", "chown", "-R", f"{isolated_user}:{isolated_user}", user_bk_root], check=False)
-            subprocess.run(["sudo", "chmod", "750", user_bk_root], check=False)
-        else:
-            local_archive_dir = os.path.join(BACKUP_LOCAL_DIR, host_ip_dir, domain_name, chain_folder_name)
-            os.makedirs(local_archive_dir, exist_ok=True)
-        local_archive = os.path.join(local_archive_dir, backup_filename)
+
+        temp_base = cfg.get("temp_dir") or "/tmp"
+        os.makedirs(temp_base, exist_ok=True)
+        stage_dir = tempfile.mkdtemp(prefix=f"pp_bk_{domain_id}_", dir=temp_base)
+        local_archive = os.path.join(stage_dir, backup_filename)
 
         # Tạo bản ghi trạng thái 'running'
         cursor = await db.execute(
@@ -616,21 +658,17 @@ async def create_website_backup(
                 domain_name_snap, isolated_user_snap, owner_user_id_snap, owner_username_snap,
                 queue_run_id, compression, created_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, 'local', ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, 'local', '', 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 owner_uid, domain_id, actual_type, chain_id, parent_backup_id, inc_index,
-                local_archive, primary_dest_id, created_by_role,
+                primary_dest_id, created_by_role,
                 domain_name, isolated_user, owner_uid, owner_username,
                 queue_run_id, comp_algo, now_str,
             ),
         )
         backup_id = cursor.lastrowid
         await db.commit()
-
-        temp_base = cfg.get("temp_dir") or "/tmp"
-        os.makedirs(temp_base, exist_ok=True)
-        stage_dir = tempfile.mkdtemp(prefix=f"pp_bk_{domain_id}_", dir=temp_base)
         meta_dir = os.path.join(stage_dir, "meta")
         vhost_dir = os.path.join(meta_dir, "vhost")
         ssl_dir = os.path.join(meta_dir, "ssl")
@@ -972,23 +1010,36 @@ async def create_website_backup(
             except Exception:
                 sidecar_path = ""
 
-            # 8. Upload lên 1 hoặc nhiều Destinations
+            # 8. Upload / Lưu lên 1 hoặc nhiều Destinations
             await _notify_step(step_cb, "Tải lên Destination", 75)
             loop = asyncio.get_event_loop()
             manifest_str = json.dumps(manifest, ensure_ascii=False)
-            has_local_dest = (0 in dest_list)
-            remote_dests = [d for d in dest_list if d > 0]
-
-            primary_storage_type = "local"
-            primary_remote_id = None
-            keep_local_effective = has_local_dest
             uploaded_results: List[Dict[str, Any]] = []
 
             for idx_d, did in enumerate(dest_list):
                 if did == 0:
+                    # User cá nhân hoặc fallback lưu trực tiếp theo thư mục cục bộ
+                    if created_by_role != "admin":
+                        user_bk_root = f"/home/{isolated_user}/backups"
+                        dst_dir = os.path.join(user_bk_root, rel_subfolder)
+                        subprocess.run(["sudo", "mkdir", "-p", dst_dir], check=False)
+                        dst_file = os.path.join(dst_dir, backup_filename)
+                        subprocess.run(["sudo", "cp", "-f", local_archive, dst_file], check=False)
+                        if sidecar_path and os.path.exists(sidecar_path):
+                            subprocess.run(["sudo", "cp", "-f", sidecar_path, dst_file + ".meta.json"], check=False)
+                        subprocess.run(["sudo", "chown", "-R", f"{isolated_user}:{isolated_user}", user_bk_root], check=False)
+                        subprocess.run(["sudo", "chmod", "640", dst_file], check=False)
+                    else:
+                        dst_dir = os.path.join(BACKUP_LOCAL_DIR, rel_subfolder)
+                        os.makedirs(dst_dir, exist_ok=True)
+                        dst_file = os.path.join(dst_dir, backup_filename)
+                        shutil.copy2(local_archive, dst_file)
+                        if sidecar_path and os.path.exists(sidecar_path):
+                            shutil.copy2(sidecar_path, dst_file + ".meta.json")
                     uploaded_results.append({
                         "destination_id": 0,
                         "storage_type": "local",
+                        "file_path": dst_file,
                         "remote_file_id": None,
                     })
                     continue
@@ -999,7 +1050,7 @@ async def create_website_backup(
 
                 await _notify_step(step_cb, f"Đang tải lên {dest_info['name']} ({idx_d+1}/{len(dest_list)})", 78 + min(18, idx_d * 5))
                 if run_logger:
-                    run_logger.info(f"[{domain_name}] Đang upload tới Destination '{dest_info['name']}' ({dest_info['storage_type']})...")
+                    run_logger.info(f"[{domain_name}] Đang lưu tới Destination '{dest_info['name']}' ({dest_info['storage_type']})...")
 
                 provider = get_provider(dest_info["storage_type"], dest_info["config"])
                 up_res = await loop.run_in_executor(
@@ -1016,21 +1067,20 @@ async def create_website_backup(
                         if run_logger:
                             run_logger.warn(f"[{domain_name}] Không upload được sidecar meta: {me}")
 
-                uploaded_results.append({
-                    "destination_id": did,
-                    "storage_type": dest_info["storage_type"],
-                    "remote_file_id": up_res.get("file_id") or "",
-                })
-
-            stored_local_path = local_archive
-            if remote_dests and not keep_local_effective:
-                for rm_p in (local_archive, sidecar_path):
-                    if rm_p and os.path.exists(rm_p):
-                        try:
-                            os.remove(rm_p)
-                        except Exception:
-                            pass
-                stored_local_path = ""
+                if dest_info["storage_type"] == "local":
+                    uploaded_results.append({
+                        "destination_id": did,
+                        "storage_type": "local",
+                        "file_path": up_res.get("file_id") or "",
+                        "remote_file_id": None,
+                    })
+                else:
+                    uploaded_results.append({
+                        "destination_id": did,
+                        "storage_type": dest_info["storage_type"],
+                        "file_path": "",
+                        "remote_file_id": up_res.get("file_id") or "",
+                    })
 
             # 9. Cập nhật bản ghi chính & thêm bản ghi phụ (nếu multi-destination)
             first_res = uploaded_results[0]
@@ -1046,7 +1096,7 @@ async def create_website_backup(
                 (
                     file_size,
                     primary_storage_type,
-                    stored_local_path,
+                    first_res["file_path"],
                     primary_remote_id,
                     manifest_str,
                     first_res["destination_id"],
@@ -1068,7 +1118,7 @@ async def create_website_backup(
                     """,
                     (
                         owner_uid, domain_id, actual_type, chain_id, parent_backup_id, inc_index,
-                        extra_res["storage_type"], stored_local_path, extra_res["remote_file_id"],
+                        extra_res["storage_type"], extra_res["file_path"], extra_res["remote_file_id"],
                         file_size, manifest_str, extra_res["destination_id"], created_by_role,
                         domain_name, isolated_user, owner_uid, owner_username,
                         queue_run_id, comp_algo, now_str,
@@ -1692,10 +1742,12 @@ async def delete_backup_record(db, backup_id: int) -> bool:
 
     fp = row["file_path"]
     if fp and os.path.exists(fp):
-        try:
-            os.remove(fp)
-        except Exception:
-            subprocess.run(["sudo", "rm", "-f", fp], check=False)
+        for p_rm in (fp, fp + ".meta.json"):
+            if os.path.exists(p_rm):
+                try:
+                    os.remove(p_rm)
+                except Exception:
+                    subprocess.run(["sudo", "rm", "-f", p_rm], check=False)
 
     remote_id = row["remote_file_id"]
     dest_id = int(row["destination_id"] or 0)

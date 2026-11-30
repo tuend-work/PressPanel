@@ -251,9 +251,12 @@
                                             <span class="text-lg">{{ d.storage_type === 'local' ? '💾' : (d.storage_type === 'sftp' || d.storage_type === 'ssh' || d.storage_type === 'ftp' || d.storage_type === 'ftps' ? '🖥️' : '☁️') }}</span>
                                             <span class="font-bold text-slate-100 text-sm truncate">{{ d.name }}</span>
                                         </div>
-                                        <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-sky-500/20 text-sky-300 border border-sky-500/30 shrink-0">
-                                            {{ d.storage_type }}
-                                        </span>
+                                        <div class="flex items-center gap-1 shrink-0">
+                                            <span v-if="d.is_default" class="px-1.5 py-0.5 rounded text-[9.5px] font-bold uppercase bg-blue-500/20 text-blue-300 border border-blue-500/30">Mặc định</span>
+                                            <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-sky-500/20 text-sky-300 border border-sky-500/30">
+                                                {{ d.storage_type }}
+                                            </span>
+                                        </div>
                                     </div>
                                     <div class="space-y-1 text-[11px] text-slate-400">
                                         <div v-if="d.storage_type === 'local'" class="truncate font-mono">Path: <span class="text-slate-200">{{ d.local_path }}</span></div>
@@ -281,7 +284,7 @@
                                             <button @click="reindexDestination(d)" class="text-violet-400 hover:underline text-[11px] font-medium" title="Quét & nạp bản backup từ Destination vào Accounts">Reindex</button>
                                             <button @click="openEditDestModal(d)" class="text-amber-300 hover:underline text-[11px] font-medium">Sửa</button>
                                             <button @click="openExportDestModal(d)" class="text-slate-300 hover:underline text-[11px] font-medium">Xuất</button>
-                                            <button @click="handleDeleteDestination(d)" class="text-rose-400 hover:underline text-[11px] font-medium">Xóa</button>
+                                            <button v-if="!d.is_default" @click="handleDeleteDestination(d)" class="text-rose-400 hover:underline text-[11px] font-medium">Xóa</button>
                                         </div>
                                     </div>
                                 </div>
@@ -728,21 +731,19 @@
                                         <option value="incremental">Incremental (Lũy tiến)</option>
                                     </select>
                                 </div>
-                                <div v-if="newBackupForm.backup_mode === 'incremental'">
-                                    <label class="text-slate-300 font-medium block mb-1">Số phiên bản lũy tiến tối đa:</label>
-                                    <input type="number" v-model.number="newBackupForm.max_incremental_versions" min="1" max="100"
-                                        class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs font-mono">
+                                <div v-if="newBackupForm.backup_mode === 'incremental'" class="p-2.5 rounded-lg bg-violet-950/25 border border-violet-500/30 text-[11px] text-violet-200">
+                                    Tạo mốc lũy tiến kế tiếp dựa trên bản Full gần nhất (nếu chưa có bản Full sẽ tự tạo bản Full đầu tiên).
                                 </div>
                                 <div>
                                     <label class="text-slate-300 font-medium block mb-1">Chọn Nơi Lưu Trữ (Có thể chọn nhiều):</label>
                                     <div class="space-y-1.5 max-h-36 overflow-y-auto bg-canvas p-2.5 rounded-lg border border-default">
-                                        <label class="flex items-center gap-2 text-slate-200 cursor-pointer">
+                                        <label v-if="currentUser.role !== 'admin'" class="flex items-center gap-2 text-slate-200 cursor-pointer">
                                             <input type="checkbox" :value="0" v-model="newBackupForm.destination_ids" class="accent-blue-500">
                                             <span>💾 Local Server Storage</span>
                                         </label>
                                         <label v-for="dest in backupDestinations" :key="dest.id" class="flex items-center gap-2 text-slate-200 cursor-pointer">
                                             <input type="checkbox" :value="dest.id" v-model="newBackupForm.destination_ids" class="accent-blue-500">
-                                            <span>☁️ {{ dest.name }} ({{ dest.storage_type.toUpperCase() }})</span>
+                                            <span>{{ dest.storage_type === 'local' ? '💾' : '☁️' }} {{ dest.name }} ({{ dest.storage_type.toUpperCase() }})</span>
                                         </label>
                                     </div>
                                 </div>
@@ -982,7 +983,7 @@
                                     </div>
                                     <div>
                                         <label class="text-slate-300 font-medium block mb-1">Loại Destination:</label>
-                                        <select v-model="destForm.storage_type" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs">
+                                        <select v-model="destForm.storage_type" :disabled="destEditIsDefault" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs disabled:opacity-60">
                                             <option value="gdrive">Google Drive</option>
                                             <option value="local">Local (Custom Path / Ổ gắn ngoài)</option>
                                             <option value="s3">AWS S3 / S3 Compatible</option>
@@ -1277,13 +1278,9 @@
                                 <div>
                                     <label class="text-slate-300 font-medium block mb-1">Destinations (Có thể chọn nhiều đích):</label>
                                     <div class="bg-canvas p-2.5 rounded-lg border border-default max-h-32 overflow-y-auto space-y-1.5">
-                                        <label class="flex items-center gap-2 text-slate-200 cursor-pointer">
-                                            <input type="checkbox" :value="0" v-model="scheduleForm.destination_ids" class="accent-blue-500">
-                                            <span>💾 Local Server Storage</span>
-                                        </label>
                                         <label v-for="dest in backupDestinations" :key="dest.id" class="flex items-center gap-2 text-slate-200 cursor-pointer">
                                             <input type="checkbox" :value="dest.id" v-model="scheduleForm.destination_ids" class="accent-blue-500">
-                                            <span>☁️ {{ dest.name }} ({{ dest.storage_type.toUpperCase() }})</span>
+                                            <span>{{ dest.storage_type === 'local' ? '💾' : '☁️' }} {{ dest.name }} ({{ dest.storage_type.toUpperCase() }})</span>
                                         </label>
                                     </div>
                                 </div>

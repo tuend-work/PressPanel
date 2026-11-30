@@ -10376,34 +10376,42 @@ if ($host ~* ^www\\.(.*)$) {
                     destination_ids: [0]
                 });
 
-                const openCreateBackupModal = () => {
+                const _getDefaultBackupDestIds = () => {
+                    if (currentUser.value?.role !== 'admin') return [0];
+                    const def = (backupDestinations.value || []).find(d => d.is_default) || (backupDestinations.value || [])[0];
+                    return def ? [def.id] : [0];
+                };
+
+                const openCreateBackupModal = async () => {
+                    if (backupDestinations.value.length === 0 && (currentUser.value?.role === 'admin' || isHostingUser.value)) {
+                        await fetchBackupDestinations();
+                    }
                     const defaultDomId = isWebUser.value
                         ? currentUser.value.web_domain_id
                         : (domains.value.length > 0 ? domains.value[0].id : '');
+                    const defIds = _getDefaultBackupDestIds();
                     newBackupForm.value = {
                         domain_id: defaultDomId,
                         backup_mode: 'full',
-                        max_incremental_versions: 6,
-                        destination_id: 0,
-                        destination_ids: [0]
+                        max_incremental_versions: 0,
+                        destination_id: defIds[0],
+                        destination_ids: defIds
                     };
-                    if (backupDestinations.value.length === 0 && (currentUser.value?.role === 'admin' || isHostingUser.value)) {
-                        fetchBackupDestinations();
-                    }
                     showCreateBackupModal.value = true;
                 };
 
-                const openCreateBackupForAccount = (acc) => {
+                const openCreateBackupForAccount = async (acc) => {
+                    if (backupDestinations.value.length === 0 && (currentUser.value?.role === 'admin' || isHostingUser.value)) {
+                        await fetchBackupDestinations();
+                    }
+                    const defIds = _getDefaultBackupDestIds();
                     newBackupForm.value = {
                         domain_id: acc.domain_id,
                         backup_mode: 'full',
-                        max_incremental_versions: 6,
-                        destination_id: 0,
-                        destination_ids: [0]
+                        max_incremental_versions: 0,
+                        destination_id: defIds[0],
+                        destination_ids: defIds
                     };
-                    if (backupDestinations.value.length === 0 && (currentUser.value?.role === 'admin' || isHostingUser.value)) {
-                        fetchBackupDestinations();
-                    }
                     showCreateBackupModal.value = true;
                 };
 
@@ -10666,7 +10674,7 @@ if ($host ~* ^www\\.(.*)$) {
                         const res = await api('/backups/create', 'POST', {
                             domain_id: parseInt(newBackupForm.value.domain_id),
                             backup_mode: newBackupForm.value.backup_mode || 'full',
-                            max_incremental_versions: parseInt(newBackupForm.value.max_incremental_versions) || 6,
+                            max_incremental_versions: 0,
                             destination_id: dids[0],
                             destination_ids: dids
                         });
@@ -10900,6 +10908,7 @@ if ($host ~* ^www\\.(.*)$) {
                 const rcloneVersion = ref('');
                 const installingRclone = ref(false);
                 const destEditId = ref(null);
+                const destEditIsDefault = ref(false);
 
                 const fetchBackupDestinations = async () => {
                     loadingDestinations.value = true;
@@ -10970,6 +10979,7 @@ if ($host ~* ^www\\.(.*)$) {
 
                 const openAddDestModal = () => {
                     destEditId.value = null;
+                    destEditIsDefault.value = false;
                     destTestResult.value = null;
                     gdriveAuthUrl.value = '';
                     gdriveAuthCodeInput.value = '';
@@ -10979,6 +10989,7 @@ if ($host ~* ^www\\.(.*)$) {
 
                 const openEditDestModal = (d) => {
                     destEditId.value = d.id;
+                    destEditIsDefault.value = !!d.is_default;
                     destTestResult.value = null;
                     gdriveAuthUrl.value = '';
                     gdriveAuthCodeInput.value = '';
@@ -11234,11 +11245,16 @@ if ($host ~* ^www\\.(.*)$) {
                 });
                 const scheduleForm = ref(_defaultScheduleForm());
 
-                const openAddScheduleModal = () => {
+                const openAddScheduleModal = async () => {
                     scheduleEditId.value = null;
-                    scheduleForm.value = _defaultScheduleForm();
-                    if (backupDestinations.value.length === 0) fetchBackupDestinations();
+                    if (backupDestinations.value.length === 0) await fetchBackupDestinations();
                     if (backupHostingUsers.value.length === 0) fetchBackupHostingUsers();
+                    const defIds = _getDefaultBackupDestIds();
+                    scheduleForm.value = {
+                        ..._defaultScheduleForm(),
+                        destination_id: defIds[0],
+                        destination_ids: defIds
+                    };
                     showAddScheduleModal.value = true;
                 };
 
@@ -12062,7 +12078,7 @@ if ($host ~* ^www\\.(.*)$) {
                     backupAccounts, loadingAccounts, accountSearch, accountOwnerFilter, showDeletedAccounts,
                     expandedAccountKey, backupHostingUsers, filteredBackupAccounts, totalAccountsSizeMb,
                     fetchBackupAccounts, fetchBackupHostingUsers, toggleAccountExpand, openCreateBackupForAccount,
-                    rcloneInstalled, rcloneVersion, installingRclone, destEditId, installRcloneFromBackupTab,
+                    rcloneInstalled, rcloneVersion, installingRclone, destEditId, destEditIsDefault, installRcloneFromBackupTab,
                     openEditDestModal, reindexDestination, showExportDestModal, exportDestForm, openExportDestModal,
                     submitExportDestinations, showImportDestModal, importDestForm, openImportDestModal,
                     onImportDestFileChange, submitImportDestinations, scheduleEditId, openEditScheduleModal,

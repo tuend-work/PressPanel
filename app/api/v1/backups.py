@@ -709,7 +709,7 @@ async def create_backup(req: BackupCreateReq, current_user: dict = Depends(get_c
         created_by_role="admin" if is_admin else "user",
         destination_ids=dest_ids,
         backup_mode=bmode,
-        max_incremental_versions=req.max_incremental_versions or 6,
+        max_incremental_versions=0,
         components=req.components or ["all"],
         keep_local_copy=req.keep_local_copy,
     )
@@ -998,12 +998,12 @@ async def list_destinations(current_user: dict = Depends(get_current_user)):
     try:
         if is_admin:
             c = await db.execute(
-                "SELECT id, name, storage_type, config_json, status, last_tested_at, created_at, COALESCE(user_id, 0) as user_id FROM backup_destinations WHERE COALESCE(user_id, 0) = 0 OR user_id = ? ORDER BY id DESC",
+                "SELECT id, name, storage_type, config_json, status, last_tested_at, created_at, COALESCE(user_id, 0) as user_id, COALESCE(is_default, 0) as is_default FROM backup_destinations WHERE COALESCE(user_id, 0) = 0 OR user_id = ? ORDER BY COALESCE(is_default, 0) DESC, id DESC",
                 (uid,),
             )
         else:
             c = await db.execute(
-                "SELECT id, name, storage_type, config_json, status, last_tested_at, created_at, COALESCE(user_id, 0) as user_id FROM backup_destinations WHERE user_id = ? ORDER BY id DESC",
+                "SELECT id, name, storage_type, config_json, status, last_tested_at, created_at, COALESCE(user_id, 0) as user_id, COALESCE(is_default, 0) as is_default FROM backup_destinations WHERE user_id = ? ORDER BY id DESC",
                 (uid,),
             )
         rows = await c.fetchall()
@@ -1038,6 +1038,7 @@ async def list_destinations(current_user: dict = Depends(get_current_user)):
                 "user": cfg.get("user", ""),
                 "base_path": cfg.get("base_path", "PressPanel"),
                 "explicit_tls": cfg.get("explicit_tls", False),
+                "is_default": bool(r["is_default"]),
                 "has_secret": bool(cfg.get("secret_key") or cfg.get("password") or cfg.get("private_key") or cfg.get("refresh_token") or cfg.get("service_account_json")),
             })
         return {
@@ -1331,10 +1332,12 @@ async def delete_destination(dest_id: int, current_user: dict = Depends(get_curr
     db = await get_db_connection()
     await ensure_backup_schema(db)
     try:
-        c = await db.execute("SELECT COALESCE(user_id, 0) as user_id FROM backup_destinations WHERE id = ?", (dest_id,))
+        c = await db.execute("SELECT COALESCE(user_id, 0) as user_id, COALESCE(is_default, 0) as is_default FROM backup_destinations WHERE id = ?", (dest_id,))
         row = await c.fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Không tìm thấy Destination!")
+        if int(row["is_default"] or 0) == 1:
+            raise HTTPException(status_code=400, detail="Không thể xóa Destination mặc định Local Server Storage! Bạn chỉ có thể sửa đường dẫn thư mục.")
         if current_user.get("role") != "admin" and int(row["user_id"] or 0) != int(current_user["id"]):
             raise HTTPException(status_code=403, detail="Bạn không có quyền xóa điểm lưu trữ này!")
         await db.execute("DELETE FROM backup_destinations WHERE id = ?", (dest_id,))
@@ -1351,12 +1354,14 @@ async def update_destination(dest_id: int, req: DestinationCreateReq, current_us
     await ensure_backup_schema(db)
     is_admin = (current_user.get("role") == "admin")
     try:
-        c = await db.execute("SELECT id, user_id, config_json FROM backup_destinations WHERE id = ?", (dest_id,))
+        c = await db.execute("SELECT id, user_id, config_json, COALESCE(is_default, 0) as is_default FROM backup_destinations WHERE id = ?", (dest_id,))
         row = await c.fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Không tìm thấy Destination!")
         if not is_admin and int(row["user_id"] or 0) != int(current_user["id"]):
             raise HTTPException(status_code=403, detail="Bạn không có quyền sửa Destination này!")
+        if int(row["is_default"] or 0) == 1:
+            req.storage_type = "local"
         existing_cfg = {}
         try:
             existing_cfg = json.loads(row["config_json"] or "{}")
