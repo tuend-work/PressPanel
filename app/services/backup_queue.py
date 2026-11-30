@@ -399,10 +399,16 @@ async def enqueue_job_run(
             dest_ids = [did for did in dest_ids if did > 0]
             if dest_ids:
                 ph_d = ",".join(["?"] * len(dest_ids))
-                c_vd = await db.execute(
-                    f"SELECT id FROM backup_destinations WHERE id IN ({ph_d}) AND user_id = ? AND COALESCE(domain_id, 0) = ? AND LOWER(storage_type) != 'local'",
-                    [*dest_ids, sched_uid, sched_dom_id],
-                )
+                if sched_dom_id > 0:
+                    c_vd = await db.execute(
+                        f"SELECT id FROM backup_destinations WHERE id IN ({ph_d}) AND user_id = ? AND COALESCE(domain_id, 0) = ? AND (LOWER(storage_type) != 'local' OR COALESCE(is_default, 0) = 1)",
+                        [*dest_ids, sched_uid, sched_dom_id],
+                    )
+                else:
+                    c_vd = await db.execute(
+                        f"SELECT id FROM backup_destinations WHERE id IN ({ph_d}) AND user_id = ? AND COALESCE(domain_id, 0) = 0 AND LOWER(storage_type) != 'local'",
+                        [*dest_ids, sched_uid],
+                    )
                 dest_ids = [int(r["id"]) for r in await c_vd.fetchall()]
             if not dest_ids:
                 return {"status": "error", "message": f"Backup Job '{s['name']}' không có Destination hợp lệ thuộc sở hữu của bạn!"}

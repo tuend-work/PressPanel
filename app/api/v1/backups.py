@@ -718,14 +718,15 @@ async def create_backup(req: BackupCreateReq, current_user: dict = Depends(get_c
         if not is_admin:
             for did in dest_ids:
                 c_d = await db.execute(
-                    "SELECT storage_type, COALESCE(user_id, 0) as user_id, COALESCE(domain_id, 0) as domain_id FROM backup_destinations WHERE id = ?",
+                    "SELECT storage_type, COALESCE(user_id, 0) as user_id, COALESCE(domain_id, 0) as domain_id, COALESCE(is_default, 0) as is_default FROM backup_destinations WHERE id = ?",
                     (did,),
                 )
                 d_row = await c_d.fetchone()
                 if not d_row or not _is_owned_by_scope(d_row["user_id"], d_row["domain_id"], current_user):
                     raise HTTPException(status_code=403, detail="Bạn chỉ được sử dụng điểm lưu trữ do chính mình thêm!")
                 if (d_row["storage_type"] or "").lower() == "local":
-                    raise HTTPException(status_code=403, detail="Người dùng không được phép sao lưu vào Local Server Storage!")
+                    if not (owner_dom_scope > 0 and int(d_row["is_default"] or 0) == 1):
+                        raise HTTPException(status_code=403, detail="Tài khoản Hosting User không được phép backup Local. Vui lòng sử dụng Destination lưu trữ từ xa!")
     finally:
         await db.close()
 
@@ -1017,6 +1018,58 @@ async def delete_backup(backup_id: int, current_user: dict = Depends(get_current
 # DESTINATIONS API (GOOGLE DRIVE + MỞ RỘNG S3, FTP, SFTP SAU NÀY)
 # ==============================================================================
 
+def _resolve_web_user_local_backup_path(current_user: dict) -> str:
+    """Return fixed /home/{linux_user}/backups path for a Website User."""
+    doc_root = (current_user.get("document_root") or "").strip()
+    m = re.match(r"^/home/([^/]+)/", doc_root)
+    if m:
+        linux_user = m.group(1)
+    else:
+        linux_user = re.sub(r"[^a-zA-Z0-9_-]", "", (current_user.get("username") or "webuser")) or "webuser"
+    return f"/home/{linux_user}/backups"
+
+
+async def ensure_web_user_default_local_dest(db, current_user: dict) -> Optional[int]:
+    """Auto-provision & lock Website User's default Local Storage at /home/{user}/backups."""
+    if current_user.get("role") == "admin" or not current_user.get("web_domain_id"):
+        return None
+    uid = int(current_user.get("id") or 0)
+    dom_id = int(current_user.get("web_domain_id") or 0)
+    fixed_path = _resolve_web_user_local_backup_path(current_user)
+
+    c = await db.execute(
+        "SELECT id, config_json, COALESCE(is_default, 0) as is_default FROM backup_destinations WHERE user_id = ? AND COALESCE(domain_id, 0) = ? AND (COALESCE(is_default, 0) = 1 OR LOWER(storage_type) = 'local') ORDER BY id ASC LIMIT 1",
+        (uid, dom_id),
+    )
+    row = await c.fetchone()
+    if row:
+        try:
+            cfg = json.loads(row["config_json"] or "{}")
+        except Exception:
+            cfg = {}
+        changed = (int(row["is_default"] or 0) != 1) or (cfg.get("local_path") != fixed_path)
+        if changed:
+            cfg["local_path"] = fixed_path
+            cfg["keep_local"] = True
+            await db.execute(
+                "UPDATE backup_destinations SET is_default = 1, storage_type = 'local', config_json = ? WHERE id = ?",
+                (json.dumps(cfg, ensure_ascii=False), row["id"]),
+            )
+            await db.commit()
+        return int(row["id"])
+
+    cfg_new = {"local_path": fixed_path, "keep_local": True}
+    cur = await db.execute(
+        """
+        INSERT INTO backup_destinations (name, storage_type, config_json, status, user_id, domain_id, is_default)
+        VALUES (?, 'local', ?, 'active', ?, ?, 1)
+        """,
+        ("Local Storage", json.dumps(cfg_new, ensure_ascii=False), uid, dom_id),
+    )
+    await db.commit()
+    return cur.lastrowid
+
+
 @router.get("/destinations")
 async def list_destinations(current_user: dict = Depends(get_current_user)):
     """
@@ -1024,6 +1077,7 @@ async def list_destinations(current_user: dict = Depends(get_current_user)):
     """
     db = await get_db_connection()
     await ensure_backup_schema(db)
+    await ensure_web_user_default_local_dest(db, current_user)
     is_admin, uid, dom_id = _get_owner_scope(current_user)
     tools = get_available_tools()
     try:
@@ -1034,7 +1088,7 @@ async def list_destinations(current_user: dict = Depends(get_current_user)):
             )
         else:
             c = await db.execute(
-                "SELECT id, name, storage_type, config_json, status, last_tested_at, created_at, COALESCE(user_id, 0) as user_id, COALESCE(domain_id, 0) as domain_id, COALESCE(is_default, 0) as is_default FROM backup_destinations WHERE user_id = ? AND COALESCE(domain_id, 0) = ? ORDER BY id DESC",
+                "SELECT id, name, storage_type, config_json, status, last_tested_at, created_at, COALESCE(user_id, 0) as user_id, COALESCE(domain_id, 0) as domain_id, COALESCE(is_default, 0) as is_default FROM backup_destinations WHERE user_id = ? AND COALESCE(domain_id, 0) = ? ORDER BY COALESCE(is_default, 0) DESC, id DESC",
                 (uid, dom_id),
             )
         rows = await c.fetchall()
@@ -1289,8 +1343,9 @@ async def gdrive_exchange_code(req: GdriveExchangeCodeReq, current_user: dict = 
 @router.post("/destinations/test-raw")
 async def test_raw_destination(req: DestinationCreateReq, current_user: dict = Depends(get_current_user)):
     """Kiểm tra kết nối Destination trước khi lưu."""
-    is_admin, _, _ = _get_owner_scope(current_user)
+    is_admin, _, owner_dom_id = _get_owner_scope(current_user)
     existing_cfg = None
+    is_default_dest = False
     if req.dest_id:
         db = await get_db_connection()
         try:
@@ -1300,7 +1355,10 @@ async def test_raw_destination(req: DestinationCreateReq, current_user: dict = D
                 if not _is_owned_by_scope(row["user_id"], row["domain_id"], current_user):
                     raise HTTPException(status_code=403, detail="Bạn không có quyền kiểm tra Destination này!")
                 if int(row["is_default"] or 0) == 1:
+                    is_default_dest = True
                     req.storage_type = "local"
+                    if not is_admin and owner_dom_id > 0:
+                        req.local_path = _resolve_web_user_local_backup_path(current_user)
                 try:
                     existing_cfg = json.loads(row["config_json"] or "{}")
                 except Exception:
@@ -1309,7 +1367,7 @@ async def test_raw_destination(req: DestinationCreateReq, current_user: dict = D
             await db.close()
 
     stype = (req.storage_type or "gdrive").lower().strip()
-    if not is_admin and stype == "local":
+    if not is_admin and stype == "local" and not (owner_dom_id > 0 and is_default_dest):
         raise HTTPException(status_code=403, detail="Người dùng chỉ được tạo Destination lưu trữ từ xa!")
     if not is_admin:
         req.keep_local = False
@@ -1434,7 +1492,7 @@ async def update_destination(dest_id: int, req: DestinationCreateReq, current_us
     """Cập nhật cấu hình Destination hiện có (giữ nguyên mật khẩu/secret cũ nếu bỏ trống)."""
     db = await get_db_connection()
     await ensure_backup_schema(db)
-    is_admin, _, _ = _get_owner_scope(current_user)
+    is_admin, _, owner_dom_id = _get_owner_scope(current_user)
     try:
         c = await db.execute("SELECT id, COALESCE(user_id, 0) as user_id, COALESCE(domain_id, 0) as domain_id, config_json, COALESCE(is_default, 0) as is_default FROM backup_destinations WHERE id = ?", (dest_id,))
         row = await c.fetchone()
@@ -1442,10 +1500,13 @@ async def update_destination(dest_id: int, req: DestinationCreateReq, current_us
             raise HTTPException(status_code=404, detail="Không tìm thấy Destination!")
         if not _is_owned_by_scope(row["user_id"], row["domain_id"], current_user):
             raise HTTPException(status_code=403, detail="Bạn không có quyền sửa Destination này!")
-        if int(row["is_default"] or 0) == 1:
+        is_def = (int(row["is_default"] or 0) == 1)
+        if is_def:
             req.storage_type = "local"
         if not is_admin:
-            if (req.storage_type or "").lower().strip() == "local":
+            if is_def and owner_dom_id > 0:
+                req.local_path = _resolve_web_user_local_backup_path(current_user)
+            elif (req.storage_type or "").lower().strip() == "local":
                 raise HTTPException(status_code=403, detail="Người dùng không được phép cấu hình Destination Local!")
             req.keep_local = False
         existing_cfg = {}
@@ -1743,14 +1804,15 @@ async def _validate_schedule_scope_and_dests(db, req: ScheduleCreateReq, current
             raise HTTPException(status_code=400, detail="Vui lòng tạo và chọn ít nhất 1 Destination riêng của bạn!")
         for did in dids:
             c_d = await db.execute(
-                "SELECT storage_type, COALESCE(user_id, 0) as user_id, COALESCE(domain_id, 0) as domain_id FROM backup_destinations WHERE id = ?",
+                "SELECT storage_type, COALESCE(user_id, 0) as user_id, COALESCE(domain_id, 0) as domain_id, COALESCE(is_default, 0) as is_default FROM backup_destinations WHERE id = ?",
                 (did,),
             )
             d_row = await c_d.fetchone()
             if not d_row or not _is_owned_by_scope(d_row["user_id"], d_row["domain_id"], current_user):
                 raise HTTPException(status_code=403, detail="Bạn chỉ được chọn Destination thuộc sở hữu của mình!")
             if (d_row["storage_type"] or "").lower() == "local":
-                raise HTTPException(status_code=403, detail="Người dùng không được phép đặt lịch sao lưu vào Local Server Storage!")
+                if not (owner_dom_id > 0 and int(d_row["is_default"] or 0) == 1):
+                    raise HTTPException(status_code=403, detail="Tài khoản Hosting User không được phép đặt lịch sao lưu vào Local Server Storage!")
 
     ttype = req.target_type if req.target_type in ("all", "website", "hosting_user", "selected_domains", "exclude_domains") else "all"
     target_id = int(req.target_id or 0)

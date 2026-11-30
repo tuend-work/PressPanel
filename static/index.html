@@ -11422,8 +11422,8 @@ if ($host ~* ^www\\.(.*)$) {
 
                 const _getDefaultBackupDestIds = () => {
                     if (currentUser.value?.role !== 'admin') {
-                        const first = (backupDestinations.value || [])[0];
-                        return first ? [first.id] : [];
+                        const def = (backupDestinations.value || []).find(d => d.is_default) || (backupDestinations.value || [])[0];
+                        return def ? [def.id] : [];
                     }
                     const def = (backupDestinations.value || []).find(d => d.is_default) || (backupDestinations.value || [])[0];
                     return def ? [def.id] : [0];

@@ -222,7 +222,11 @@
                                         </span>
                                     </div>
                                     <p class="text-[11px] text-slate-400">
-                                        {{ currentUser.role === 'admin' ? 'Hỗ trợ Local, Google Drive, S3 / Cloudflare R2 / Wasabi / MinIO, FTP / FTPS, SFTP / SSH, OneDrive, Dropbox, WebDAV.' : 'Tạo điểm lưu trữ riêng của bạn: Google Drive, S3 / Cloudflare R2 / Wasabi / MinIO, FTP / FTPS, SFTP / SSH, OneDrive, Dropbox, WebDAV.' }}
+                                        {{ currentUser.role === 'admin'
+                                            ? 'Hỗ trợ Local, Google Drive, S3 / Cloudflare R2 / Wasabi / MinIO, FTP / FTPS, SFTP / SSH, OneDrive, Dropbox, WebDAV.'
+                                            : (isWebUser
+                                                ? 'Mặc định có sẵn Local Storage (/home/{user}/backups - cố định) và hỗ trợ thêm Google Drive, S3 / Cloudflare R2, FTP / FTPS, SFTP / SSH, OneDrive, Dropbox, WebDAV.'
+                                                : 'Tài khoản Hosting User chỉ hỗ trợ lưu trữ từ xa (không hỗ trợ Local): Google Drive, S3 / Cloudflare R2 / Wasabi / MinIO, FTP / FTPS, SFTP / SSH, OneDrive, Dropbox, WebDAV.') }}
                                     </p>
                                 </div>
                                 <div class="flex flex-wrap items-center gap-2">
@@ -255,6 +259,7 @@
                                         </div>
                                         <div class="flex items-center gap-1 shrink-0">
                                             <span v-if="d.is_default" class="px-1.5 py-0.5 rounded text-[9.5px] font-bold uppercase bg-blue-500/20 text-blue-300 border border-blue-500/30">Mặc định</span>
+                                            <span v-if="d.is_default && isWebUser" class="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">🔒 Cố định</span>
                                             <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-sky-500/20 text-sky-300 border border-sky-500/30">
                                                 {{ d.storage_type }}
                                             </span>
@@ -1016,7 +1021,7 @@
                                         <label class="text-slate-300 font-medium block mb-1">Loại Destination:</label>
                                         <select v-model="destForm.storage_type" :disabled="destEditIsDefault" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs disabled:opacity-60">
                                             <option value="gdrive">Google Drive</option>
-                                            <option v-if="currentUser.role === 'admin'" value="local">Local (Custom Path / Ổ gắn ngoài)</option>
+                                            <option v-if="currentUser.role === 'admin' || destEditIsDefault" value="local">Local (Custom Path / Ổ gắn ngoài)</option>
                                             <option value="s3">AWS S3 / S3 Compatible</option>
                                             <option value="r2">Cloudflare R2</option>
                                             <option value="wasabi">Wasabi</option>
@@ -1036,7 +1041,11 @@
                                 <div v-if="destForm.storage_type === 'local'">
                                     <label class="text-slate-300 font-medium block mb-1">Đường dẫn thư mục cục bộ:</label>
                                     <input type="text" v-model="destForm.local_path" placeholder="/mnt/backup_drive"
-                                        class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
+                                        :disabled="destEditIsDefault && currentUser.role !== 'admin'"
+                                        class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono disabled:opacity-60 disabled:cursor-not-allowed">
+                                    <p v-if="destEditIsDefault && currentUser.role !== 'admin'" class="text-[11px] text-amber-300 mt-1">
+                                        🔒 Đường dẫn Local Storage mặc định của Website User là cố định và không thể thay đổi.
+                                    </p>
                                 </div>
 
                                 <!-- Google Drive -->

@@ -443,19 +443,33 @@ class GoogleDriveProvider(BaseBackupProvider):
 
 
 class LocalProvider(BaseBackupProvider):
-    """Lưu trữ bản sao lưu tại thư mục cục bộ tùy chỉnh (VD: /backup hoặc ổ cứng gắn ngoài)."""
+    """Lưu trữ bản sao lưu tại thư mục cục bộ tùy chỉnh (VD: /backup hoặc /home/{user}/backups)."""
     provider_type = "local"
 
     def _base_dir(self) -> str:
         p = (self.config.get("local_path") or self.config.get("base_path") or "/backup").strip()
         return p or "/backup"
 
+    @staticmethod
+    def _home_owner(path: str) -> Optional[str]:
+        m = re.match(r"^/home/([^/]+)/backups(?:/|$)", os.path.abspath(path or ""))
+        return m.group(1) if m else None
+
     def _ensure_dir(self, path: str):
+        owner = self._home_owner(path)
         try:
             os.makedirs(path, exist_ok=True)
         except PermissionError:
             subprocess.run(["sudo", "mkdir", "-p", path], check=False)
-            subprocess.run(["sudo", "chown", "-R", "presspanel:presspanel", path], check=False)
+        if owner:
+            subprocess.run(["sudo", "chown", f"{owner}:{owner}", path], check=False)
+            subprocess.run(["sudo", "chmod", "755", path], check=False)
+        else:
+            try:
+                if not os.access(path, os.W_OK):
+                    subprocess.run(["sudo", "chown", "-R", "presspanel:presspanel", path], check=False)
+            except Exception:
+                pass
 
     def test_connection(self) -> Dict[str, Any]:
         bdir = self._base_dir()
@@ -465,6 +479,11 @@ class LocalProvider(BaseBackupProvider):
             with open(probe, "w") as f:
                 f.write("ok")
             os.remove(probe)
+        except PermissionError:
+            p1 = subprocess.run(["sudo", "touch", probe], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            if p1.returncode != 0:
+                raise BackupProviderError(f"Không có quyền ghi vào thư mục {bdir}: {p1.stderr.strip()}")
+            subprocess.run(["sudo", "rm", "-f", probe], check=False)
         except Exception as e:
             raise BackupProviderError(f"Không có quyền ghi vào thư mục {bdir}: {e}")
         du = shutil.disk_usage(bdir)
@@ -485,15 +504,30 @@ class LocalProvider(BaseBackupProvider):
         self._ensure_dir(dest_dir)
         dest_file = os.path.join(dest_dir, remote_name)
         if os.path.abspath(local_path) != os.path.abspath(dest_file):
-            shutil.copy2(local_path, dest_file)
-        return {"file_id": dest_file, "name": remote_name, "size": os.path.getsize(dest_file)}
+            try:
+                shutil.copy2(local_path, dest_file)
+            except PermissionError:
+                subprocess.run(["sudo", "cp", "-f", local_path, dest_file], check=True)
+        owner = self._home_owner(dest_file)
+        if owner:
+            subprocess.run(["sudo", "chown", f"{owner}:{owner}", dest_file], check=False)
+            subprocess.run(["sudo", "chmod", "644", dest_file], check=False)
+        try:
+            sz = os.path.getsize(dest_file)
+        except Exception:
+            sz = os.path.getsize(local_path)
+        return {"file_id": dest_file, "name": remote_name, "size": sz}
 
     def download_file(self, remote_file_id: str, local_path: str, **kwargs) -> bool:
         if not remote_file_id or not os.path.exists(remote_file_id):
             raise BackupProviderError(f"Không tìm thấy tệp sao lưu tại: {remote_file_id}")
         os.makedirs(os.path.dirname(local_path), exist_ok=True)
         if os.path.abspath(remote_file_id) != os.path.abspath(local_path):
-            shutil.copy2(remote_file_id, local_path)
+            try:
+                shutil.copy2(remote_file_id, local_path)
+            except PermissionError:
+                subprocess.run(["sudo", "cp", "-f", remote_file_id, local_path], check=True)
+                subprocess.run(["sudo", "chmod", "644", local_path], check=False)
         return True
 
     def delete_file(self, remote_file_id: str) -> bool:
@@ -504,6 +538,9 @@ class LocalProvider(BaseBackupProvider):
                 if os.path.exists(meta_f):
                     os.remove(meta_f)
                 return True
+            except PermissionError:
+                subprocess.run(["sudo", "rm", "-f", remote_file_id, remote_file_id + ".meta.json"], check=False)
+                return not os.path.exists(remote_file_id)
             except Exception:
                 return False
         return True
@@ -517,12 +554,20 @@ class LocalProvider(BaseBackupProvider):
             for fn in files:
                 if fn.endswith(".meta.json"):
                     fp = os.path.join(root, fn)
-                    found.append({"file_id": fp, "name": fn, "size": os.path.getsize(fp)})
+                    try:
+                        sz = os.path.getsize(fp)
+                    except Exception:
+                        sz = 0
+                    found.append({"file_id": fp, "name": fn, "size": sz})
         return found
 
     def read_remote_text(self, remote_ref: str) -> str:
-        with open(remote_ref, "r", encoding="utf-8", errors="ignore") as f:
-            return f.read()
+        try:
+            with open(remote_ref, "r", encoding="utf-8", errors="ignore") as f:
+                return f.read()
+        except PermissionError:
+            proc = subprocess.run(["sudo", "cat", remote_ref], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            return proc.stdout if proc.returncode == 0 else ""
 
 
 def _find_rclone_bin() -> Optional[str]:
