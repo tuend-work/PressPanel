@@ -735,12 +735,13 @@ async def create_website_backup(
 
         if standalone_full:
             snar_final_path = ""
-            snar_tmp_path = ""
+            snar_base_copy = ""
         else:
             snar_final_path = os.path.join(SNAR_DIR, f"{chain_id}.snar")
-            snar_tmp_path = os.path.join(stage_dir, f"{chain_id}.snar")
-            if base_snar_path and os.path.exists(base_snar_path):
-                shutil.copy2(base_snar_path, snar_tmp_path)
+            snar_base_copy = os.path.join(out_tmp_dir, "base_ro.snar") if (base_snar_path and os.path.exists(base_snar_path)) else ""
+            if snar_base_copy:
+                shutil.copy2(base_snar_path, snar_base_copy)
+        produced_snar_path = ""
 
         try:
             # 1. Cấu hình gói (Package & Resource Limits)
@@ -1027,6 +1028,7 @@ async def create_website_backup(
             archive_cache: Dict[tuple, Dict[str, Any]] = {}
 
             async def _get_or_build_archive(c_algo: str, c_lvl: int) -> Dict[str, Any]:
+                nonlocal produced_snar_path
                 cache_key = (c_algo, c_lvl)
                 if cache_key in archive_cache:
                     return archive_cache[cache_key]
@@ -1073,8 +1075,12 @@ async def create_website_backup(
                     else:
                         exclude_args = [f"--exclude={p}" for p in excl_patterns]
                         tar_base = ["sudo", "tar"]
-                        if snar_tmp_path:
-                            tar_base.append(f"--listed-incremental={snar_tmp_path}")
+                        build_snar = ""
+                        if not standalone_full:
+                            build_snar = os.path.join(out_tmp_dir, f"snar_{c_algo}_{c_lvl}.snar")
+                            if snar_base_copy and os.path.exists(snar_base_copy):
+                                shutil.copy2(snar_base_copy, build_snar)
+                            tar_base.append(f"--listed-incremental={build_snar}")
                         tar_base.extend(exclude_args)
                         if c_algo == "pigz":
                             tar_base.extend(["-I", f"pigz -{c_lvl}"])
@@ -1088,6 +1094,8 @@ async def create_website_backup(
                         if res_tar.returncode not in (0, 1):
                             raise Exception(f"Lỗi nén mã nguồn: {res_tar.stderr.decode(errors='ignore')[:300]}")
                         subprocess.run(["sudo", "chmod", "644", files_tar], check=False)
+                        if build_snar and os.path.exists(build_snar) and not produced_snar_path:
+                            produced_snar_path = build_snar
                         files_available = os.path.exists(files_tar)
                         files_size_bytes = os.path.getsize(files_tar) if files_available else 0
                         if run_logger:
@@ -1148,9 +1156,6 @@ async def create_website_backup(
                     subprocess.run(["sudo", "chmod", "640", arch_path], check=False)
 
                 f_size = os.path.getsize(arch_path) if os.path.exists(arch_path) else 0
-                if snar_tmp_path and snar_final_path and os.path.exists(snar_tmp_path):
-                    subprocess.run(["sudo", "cp", "-f", snar_tmp_path, snar_final_path], check=False)
-                    subprocess.run(["sudo", "chown", "presspanel:presspanel", snar_final_path], check=False)
 
                 sc_path = arch_path + ".meta.json"
                 sc_payload = {
@@ -1378,7 +1383,11 @@ async def create_website_backup(
                         "compression": d_comp,
                     })
 
-            # 9. Cập nhật bản ghi chính & thêm bản ghi phụ (nếu multi-destination)
+            # 9. Lưu file .snar mới sau khi upload tất cả Destinations thành công, rồi cập nhật DB
+            if produced_snar_path and snar_final_path and os.path.exists(produced_snar_path):
+                subprocess.run(["sudo", "cp", "-f", produced_snar_path, snar_final_path], check=False)
+                subprocess.run(["sudo", "chown", "presspanel:presspanel", snar_final_path], check=False)
+
             first_res = uploaded_results[0]
             file_size = first_res["file_size"]
             primary_storage_type = first_res["storage_type"]

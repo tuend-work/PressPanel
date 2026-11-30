@@ -533,35 +533,41 @@ async def get_backup_manifest(backup_id: int, current_user: dict = Depends(get_c
 
         chain_steps = []
         if b["chain_id"]:
+            sel_dest_id = int(b["destination_id"] or 0)
             if b["domain_id"]:
                 c_ch = await db.execute(
                     """
-                    SELECT id, backup_type, inc_index, file_size_bytes, storage_type, created_at
+                    SELECT id, backup_type, inc_index, file_size_bytes, storage_type, destination_id, created_at
                     FROM backups
                     WHERE domain_id = ? AND chain_id = ? AND inc_index <= ? AND status = 'success'
-                    ORDER BY inc_index ASC
+                    ORDER BY inc_index ASC, CASE WHEN destination_id = ? THEN 0 ELSE 1 END, id ASC
                     """,
-                    (b["domain_id"], b["chain_id"], int(b["inc_index"] or 0)),
+                    (b["domain_id"], b["chain_id"], int(b["inc_index"] or 0), sel_dest_id),
                 )
             else:
                 c_ch = await db.execute(
                     """
-                    SELECT id, backup_type, inc_index, file_size_bytes, storage_type, created_at
+                    SELECT id, backup_type, inc_index, file_size_bytes, storage_type, destination_id, created_at
                     FROM backups
                     WHERE chain_id = ? AND inc_index <= ? AND status = 'success'
-                    ORDER BY inc_index ASC
+                    ORDER BY inc_index ASC, CASE WHEN destination_id = ? THEN 0 ELSE 1 END, id ASC
                     """,
-                    (b["chain_id"], int(b["inc_index"] or 0)),
+                    (b["chain_id"], int(b["inc_index"] or 0), sel_dest_id),
                 )
+            dedup_steps: Dict[int, Dict[str, Any]] = {}
+            target_inc = int(b["inc_index"] or 0)
             for sr in await c_ch.fetchall():
-                chain_steps.append({
-                    "id": sr["id"],
-                    "backup_type": sr["backup_type"],
-                    "inc_index": int(sr["inc_index"] or 0),
-                    "file_size_mb": round((sr["file_size_bytes"] or 0) / (1024 * 1024), 2),
-                    "storage_type": sr["storage_type"],
-                    "created_at": sr["created_at"],
-                })
+                idx_k = int(sr["inc_index"] or 0)
+                if idx_k not in dedup_steps or (idx_k == target_inc and sr["id"] == b["id"]):
+                    dedup_steps[idx_k] = {
+                        "id": sr["id"],
+                        "backup_type": sr["backup_type"],
+                        "inc_index": idx_k,
+                        "file_size_mb": round((sr["file_size_bytes"] or 0) / (1024 * 1024), 2),
+                        "storage_type": sr["storage_type"],
+                        "created_at": sr["created_at"],
+                    }
+            chain_steps = [dedup_steps[k] for k in sorted(dedup_steps.keys())]
 
         dest_label = b["dest_name"] or ("Google Drive" if b["storage_type"] == "gdrive" else "Local Server")
         if current_user.get("role") != "admin" and (b["created_by_role"] or "admin") == "admin":
