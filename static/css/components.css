@@ -572,12 +572,9 @@ main {
     padding: 0 0.9rem !important;
     font-size: 0.75rem !important;
     font-weight: 600 !important;
-    line-height: 1 !important;
+    line-height: 1.9rem !important;
     margin: 0 !important;
     border-radius: var(--radius-md) !important;
-    display: inline-flex !important;
-    align-items: center !important;
-    justify-content: center !important;
     box-shadow: none !important;
 }
 .swal2-styled.swal2-confirm {
