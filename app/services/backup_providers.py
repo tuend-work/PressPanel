@@ -267,7 +267,7 @@ class GoogleDriveProvider(BaseBackupProvider):
             "message": f"Kết nối Google Drive thành công ({user_info.get('emailAddress') or 'Service Account'})!",
         }
 
-    def upload_file(self, local_path: str, remote_name: str, subfolder: str = "") -> Dict[str, Any]:
+    def upload_file(self, local_path: str, remote_name: str, subfolder: str = "", **kwargs) -> Dict[str, Any]:
         if not os.path.exists(local_path):
             raise BackupProviderError(f"Không tìm thấy tệp cục bộ: {local_path}")
         file_size = os.path.getsize(local_path)
@@ -332,7 +332,7 @@ class GoogleDriveProvider(BaseBackupProvider):
             "size": file_size,
         }
 
-    def download_file(self, remote_file_id: str, local_path: str) -> bool:
+    def download_file(self, remote_file_id: str, local_path: str, **kwargs) -> bool:
         if not remote_file_id:
             raise BackupProviderError("Thiếu Google Drive file_id để tải về!")
         os.makedirs(os.path.dirname(local_path), exist_ok=True)
