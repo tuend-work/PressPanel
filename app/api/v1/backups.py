@@ -48,6 +48,7 @@ from app.services.backup_settings import (
 from app.services.backup_queue import (
     enqueue_job_run,
     enqueue_manual_backup,
+    enqueue_manual_backup_batch,
     enqueue_restore,
     enqueue_reindex,
     retry_failed_run_items,
@@ -110,7 +111,10 @@ async def _run_async_panel_task(user_id: int, action_name: str, coro) -> str:
 
 
 class BackupCreateReq(BaseModel):
-    domain_id: int
+    domain_id: Optional[int] = None
+    target_type: Optional[str] = None  # None (legacy single) | 'all' | 'hosting_user' | 'selected_domains' | 'exclude_domains'
+    target_ids: Optional[List[int]] = None
+    exclude_ids: Optional[List[int]] = None
     destination_id: Optional[int] = 0
     destination_ids: Optional[List[int]] = None
     backup_mode: Optional[str] = "full"  # 'full' | 'incremental'
@@ -796,18 +800,8 @@ async def create_backup(req: BackupCreateReq, current_user: dict = Depends(get_c
             dest_ids = [int(req.destination_id)]
         if not dest_ids:
             raise HTTPException(status_code=400, detail="Vui lòng tạo và chọn ít nhất 1 Destination riêng của bạn trước khi sao lưu!")
+    domains_list: List[Dict[str, Any]] = []
     try:
-        c = await db.execute(
-            "SELECT d.user_id, d.domain_name, u.username as owner_username FROM domains d LEFT JOIN users u ON d.user_id = u.id WHERE d.id = ?",
-            (req.domain_id,),
-        )
-        dom = await c.fetchone()
-        if not dom:
-            raise HTTPException(status_code=404, detail="Không tìm thấy website cần sao lưu!")
-        _check_domain_access(current_user, req.domain_id, dom["user_id"])
-        owner_uid = dom["user_id"]
-        domain_name = dom["domain_name"]
-        owner_username = dom["owner_username"] or "admin"
         if not is_admin:
             for did in dest_ids:
                 c_d = await db.execute(
@@ -820,15 +814,85 @@ async def create_backup(req: BackupCreateReq, current_user: dict = Depends(get_c
                 if (d_row["storage_type"] or "").lower() == "local":
                     if not (owner_dom_scope > 0 and int(d_row["is_default"] or 0) == 1):
                         raise HTTPException(status_code=403, detail="Tài khoản Hosting User không được phép backup Local. Vui lòng sử dụng Destination lưu trữ từ xa!")
+
+        ttype = (req.target_type or "").strip().lower()
+        t_ids = [int(x) for x in (req.target_ids or []) if x is not None]
+        ex_ids = [int(x) for x in (req.exclude_ids or []) if x is not None]
+        base_q = """
+            SELECT d.id, d.domain_name, d.user_id, u.username as owner_username
+            FROM domains d
+            LEFT JOIN users u ON d.user_id = u.id
+        """
+
+        if owner_dom_scope > 0:
+            # Website User: chỉ sao lưu đúng domain của chính mình
+            c = await db.execute(base_q + " WHERE d.id = ?", (owner_dom_scope,))
+            domains_list = [dict(r) for r in await c.fetchall()]
+        elif not ttype:
+            # Tương thích ngược: chỉ định 1 domain_id
+            if not req.domain_id:
+                raise HTTPException(status_code=400, detail="Vui lòng chọn website cần sao lưu!")
+            c = await db.execute(base_q + " WHERE d.id = ?", (int(req.domain_id),))
+            dom = await c.fetchone()
+            if not dom:
+                raise HTTPException(status_code=404, detail="Không tìm thấy website cần sao lưu!")
+            _check_domain_access(current_user, int(req.domain_id), dom["user_id"])
+            domains_list = [dict(dom)]
+        elif not is_admin:
+            # Hosting User: luôn giới hạn trong các domain thuộc owner_uid_scope
+            if ttype == "all":
+                c = await db.execute(base_q + " WHERE d.user_id = ? ORDER BY d.id ASC", (owner_uid_scope,))
+                domains_list = [dict(r) for r in await c.fetchall()]
+            elif ttype == "selected_domains":
+                if not t_ids:
+                    raise HTTPException(status_code=400, detail="Vui lòng chọn ít nhất 1 website!")
+                ph = ",".join(["?"] * len(t_ids))
+                c = await db.execute(base_q + f" WHERE d.user_id = ? AND d.id IN ({ph}) ORDER BY d.id ASC", [owner_uid_scope, *t_ids])
+                domains_list = [dict(r) for r in await c.fetchall()]
+            elif ttype == "exclude_domains":
+                if ex_ids:
+                    ph = ",".join(["?"] * len(ex_ids))
+                    c = await db.execute(base_q + f" WHERE d.user_id = ? AND d.id NOT IN ({ph}) ORDER BY d.id ASC", [owner_uid_scope, *ex_ids])
+                else:
+                    c = await db.execute(base_q + " WHERE d.user_id = ? ORDER BY d.id ASC", (owner_uid_scope,))
+                domains_list = [dict(r) for r in await c.fetchall()]
+            else:
+                raise HTTPException(status_code=400, detail="Phạm vi đối tượng không hợp lệ!")
+        else:
+            # Admin
+            if ttype == "all":
+                c = await db.execute(base_q + " ORDER BY d.id ASC")
+                domains_list = [dict(r) for r in await c.fetchall()]
+            elif ttype == "hosting_user":
+                if not t_ids:
+                    raise HTTPException(status_code=400, detail="Vui lòng chọn ít nhất 1 Hosting User!")
+                ph = ",".join(["?"] * len(t_ids))
+                c = await db.execute(base_q + f" WHERE d.user_id IN ({ph}) ORDER BY d.id ASC", t_ids)
+                domains_list = [dict(r) for r in await c.fetchall()]
+            elif ttype == "selected_domains":
+                if not t_ids:
+                    raise HTTPException(status_code=400, detail="Vui lòng chọn ít nhất 1 website!")
+                ph = ",".join(["?"] * len(t_ids))
+                c = await db.execute(base_q + f" WHERE d.id IN ({ph}) ORDER BY d.id ASC", t_ids)
+                domains_list = [dict(r) for r in await c.fetchall()]
+            elif ttype == "exclude_domains":
+                if ex_ids:
+                    ph = ",".join(["?"] * len(ex_ids))
+                    c = await db.execute(base_q + f" WHERE d.id NOT IN ({ph}) ORDER BY d.id ASC", ex_ids)
+                else:
+                    c = await db.execute(base_q + " ORDER BY d.id ASC")
+                domains_list = [dict(r) for r in await c.fetchall()]
+            else:
+                raise HTTPException(status_code=400, detail="Phạm vi đối tượng không hợp lệ!")
     finally:
         await db.close()
 
+    if not domains_list:
+        raise HTTPException(status_code=400, detail="Không có website nào khớp với phạm vi đối tượng đã chọn!")
+
     bmode = (req.backup_mode or "full").strip().lower()
-    q_res = await enqueue_manual_backup(
-        domain_id=req.domain_id,
-        domain_name=domain_name,
-        owner_username=owner_username,
-        user_id=owner_uid,
+    q_res = await enqueue_manual_backup_batch(
+        domains_list=domains_list,
         created_by_user_id=current_user["id"],
         created_by_role="admin" if is_admin else "user",
         destination_ids=dest_ids,
@@ -838,10 +902,11 @@ async def create_backup(req: BackupCreateReq, current_user: dict = Depends(get_c
         keep_local_copy=req.keep_local_copy if is_admin else False,
         created_by_domain_id=owner_dom_scope,
     )
+    target_desc = domains_list[0]["domain_name"] if len(domains_list) == 1 else f"{len(domains_list)} websites"
     return {
         "status": "ok",
         "run_id": q_res["run_id"],
-        "message": f"Đã đưa tác vụ sao lưu {domain_name} vào hàng đợi Queue #{q_res['run_id']}. Theo dõi trực tiếp tại tab Queue!",
+        "message": f"Đã đưa tác vụ sao lưu {target_desc} vào hàng đợi Queue #{q_res['run_id']}. Theo dõi trực tiếp tại tab Queue!",
     }
 
 

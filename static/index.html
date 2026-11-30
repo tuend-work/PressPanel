@@ -11412,6 +11412,9 @@ if ($host ~* ^www\\.(.*)$) {
                 const creatingBackup = ref(false);
                 const newBackupForm = ref({
                     domain_id: '',
+                    target_type: 'all',
+                    target_ids: [],
+                    exclude_ids: [],
                     backup_mode: 'full',
                     max_incremental_versions: 0,
                     destination_id: 0,
@@ -11433,12 +11436,18 @@ if ($host ~* ^www\\.(.*)$) {
                     if (backupDestinations.value.length === 0) {
                         await fetchBackupDestinations();
                     }
+                    if (currentUser.value?.role === 'admin' && backupHostingUsers.value.length === 0) {
+                        await fetchBackupHostingUsers();
+                    }
                     const defaultDomId = isWebUser.value
                         ? currentUser.value.web_domain_id
                         : (domains.value.length > 0 ? domains.value[0].id : '');
                     const defIds = _getDefaultBackupDestIds();
                     newBackupForm.value = {
                         domain_id: defaultDomId,
+                        target_type: isWebUser.value ? 'selected_domains' : 'all',
+                        target_ids: isWebUser.value ? [currentUser.value.web_domain_id] : [],
+                        exclude_ids: [],
                         backup_mode: 'full',
                         max_incremental_versions: 0,
                         destination_id: defIds[0] || 0,
@@ -11453,9 +11462,15 @@ if ($host ~* ^www\\.(.*)$) {
                     if (backupDestinations.value.length === 0) {
                         await fetchBackupDestinations();
                     }
+                    if (currentUser.value?.role === 'admin' && backupHostingUsers.value.length === 0) {
+                        await fetchBackupHostingUsers();
+                    }
                     const defIds = _getDefaultBackupDestIds();
                     newBackupForm.value = {
                         domain_id: acc.domain_id,
+                        target_type: 'selected_domains',
+                        target_ids: [acc.domain_id],
+                        exclude_ids: [],
                         backup_mode: 'full',
                         max_incremental_versions: 0,
                         destination_id: defIds[0] || 0,
@@ -11713,8 +11728,9 @@ if ($host ~* ^www\\.(.*)$) {
                 };
 
                 const submitCreateBackup = async () => {
-                    if (!newBackupForm.value.domain_id) {
-                        showAlert('Vui lòng chọn website cần sao lưu!');
+                    const ttype = isWebUser.value ? 'selected_domains' : (newBackupForm.value.target_type || 'all');
+                    if (!isWebUser.value && (ttype === 'selected_domains' || ttype === 'hosting_user') && (!newBackupForm.value.target_ids || newBackupForm.value.target_ids.length === 0)) {
+                        showAlert(ttype === 'hosting_user' ? 'Vui lòng chọn ít nhất 1 Hosting User!' : 'Vui lòng chọn ít nhất 1 Website cần sao lưu!');
                         return;
                     }
                     if (!newBackupForm.value.components_all && (!newBackupForm.value.components || newBackupForm.value.components.length === 0)) {
@@ -11731,7 +11747,10 @@ if ($host ~* ^www\\.(.*)$) {
                     creatingBackup.value = true;
                     try {
                         const res = await api('/backups/create', 'POST', {
-                            domain_id: parseInt(newBackupForm.value.domain_id),
+                            domain_id: newBackupForm.value.domain_id ? parseInt(newBackupForm.value.domain_id) : null,
+                            target_type: ttype,
+                            target_ids: isWebUser.value ? [currentUser.value.web_domain_id] : (newBackupForm.value.target_ids || []).map(x => parseInt(x)),
+                            exclude_ids: (newBackupForm.value.exclude_ids || []).map(x => parseInt(x)),
                             backup_mode: newBackupForm.value.backup_mode || 'full',
                             max_incremental_versions: 0,
                             destination_id: dids[0],

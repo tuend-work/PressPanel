@@ -540,6 +540,50 @@ async def enqueue_manual_backup(
     )
 
 
+async def enqueue_manual_backup_batch(
+    domains_list: List[Dict[str, Any]],
+    created_by_user_id: int,
+    created_by_role: str,
+    destination_ids: List[int],
+    backup_mode: str = "full",
+    max_incremental_versions: int = 6,
+    components: Optional[List[str]] = None,
+    keep_local_copy: Optional[bool] = None,
+    created_by_domain_id: int = 0,
+    title: Optional[str] = None,
+) -> Dict[str, Any]:
+    items = []
+    for d in domains_list:
+        items.append({
+            "domain_id": int(d["id"]),
+            "domain_name": d["domain_name"],
+            "owner_username": d.get("owner_username") or "admin",
+            "destination_ids": destination_ids or [0],
+            "action": "backup",
+            "payload": {
+                "user_id": int(d["user_id"]),
+                "backup_mode": backup_mode,
+                "max_incremental_versions": max_incremental_versions,
+                "components": components or ["all"],
+                "keep_local_copy": keep_local_copy,
+                "created_by_role": created_by_role,
+            },
+        })
+    run_title = title or (
+        f"Backup thủ công: {domains_list[0]['domain_name']}"
+        if len(domains_list) == 1
+        else f"Backup thủ công ({len(domains_list)} websites)"
+    )
+    return await _create_queue_run(
+        run_type="manual",
+        title=run_title,
+        created_by_user_id=created_by_user_id,
+        created_by_role=created_by_role,
+        items=items,
+        created_by_domain_id=created_by_domain_id,
+    )
+
+
 async def enqueue_restore(
     backup_id: int,
     domain_id: Optional[int],

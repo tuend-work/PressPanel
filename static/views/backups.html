@@ -720,25 +720,56 @@
                     <!-- MODAL 1: TẠO BẢN SAO LƯU THỦ CÔNG          -->
                     <!-- ========================================== -->
                     <div v-if="showCreateBackupModal" class="fixed inset-0 z-modal flex items-center justify-center bg-black/65 backdrop-blur-xs p-4">
-                        <div class="bg-surface rounded-xl border border-default w-full max-w-md p-5 shadow-2xl text-xs space-y-4">
-                            <div class="flex items-center justify-between border-b border-default pb-3">
+                        <div class="bg-surface rounded-xl border border-default w-full max-w-lg max-h-[90vh] flex flex-col shadow-2xl text-xs">
+                            <div class="flex items-center justify-between border-b border-default p-4">
                                 <h3 class="text-sm font-bold text-white">➕ Tạo Bản Sao Lưu Website</h3>
                                 <button @click="showCreateBackupModal = false" class="text-slate-400 hover:text-white text-base">✕</button>
                             </div>
-                            <div class="space-y-3">
-                                <div v-if="!isWebUser">
-                                    <label class="text-slate-300 font-medium block mb-1">Chọn Website:</label>
-                                    <select v-model="newBackupForm.domain_id" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs">
-                                        <option v-for="d in domains" :key="d.id" :value="d.id">{{ d.domain_name }}</option>
-                                    </select>
+                            <div class="p-4 overflow-y-auto space-y-3 flex-1">
+                                <div class="grid grid-cols-2 gap-3">
+                                    <div>
+                                        <label class="text-slate-300 font-medium block mb-1">Phạm Vi Đối Tượng:</label>
+                                        <div v-if="isWebUser" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-sky-300 font-mono truncate">
+                                            🌐 {{ currentUser.domain_name }}
+                                        </div>
+                                        <select v-else v-model="newBackupForm.target_type" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs">
+                                            <option value="all">{{ currentUser.role === 'admin' ? 'Tất cả Websites' : 'Tất cả Websites của tôi' }}</option>
+                                            <option v-if="currentUser.role === 'admin'" value="hosting_user">Theo Hosting User</option>
+                                            <option value="selected_domains">Chọn từng Website</option>
+                                            <option value="exclude_domains">Tất cả trừ Website loại trừ</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label class="text-slate-300 font-medium block mb-1">Chế Độ Sao Lưu:</label>
+                                        <select v-model="newBackupForm.backup_mode" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs">
+                                            <option value="full">Full Backup (Toàn bộ)</option>
+                                            <option value="incremental">Incremental (Lũy tiến)</option>
+                                        </select>
+                                    </div>
                                 </div>
-                                <div>
-                                    <label class="text-slate-300 font-medium block mb-1">Chế Độ Sao Lưu:</label>
-                                    <select v-model="newBackupForm.backup_mode" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs">
-                                        <option value="full">Full Backup (Toàn bộ)</option>
-                                        <option value="incremental">Incremental (Lũy tiến)</option>
-                                    </select>
+
+                                <div v-if="newBackupForm.target_type === 'hosting_user' && currentUser.role === 'admin'" class="bg-canvas p-2.5 rounded-lg border border-default max-h-32 overflow-y-auto space-y-1">
+                                    <div class="text-[11px] text-slate-400 mb-1">Chọn Hosting User:</div>
+                                    <label v-for="hu in backupHostingUsers" :key="hu.id" class="flex items-center gap-2 text-slate-200 cursor-pointer">
+                                        <input type="checkbox" :value="hu.id" v-model="newBackupForm.target_ids" class="accent-blue-500">
+                                        <span>{{ hu.username }} ({{ hu.role }})</span>
+                                    </label>
                                 </div>
+                                <div v-else-if="newBackupForm.target_type === 'selected_domains' && !isWebUser" class="bg-canvas p-2.5 rounded-lg border border-default max-h-32 overflow-y-auto space-y-1">
+                                    <div class="text-[11px] text-slate-400 mb-1">Chọn Websites:</div>
+                                    <label v-for="d in domains" :key="d.id" class="flex items-center gap-2 text-slate-200 cursor-pointer">
+                                        <input type="checkbox" :value="d.id" v-model="newBackupForm.target_ids" class="accent-blue-500">
+                                        <span>{{ d.domain_name }}</span>
+                                    </label>
+                                </div>
+                                <div v-else-if="newBackupForm.target_type === 'exclude_domains' && !isWebUser" class="bg-canvas p-2.5 rounded-lg border border-default max-h-32 overflow-y-auto space-y-1">
+                                    <div class="text-[11px] text-amber-300 mb-1">Chọn Website muốn LOẠI TRỪ:</div>
+                                    <label v-for="d in domains" :key="d.id" class="flex items-center gap-2 text-slate-200 cursor-pointer">
+                                        <input type="checkbox" :value="d.id" v-model="newBackupForm.exclude_ids" class="accent-amber-500">
+                                        <span>{{ d.domain_name }}</span>
+                                    </label>
+                                </div>
+
                                 <div v-if="newBackupForm.backup_mode === 'incremental'" class="p-2.5 rounded-lg bg-violet-950/25 border border-violet-500/30 text-[11px] text-violet-200">
                                     Tạo mốc lũy tiến kế tiếp dựa trên bản Full gần nhất (nếu chưa có bản Full sẽ tự tạo bản Full đầu tiên).
                                 </div>
@@ -778,7 +809,7 @@
                                     </div>
                                 </div>
                             </div>
-                            <div class="flex items-center justify-end gap-2 pt-2 border-t border-default">
+                            <div class="flex items-center justify-end gap-2 p-4 border-t border-default">
                                 <button type="button" @click="showCreateBackupModal = false" class="px-3.5 py-1.5 rounded-lg bg-surface text-slate-300 font-medium">Hủy</button>
                                 <button type="button" @click="submitCreateBackup" :disabled="creatingBackup"
                                     class="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium shadow-sm disabled:opacity-60">
