@@ -564,3 +564,46 @@ html.light main .bg-primary {
 .animate-spin {
     animation: none !important;
 }
+
+/* --------------------------------------------------------------------------
+   7. Ace Code Editor Overrides
+   -------------------------------------------------------------------------- */
+.ace_editor {
+    font-family: var(--font-mono) !important;
+    line-height: 1.6 !important;
+}
+.ace_search {
+    border-radius: 7px !important;
+    z-index: 30 !important;
+    box-shadow: var(--shadow-md) !important;
+    font-family: var(--font-sans) !important;
+}
+.ace_search_field,
+.ace_searchbtn,
+.ace_replacebtn,
+.ace_button {
+    border-radius: 7px !important;
+}
+html.dark .ace_search {
+    background-color: var(--bg-surface) !important;
+    color: var(--text-primary) !important;
+    border-color: var(--border-strong) !important;
+}
+html.dark .ace_search_field {
+    background-color: var(--bg-canvas) !important;
+    color: var(--text-primary) !important;
+    border-color: var(--border-default) !important;
+}
+html.dark .ace_searchbtn,
+html.dark .ace_replacebtn,
+html.dark .ace_button {
+    background-color: var(--bg-surface-subtle) !important;
+    color: var(--text-secondary) !important;
+    border-color: var(--border-default) !important;
+}
+html.dark .ace_searchbtn:hover,
+html.dark .ace_replacebtn:hover,
+html.dark .ace_button:hover {
+    background-color: var(--bg-surface-hover) !important;
+    color: var(--text-primary) !important;
+}

@@ -6617,54 +6617,152 @@
                 </div>
             </div>
 
-            <!-- MODAL: FILE EDITOR (HỖ TRỢ CTRL+S & WORD WRAP) -->
-            <div v-if="showEditFileModal" class="fixed inset-0 bg-black/85 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-6">
-                <div class="bg-surface border border-slate-800 rounded-2xl max-w-5xl w-full h-[90vh] shadow-2xl flex flex-col overflow-hidden text-xs">
-                    <div class="h-14 px-5 border-b border-slate-800 flex items-center justify-between bg-canvas shrink-0">
-                        <div class="flex items-center space-x-3 min-w-0">
-                            <span class="text-lg">📄</span>
+            <!-- MODAL: FILE EDITOR (ACE IDE CODE EDITOR) -->
+            <div v-if="showEditFileModal"
+                :class="['fixed inset-0 bg-slate-950/85 backdrop-blur-sm z-50 flex items-center justify-center', editorFullscreen ? 'p-0' : 'p-2 sm:p-5']">
+                <div :class="['bg-surface shadow-2xl flex flex-col overflow-hidden text-xs', editorFullscreen ? 'w-screen h-screen rounded-none border-0' : 'border border-default rounded-[7px] max-w-6xl w-full h-[90vh]']">
+                    <!-- Top IDE Header & Toolbar -->
+                    <div class="px-4 py-2.5 border-b border-default flex flex-wrap items-center justify-between gap-2 bg-surface-subtle shrink-0">
+                        <div class="flex items-center space-x-2.5 min-w-0">
+                            <span class="text-base shrink-0">📝</span>
                             <div class="min-w-0">
-                                <h3 class="font-bold text-white truncate text-xs sm:text-sm font-mono">{{ editingFileName }}</h3>
-                                <p class="text-[10px] text-slate-500 font-mono truncate">/{{ editingFilePath }}</p>
+                                <div class="flex items-center gap-2">
+                                    <h3 class="font-bold text-main truncate text-xs sm:text-sm font-mono">{{ editingFileName }}</h3>
+                                    <span v-if="editorDirty"
+                                        class="px-2 py-0.5 rounded-[7px] bg-amber-500/15 text-amber-400 border border-amber-500/30 text-[10px] font-semibold whitespace-nowrap shrink-0">
+                                        ● Chưa lưu
+                                    </span>
+                                </div>
+                                <p class="text-[10px] text-muted font-mono truncate">/{{ editingFilePath }}</p>
                             </div>
                         </div>
 
-                        <div class="flex items-center space-x-2 shrink-0">
+                        <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                            <button type="button" @click="editorUndo" title="Hoàn tác (Ctrl+Z)"
+                                class="px-2 py-1.5 rounded-[7px] bg-surface hover:bg-surface-hover border border-default text-sub hover:text-main transition whitespace-nowrap inline-flex items-center gap-1">
+                                <span>↶</span><span class="hidden md:inline">Undo</span>
+                            </button>
+                            <button type="button" @click="editorRedo" title="Làm lại (Ctrl+Y)"
+                                class="px-2 py-1.5 rounded-[7px] bg-surface hover:bg-surface-hover border border-default text-sub hover:text-main transition whitespace-nowrap inline-flex items-center gap-1">
+                                <span>↷</span><span class="hidden md:inline">Redo</span>
+                            </button>
+                            <button type="button" @click="openEditorSearch" title="Tìm &amp; Thay thế (Ctrl+H)"
+                                class="px-2.5 py-1.5 rounded-[7px] bg-surface hover:bg-surface-hover border border-default text-sub hover:text-main transition whitespace-nowrap inline-flex items-center gap-1">
+                                <span>🔍</span><span>Tìm/Thay thế</span>
+                            </button>
+                            <button type="button" @click="promptEditorGotoLine" title="Tới dòng (Ctrl+G)"
+                                class="px-2.5 py-1.5 rounded-[7px] bg-surface hover:bg-surface-hover border border-default text-sub hover:text-main transition whitespace-nowrap">
+                                Tới dòng
+                            </button>
+                            <button type="button" @click="formatEditorContent" title="Format JSON / dọn khoảng trắng cuối dòng"
+                                class="px-2.5 py-1.5 rounded-[7px] bg-surface hover:bg-surface-hover border border-default text-sub hover:text-main transition whitespace-nowrap">
+                                Format
+                            </button>
+                            <button type="button" @click="reloadEditorFile" title="Tải lại nội dung từ máy chủ"
+                                class="px-2.5 py-1.5 rounded-[7px] bg-surface hover:bg-surface-hover border border-default text-sub hover:text-main transition whitespace-nowrap">
+                                Tải lại
+                            </button>
+
+                            <span class="h-5 w-px bg-default mx-0.5 hidden sm:inline-block"></span>
+
                             <button type="button" @click="editorWordWrap = !editorWordWrap"
-                                :class="['px-2.5 py-1.5 rounded-lg border text-[11px] font-medium transition', editorWordWrap ? 'bg-blue-600/20 text-blue-300 border-blue-500/40' : 'bg-slate-800 text-slate-300 border-slate-700']">
+                                :class="['px-2.5 py-1.5 rounded-[7px] border text-[11px] font-medium transition whitespace-nowrap', editorWordWrap ? 'bg-blue-600/20 text-blue-400 border-blue-500/40' : 'bg-surface text-sub border-default hover:text-main']">
                                 Wrap: {{ editorWordWrap ? 'ON' : 'OFF' }}
                             </button>
-                            <select v-model.number="editorFontSize" class="px-2 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 text-[11px] font-mono">
+                            <select v-model.number="editorFontSize" title="Cỡ chữ"
+                                class="px-2 py-1.5 rounded-[7px] bg-surface border border-default text-main text-[11px] font-mono">
                                 <option :value="12">12px</option>
                                 <option :value="13">13px</option>
                                 <option :value="14">14px</option>
+                                <option :value="15">15px</option>
                                 <option :value="16">16px</option>
+                                <option :value="18">18px</option>
                             </select>
-                            <button type="button" @click="saveFileContent" :disabled="savingFile"
-                                class="px-4 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold transition flex items-center gap-1.5 text-xs">
+                            <select v-model="editorTheme" title="Giao diện màu (Theme)"
+                                class="px-2 py-1.5 rounded-[7px] bg-surface border border-default text-main text-[11px]">
+                                <option value="one_dark">One Dark</option>
+                                <option value="dracula">Dracula</option>
+                                <option value="monokai">Monokai</option>
+                                <option value="github_dark">GitHub Dark</option>
+                                <option value="tomorrow_night">Tomorrow Night</option>
+                                <option value="chrome">Chrome (Light)</option>
+                                <option value="github">GitHub (Light)</option>
+                            </select>
+                            <button type="button" @click="toggleEditorFullscreen"
+                                :title="editorFullscreen ? 'Thu nhỏ' : 'Toàn màn hình'"
+                                class="px-2.5 py-1.5 rounded-[7px] bg-surface hover:bg-surface-hover border border-default text-sub hover:text-main transition whitespace-nowrap">
+                                {{ editorFullscreen ? '⤢ Thu nhỏ' : '⛶ Full' }}
+                            </button>
+                            <button type="button" @click="saveFileContent" :disabled="savingFile || loadingEditorFile"
+                                :class="['px-3.5 py-1.5 rounded-[7px] font-semibold transition flex items-center gap-1.5 text-xs whitespace-nowrap',
+                                    editorDirty ? 'bg-blue-600 hover:bg-blue-500 text-white shadow-sm' : 'bg-blue-600/85 hover:bg-blue-500 text-white',
+                                    (savingFile || loadingEditorFile) ? 'opacity-60 cursor-not-allowed' : '']">
                                 <span v-if="savingFile" class="animate-spin">⏳</span>
                                 <span v-else>💾</span>
-                                <span>{{ savingFile ? 'Đang Lưu...' : 'Lưu (Ctrl+S)' }}</span>
+                                <span>{{ savingFile ? 'Đang lưu...' : 'Lưu (Ctrl+S)' }}</span>
                             </button>
-                            <button type="button" @click="showEditFileModal = false" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center text-lg leading-none transition">
+                            <button type="button" @click="closeEditFileModal"
+                                class="w-8 h-8 rounded-[7px] bg-surface hover:bg-surface-hover border border-default text-muted hover:text-main flex items-center justify-center text-lg leading-none transition">
                                 &times;
                             </button>
                         </div>
                     </div>
 
-                    <div class="flex-1 bg-canvas p-4 overflow-hidden flex flex-col">
-                        <textarea v-model="editingFileContent"
+                    <!-- Editor Body -->
+                    <div class="flex-1 bg-canvas relative overflow-hidden flex flex-col">
+                        <div v-if="loadingEditorFile"
+                            class="absolute inset-0 z-20 bg-canvas/85 backdrop-blur-[1px] flex flex-col items-center justify-center gap-2 text-muted">
+                            <span class="text-xl animate-spin">⏳</span>
+                            <span>Đang tải nội dung tệp...</span>
+                        </div>
+                        <div id="pp-ace-editor" v-show="editorAceReady" class="w-full h-full"></div>
+                        <textarea v-if="!editorAceReady"
+                            v-model="editingFileContent"
                             @keydown.ctrl.s.prevent="saveFileContent"
                             @keydown.meta.s.prevent="saveFileContent"
                             :wrap="editorWordWrap ? 'soft' : 'off'"
                             :style="{ fontSize: editorFontSize + 'px' }"
-                            class="w-full flex-1 bg-transparent text-slate-200 font-mono focus:outline-none resize-none leading-relaxed select-text p-1 custom-scrollbar"
+                            class="w-full flex-1 bg-transparent text-main font-mono focus:outline-none resize-none leading-relaxed select-text p-4 custom-scrollbar"
                             spellcheck="false" placeholder="Nội dung tệp..."></textarea>
                     </div>
 
-                    <div class="px-5 py-2 border-t border-slate-800 bg-canvas flex items-center justify-between text-[11px] text-slate-500 font-mono shrink-0">
-                        <span>UTF-8 • Phím tắt: Ctrl + S để lưu nhanh</span>
-                        <span>{{ (editingFileContent || '').split('\n').length }} dòng • {{ (editingFileContent || '').length }} ký tự</span>
+                    <!-- Bottom IDE Status Bar -->
+                    <div class="px-4 py-1.5 border-t border-default bg-surface-subtle flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted font-mono shrink-0">
+                        <div class="flex flex-wrap items-center gap-3">
+                            <span>Ln {{ editorCursorPos.row }}, Col {{ editorCursorPos.col }}</span>
+                            <span v-if="editorSelectionLen > 0" class="text-blue-400">({{ editorSelectionLen }} đã chọn)</span>
+                            <span>UTF-8</span>
+                            <button type="button" @click="toggleEditorTabSize"
+                                class="hover:text-main underline decoration-dotted cursor-pointer"
+                                title="Click để đổi kích thước Tab (2 / 4)">
+                                Spaces: {{ editorTabSize }}
+                            </button>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-3">
+                            <select v-model="editorLanguage" title="Ngôn ngữ tô màu cú pháp"
+                                class="px-1.5 py-0.5 rounded-[7px] bg-surface border border-default text-main text-[11px] font-mono">
+                                <option value="text">Plain Text</option>
+                                <option value="php">PHP</option>
+                                <option value="javascript">JavaScript</option>
+                                <option value="typescript">TypeScript</option>
+                                <option value="jsx">JSX</option>
+                                <option value="html">HTML / Vue</option>
+                                <option value="css">CSS</option>
+                                <option value="scss">SCSS</option>
+                                <option value="json">JSON</option>
+                                <option value="python">Python</option>
+                                <option value="sh">Shell / Bash</option>
+                                <option value="nginx">Nginx Conf</option>
+                                <option value="sql">SQL</option>
+                                <option value="yaml">YAML</option>
+                                <option value="xml">XML / SVG</option>
+                                <option value="markdown">Markdown</option>
+                                <option value="ini">INI / ENV / .htaccess</option>
+                                <option value="dockerfile">Dockerfile</option>
+                            </select>
+                            <span>{{ editorLineCount }} dòng • {{ formatBytes(editorByteSize) }}</span>
+                            <span class="hidden lg:inline text-[10px]">Ctrl+S Lưu · Ctrl+F Tìm · Ctrl+H Thay thế · Ctrl+Space Gợi ý</span>
+                        </div>
                     </div>
                 </div>
             </div>

@@ -80,8 +80,8 @@
         }
     </script>
     <!-- Design Tokens & Core Component Styles -->
-    <link rel="stylesheet" href="/static/css/tokens.css?v=0.10.10">
-    <link rel="stylesheet" href="/static/css/components.css?v=0.10.10">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=0.10.13">
+    <link rel="stylesheet" href="/static/css/components.css?v=0.10.13">
     <!-- Vue 3 CDN (Chạy trực tiếp không cần build npm) -->
     <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
     <!-- Lucide Icons -->
@@ -102,6 +102,10 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.min.css">
     <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.min.js"></script>
+    <!-- Ace Code Editor (Syntax Highlighting, Folding, Search & Replace, Autocomplete) -->
+    <script defer src="https://cdn.jsdelivr.net/npm/ace-builds@1.36.5/src-min-noconflict/ace.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/ace-builds@1.36.5/src-min-noconflict/ext-language_tools.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/ace-builds@1.36.5/src-min-noconflict/ext-searchbox.js"></script>
     <script>
         (function() {
             var theme = localStorage.getItem('wpc_theme');
@@ -5555,9 +5559,23 @@ if ($host ~* ^www\\.(.*)$) {
                 const editingFileName = ref('');
                 const editingFilePath = ref('');
                 const editingFileContent = ref('');
+                const editingFileOriginalContent = ref('');
+                const loadingEditorFile = ref(false);
                 const savingFile = ref(false);
-                const editorWordWrap = ref(true);
-                const editorFontSize = ref(13);
+                const editorWordWrap = ref(localStorage.getItem('pp_editor_wrap') !== 'false');
+                const editorFontSize = ref(parseInt(localStorage.getItem('pp_editor_font') || '14', 10));
+                const editorTheme = ref(localStorage.getItem('pp_editor_theme') || (isDarkMode.value ? 'one_dark' : 'chrome'));
+                const editorTabSize = ref(parseInt(localStorage.getItem('pp_editor_tabsize') || '4', 10));
+                const editorAceReady = ref(false);
+                const editorLanguage = ref('text');
+                const editorFullscreen = ref(false);
+                const editorCursorPos = ref({ row: 1, col: 1 });
+                const editorSelectionLen = ref(0);
+                const editorDirty = computed(() => editingFileContent.value !== editingFileOriginalContent.value);
+                const editorLineCount = computed(() => (editingFileContent.value || '').split('\n').length);
+                const editorByteSize = computed(() => new Blob([editingFileContent.value || '']).size);
+                let aceEditorInstance = null;
+                let _isSyncingAce = false;
                 const showCreateItemModal = ref(false);
                 const newItemType = ref('file'); // 'file' | 'folder'
                 const newItemName = ref('');
@@ -6598,6 +6616,143 @@ if ($host ~* ^www\\.(.*)$) {
                     fetchFilesList(parts.join('/'));
                 };
 
+                const detectEditorLanguage = (fileName) => {
+                    const lower = (fileName || '').toLowerCase();
+                    const base = lower.split('/').pop() || lower;
+                    if (base === 'dockerfile' || base.startsWith('dockerfile.')) return 'dockerfile';
+                    if (base === '.htaccess' || base === '.env' || base.startsWith('.env.')) return 'ini';
+                    const ext = base.includes('.') ? base.split('.').pop() : '';
+                    const map = {
+                        php: 'php', phtml: 'php', inc: 'php',
+                        js: 'javascript', mjs: 'javascript', cjs: 'javascript',
+                        ts: 'typescript', tsx: 'typescript',
+                        jsx: 'jsx',
+                        html: 'html', htm: 'html', vue: 'html', blade: 'php',
+                        css: 'css', scss: 'scss', less: 'scss',
+                        json: 'json',
+                        py: 'python',
+                        sh: 'sh', bash: 'sh', zsh: 'sh',
+                        sql: 'sql',
+                        yml: 'yaml', yaml: 'yaml',
+                        xml: 'xml', svg: 'xml',
+                        md: 'markdown', markdown: 'markdown',
+                        ini: 'ini', env: 'ini', cnf: 'ini', cfg: 'ini', toml: 'ini',
+                        conf: 'nginx', vhost: 'nginx',
+                        log: 'text', txt: 'text'
+                    };
+                    return map[ext] || 'text';
+                };
+
+                const destroyAceEditor = () => {
+                    if (aceEditorInstance) {
+                        try { aceEditorInstance.destroy(); } catch (_) {}
+                        aceEditorInstance = null;
+                    }
+                    editorAceReady.value = false;
+                };
+
+                const initAceEditor = (initialContent = '') => {
+                    const container = document.getElementById('pp-ace-editor');
+                    if (!window.ace || !container) {
+                        editorAceReady.value = false;
+                        return;
+                    }
+                    try {
+                        window.ace.config.set('basePath', 'https://cdn.jsdelivr.net/npm/ace-builds@1.36.5/src-min-noconflict');
+                        destroyAceEditor();
+                        const ed = window.ace.edit(container);
+                        ed.setTheme(`ace/theme/${editorTheme.value || 'one_dark'}`);
+                        ed.session.setMode(`ace/mode/${editorLanguage.value || 'text'}`);
+                        ed.setOptions({
+                            fontSize: `${editorFontSize.value || 14}px`,
+                            wrap: !!editorWordWrap.value,
+                            tabSize: editorTabSize.value || 4,
+                            useSoftTabs: true,
+                            showPrintMargin: false,
+                            highlightActiveLine: true,
+                            enableBasicAutocompletion: true,
+                            enableLiveAutocompletion: true,
+                            enableSnippets: false,
+                            useWorker: false,
+                            scrollPastEnd: 0.3
+                        });
+
+                        _isSyncingAce = true;
+                        ed.setValue(initialContent || '', -1);
+                        ed.session.getUndoManager().reset();
+                        _isSyncingAce = false;
+
+                        ed.moveCursorTo(0, 0);
+                        editorCursorPos.value = { row: 1, col: 1 };
+                        editorSelectionLen.value = 0;
+
+                        ed.session.on('change', () => {
+                            if (_isSyncingAce) return;
+                            editingFileContent.value = ed.getValue();
+                        });
+
+                        ed.selection.on('changeCursor', () => {
+                            const pos = ed.getCursorPosition();
+                            editorCursorPos.value = { row: pos.row + 1, col: pos.column + 1 };
+                        });
+
+                        ed.selection.on('changeSelection', () => {
+                            try {
+                                editorSelectionLen.value = ed.getSelectedText().length;
+                            } catch (_) {
+                                editorSelectionLen.value = 0;
+                            }
+                        });
+
+                        ed.commands.addCommand({
+                            name: 'presspanelSave',
+                            bindKey: { win: 'Ctrl-S', mac: 'Command-S' },
+                            exec: () => saveFileContent()
+                        });
+                        ed.commands.addCommand({
+                            name: 'presspanelGotoLine',
+                            bindKey: { win: 'Ctrl-G', mac: 'Command-G' },
+                            exec: () => promptEditorGotoLine()
+                        });
+
+                        aceEditorInstance = ed;
+                        editorAceReady.value = true;
+                        nextTick(() => {
+                            try {
+                                ed.resize(true);
+                                ed.focus();
+                            } catch (_) {}
+                        });
+                    } catch (e) {
+                        console.warn('[PressPanel] Ace init fallback to textarea:', e);
+                        destroyAceEditor();
+                    }
+                };
+
+                watch(editorTheme, (val) => {
+                    localStorage.setItem('pp_editor_theme', val);
+                    if (aceEditorInstance) aceEditorInstance.setTheme(`ace/theme/${val}`);
+                });
+
+                watch(editorLanguage, (val) => {
+                    if (aceEditorInstance) aceEditorInstance.session.setMode(`ace/mode/${val}`);
+                });
+
+                watch(editorWordWrap, (val) => {
+                    localStorage.setItem('pp_editor_wrap', String(!!val));
+                    if (aceEditorInstance) aceEditorInstance.session.setUseWrapMode(!!val);
+                });
+
+                watch(editorFontSize, (val) => {
+                    localStorage.setItem('pp_editor_font', String(val));
+                    if (aceEditorInstance) aceEditorInstance.setFontSize(`${val}px`);
+                });
+
+                watch(editorTabSize, (val) => {
+                    localStorage.setItem('pp_editor_tabsize', String(val));
+                    if (aceEditorInstance) aceEditorInstance.session.setTabSize(val);
+                });
+
                 const openEditFileModal = async (fileName) => {
                     const cleanName = fileName.replace(/^\/+/, '');
                     editingFileName.value = cleanName.split('/').pop() || cleanName;
@@ -6609,7 +6764,10 @@ if ($host ~* ^www\\.(.*)$) {
                         }
                     }
                     editingFilePath.value = filePath;
-                    editingFileContent.value = 'Đang tải nội dung tệp...';
+                    editorLanguage.value = detectEditorLanguage(editingFileName.value);
+                    editingFileContent.value = '';
+                    editingFileOriginalContent.value = '';
+                    loadingEditorFile.value = true;
                     showEditFileModal.value = true;
                     try {
                         const targetUserParam = fileTargetUser.value ? `&target_user=${encodeURIComponent(fileTargetUser.value)}` : '';
@@ -6618,7 +6776,12 @@ if ($host ~* ^www\\.(.*)$) {
                         });
                         if (res.ok) {
                             const data = await res.json();
-                            editingFileContent.value = data.content || '';
+                            const content = data.content || '';
+                            editingFileContent.value = content;
+                            editingFileOriginalContent.value = content;
+                            loadingEditorFile.value = false;
+                            await nextTick();
+                            initAceEditor(content);
                         } else {
                             const errData = await res.json().catch(() => null);
                             showEditFileModal.value = false;
@@ -6627,6 +6790,8 @@ if ($host ~* ^www\\.(.*)$) {
                     } catch (e) {
                         showEditFileModal.value = false;
                         showAlert('Lỗi đọc tệp: ' + e.message);
+                    } finally {
+                        loadingEditorFile.value = false;
                     }
                     refreshLucideIcons();
                 };
@@ -6674,6 +6839,10 @@ if ($host ~* ^www\\.(.*)$) {
                 };
 
                 const saveFileContent = async () => {
+                    if (savingFile.value || loadingEditorFile.value) return;
+                    if (aceEditorInstance) {
+                        editingFileContent.value = aceEditorInstance.getValue();
+                    }
                     savingFile.value = true;
                     try {
                         const res = await fetch('/api/v1/files/content', {
@@ -6690,8 +6859,8 @@ if ($host ~* ^www\\.(.*)$) {
                         });
                         const data = await res.json();
                         if (res.ok) {
-                            showAlert(data.message || 'Lưu tệp tin thành công!');
-                            showEditFileModal.value = false;
+                            editingFileOriginalContent.value = editingFileContent.value;
+                            showToast(data.message || 'Đã lưu tệp tin thành công!');
                         } else {
                             showAlert('Lỗi: ' + (data.detail || 'Không thể lưu tệp'));
                         }
@@ -6700,6 +6869,151 @@ if ($host ~* ^www\\.(.*)$) {
                     } finally {
                         savingFile.value = false;
                     }
+                };
+
+                const closeEditFileModal = async () => {
+                    if (editorDirty.value && typeof Swal !== 'undefined') {
+                        const res = await Swal.fire({
+                            title: 'Tệp có thay đổi chưa lưu',
+                            text: 'Bạn có muốn lưu lại trước khi đóng trình soạn thảo?',
+                            icon: 'warning',
+                            showCancelButton: true,
+                            showDenyButton: true,
+                            confirmButtonText: 'Lưu & Đóng',
+                            denyButtonText: 'Đóng không lưu',
+                            cancelButtonText: 'Tiếp tục sửa'
+                        });
+                        if (res.isConfirmed) {
+                            await saveFileContent();
+                            if (editorDirty.value) return;
+                        } else if (!res.isDenied) {
+                            return;
+                        }
+                    }
+                    destroyAceEditor();
+                    showEditFileModal.value = false;
+                    editorFullscreen.value = false;
+                };
+
+                const reloadEditorFile = async () => {
+                    if (editorDirty.value && typeof Swal !== 'undefined') {
+                        const res = await Swal.fire({
+                            title: 'Tải lại từ máy chủ?',
+                            text: 'Các thay đổi chưa lưu hiện tại sẽ bị mất.',
+                            icon: 'question',
+                            showCancelButton: true,
+                            confirmButtonText: 'Tải lại',
+                            cancelButtonText: 'Hủy'
+                        });
+                        if (!res.isConfirmed) return;
+                    }
+                    loadingEditorFile.value = true;
+                    try {
+                        const targetUserParam = fileTargetUser.value ? `&target_user=${encodeURIComponent(fileTargetUser.value)}` : '';
+                        const res = await fetch(`/api/v1/files/content?path=${encodeURIComponent(editingFilePath.value)}${targetUserParam}`, {
+                            headers: { 'Authorization': `Bearer ${token.value}` }
+                        });
+                        if (res.ok) {
+                            const data = await res.json();
+                            const content = data.content || '';
+                            editingFileContent.value = content;
+                            editingFileOriginalContent.value = content;
+                            if (aceEditorInstance) {
+                                _isSyncingAce = true;
+                                aceEditorInstance.setValue(content, -1);
+                                aceEditorInstance.session.getUndoManager().reset();
+                                _isSyncingAce = false;
+                            }
+                            showToast('Đã tải lại nội dung mới nhất từ máy chủ.');
+                        } else {
+                            const errData = await res.json().catch(() => null);
+                            showAlert(errData?.detail || 'Không thể tải lại tệp.');
+                        }
+                    } catch (e) {
+                        showAlert('Lỗi tải lại tệp: ' + e.message);
+                    } finally {
+                        loadingEditorFile.value = false;
+                    }
+                };
+
+                const editorUndo = () => {
+                    if (aceEditorInstance) {
+                        aceEditorInstance.undo();
+                        aceEditorInstance.focus();
+                    }
+                };
+
+                const editorRedo = () => {
+                    if (aceEditorInstance) {
+                        aceEditorInstance.redo();
+                        aceEditorInstance.focus();
+                    }
+                };
+
+                const openEditorSearch = () => {
+                    if (aceEditorInstance) {
+                        aceEditorInstance.execCommand('replace');
+                    }
+                };
+
+                const promptEditorGotoLine = async () => {
+                    if (!aceEditorInstance || typeof Swal === 'undefined') return;
+                    const maxLines = aceEditorInstance.session.getLength();
+                    const res = await Swal.fire({
+                        title: 'Đi tới dòng (Go to Line)',
+                        input: 'number',
+                        inputLabel: `Nhập số dòng (1 - ${maxLines})`,
+                        inputValue: editorCursorPos.value.row || 1,
+                        inputAttributes: { min: 1, max: maxLines, step: 1 },
+                        showCancelButton: true,
+                        confirmButtonText: 'Đi tới',
+                        cancelButtonText: 'Hủy'
+                    });
+                    if (res.isConfirmed && res.value) {
+                        const ln = Math.max(1, Math.min(maxLines, parseInt(res.value, 10) || 1));
+                        aceEditorInstance.gotoLine(ln, 0, true);
+                        aceEditorInstance.focus();
+                    }
+                };
+
+                const toggleEditorFullscreen = () => {
+                    editorFullscreen.value = !editorFullscreen.value;
+                    nextTick(() => {
+                        if (aceEditorInstance) aceEditorInstance.resize(true);
+                    });
+                };
+
+                const toggleEditorTabSize = () => {
+                    editorTabSize.value = editorTabSize.value === 4 ? 2 : 4;
+                };
+
+                const formatEditorContent = () => {
+                    const raw = aceEditorInstance ? aceEditorInstance.getValue() : editingFileContent.value;
+                    let formatted = raw;
+                    if (editorLanguage.value === 'json') {
+                        try {
+                            formatted = JSON.stringify(JSON.parse(raw), null, editorTabSize.value || 2) + '\n';
+                        } catch (e) {
+                            showAlert('JSON không hợp lệ nên không thể format: ' + e.message);
+                            return;
+                        }
+                    } else {
+                        formatted = raw.replace(/\r\n/g, '\n').split('\n').map(l => l.replace(/[ \t]+$/g, '')).join('\n');
+                    }
+                    if (formatted === raw) {
+                        showToast('Nội dung đã gọn gàng.');
+                        return;
+                    }
+                    if (aceEditorInstance) {
+                        const lastRow = aceEditorInstance.session.getLength() - 1;
+                        const lastCol = aceEditorInstance.session.getLine(lastRow).length;
+                        const Range = window.ace.require('ace/range').Range;
+                        aceEditorInstance.session.replace(new Range(0, 0, lastRow, lastCol), formatted);
+                        aceEditorInstance.focus();
+                    } else {
+                        editingFileContent.value = formatted;
+                    }
+                    showToast('Đã format nội dung!');
                 };
 
                 const openCreateItemModal = (type) => {
@@ -9974,7 +10288,8 @@ if ($host ~* ^www\\.(.*)$) {
                     refreshLucideIcons();
                 });
 
-                watch(showEditFileModal, () => {
+                watch(showEditFileModal, (val) => {
+                    if (!val) destroyAceEditor();
                     refreshLucideIcons();
                 });
 
@@ -12222,7 +12537,8 @@ if ($host ~* ^www\\.(.*)$) {
                     showChmodModal, chmodTargetName, chmodMode, chmodRecursive, chmodDigit, toggleChmodBit, openChmodModal, confirmChmod,
                     showExtractModal, extractTargetName, extractDestSubdir, extractingFile, openExtractModal, confirmExtractArchive,
                     showPreviewImageModal, previewImageName, previewImageUrl, openPreviewImage, closePreviewImage,
-                    editorWordWrap, editorFontSize,
+                    editorWordWrap, editorFontSize, editorTheme, editorTabSize, editorAceReady, editorLanguage, editorFullscreen,
+                    editorCursorPos, editorSelectionLen, editorDirty, editorLineCount, editorByteSize, loadingEditorFile,
                     showSearchContentModal, searchContentQuery, searchContentCaseSensitive, searchContentResults, searchingContent, handleSearchContentSubmit, openFileFromSearchResult,
                     clipboardAction, clipboardSrcPath, clipboardItems, downloadSingleFile,
                     showCompressModal, compressArchiveName, compressFormat, compressingFiles,
@@ -12230,7 +12546,9 @@ if ($host ~* ^www\\.(.*)$) {
                     showEditFileModal, editingFileName, editingFilePath, editingFileContent, savingFile,
                     showCreateItemModal, newItemType, newItemName,
                     fetchFilesList, enterDirectory, goUpDirectory, navigateBreadcrumb,
-                    openEditFileModal, saveFileContent, openCreateItemModal, confirmCreateItem,
+                    openEditFileModal, saveFileContent, closeEditFileModal, reloadEditorFile,
+                    editorUndo, editorRedo, openEditorSearch, promptEditorGotoLine, toggleEditorFullscreen, toggleEditorTabSize, formatEditorContent,
+                    openCreateItemModal, confirmCreateItem,
                     handleDeleteItem, formatBytes, formatTimestamp,
                     showTerminalModal, terminalConnected, terminalTargetUser, terminalHost,
                     terminalContainerRef, openWebTerminal, closeTerminal, reconnectTerminal,
