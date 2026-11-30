@@ -472,13 +472,13 @@
                                                             class="px-2.5 py-1 rounded bg-amber-600/25 hover:bg-amber-600/40 text-amber-300 border border-amber-500/35 text-[11px] font-semibold">
                                                             🔁 Retry Failed Items
                                                         </button>
-                                                        <button v-if="r.status === 'running' || r.status === 'queued'" @click="cancelQueueRun(r)"
-                                                            class="px-2 py-1 rounded bg-rose-600/20 hover:bg-rose-600/35 text-rose-300 border border-rose-500/30 text-[11px]">
-                                                            Hủy
-                                                        </button>
                                                         <button @click="openLogViewer(r.id)"
                                                             class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px]">
                                                             📄 Log
+                                                        </button>
+                                                        <button v-if="r.status === 'running' || r.status === 'queued'" @click="cancelQueueRun(r)"
+                                                            class="px-2 py-1 rounded bg-rose-600/20 hover:bg-rose-600/35 text-rose-300 border border-rose-500/30 text-[11px]">
+                                                            Hủy
                                                         </button>
                                                         <button v-if="currentUser.role === 'admin' && r.status !== 'running'" @click="deleteQueueRun(r)"
                                                             class="px-2 py-1 rounded bg-rose-600/15 hover:bg-rose-600/30 text-rose-400 border border-rose-500/25 text-[11px]">
