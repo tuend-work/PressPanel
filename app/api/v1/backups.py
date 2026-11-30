@@ -8,6 +8,7 @@ PressPanel: backups.py - API Quản Lý Sao Lưu & Khôi Phục (JetBackup-style
 """
 
 import os
+import re
 import json
 import uuid
 import time
@@ -31,7 +32,26 @@ from app.services.cloud_backup import (
     execute_schedule,
     _ensure_archive_available,
 )
-from app.services.backup_providers import get_provider, BackupProviderError
+from app.services.backup_providers import (
+    get_provider,
+    BackupProviderError,
+    encrypt_destinations_json,
+    decrypt_destinations_json,
+)
+from app.services.backup_settings import (
+    BACKUP_LOGS_DIR,
+    get_backup_settings,
+    save_backup_settings,
+    get_available_tools,
+)
+from app.services.backup_queue import (
+    enqueue_job_run,
+    enqueue_manual_backup,
+    enqueue_restore,
+    enqueue_reindex,
+    retry_failed_run_items,
+    cancel_queue_run,
+)
 from app.api.v1.tasks import TASKS_LOG_DIR
 
 logger = logging.getLogger(__name__)
@@ -91,17 +111,21 @@ async def _run_async_panel_task(user_id: int, action_name: str, coro) -> str:
 class BackupCreateReq(BaseModel):
     domain_id: int
     destination_id: Optional[int] = 0
+    destination_ids: Optional[List[int]] = None
     backup_mode: Optional[str] = "full"  # 'full' | 'incremental'
     max_incremental_versions: Optional[int] = 6
+    components: Optional[List[str]] = ["all"]
+    keep_local_copy: Optional[bool] = None
 
 
 class BackupRestoreReq(BaseModel):
-    components: Optional[List[str]] = ["all"]  # ['all'] hoặc subset của ['package_config', 'domain_config', 'files', 'databases', 'db_users', 'certificates', 'crons']
+    components: Optional[List[str]] = ["all"]
     selected_databases: Optional[List[str]] = None
     selected_db_users: Optional[List[str]] = None
     selected_paths: Optional[List[str]] = None
     selected_crons: Optional[List[Dict[str, Any]]] = None
     clean_files: Optional[bool] = False
+    target_user_id: Optional[int] = None
 
 
 class BackupNoteReq(BaseModel):
@@ -110,7 +134,7 @@ class BackupNoteReq(BaseModel):
 
 class DestinationCreateReq(BaseModel):
     name: str
-    storage_type: str = "gdrive"  # 'gdrive' (mở rộng 's3', 'ftp', 'sftp' sau)
+    storage_type: str = "gdrive"  # local | gdrive | s3 | r2 | wasabi | minio | b2 | ftp | ftps | sftp | ssh | onedrive | dropbox | webdav
     # Google Drive fields
     auth_mode: Optional[str] = "oauth2"  # 'oauth2' | 'service_account'
     client_id: Optional[str] = ""
@@ -119,6 +143,41 @@ class DestinationCreateReq(BaseModel):
     service_account_json: Optional[str] = ""
     folder_id: Optional[str] = ""
     keep_local: Optional[bool] = True
+    # Local custom path
+    local_path: Optional[str] = ""
+    # S3 / R2 / Wasabi / MinIO / B2 fields
+    s3_provider: Optional[str] = ""
+    endpoint: Optional[str] = ""
+    bucket: Optional[str] = ""
+    access_key: Optional[str] = ""
+    secret_key: Optional[str] = ""
+    region: Optional[str] = "us-east-1"
+    force_path_style: Optional[bool] = False
+    # FTP / FTPS / SFTP / SSH / WebDAV fields
+    host: Optional[str] = ""
+    port: Optional[int] = 0
+    user: Optional[str] = ""
+    password: Optional[str] = ""
+    private_key: Optional[str] = ""
+    explicit_tls: Optional[bool] = False
+    base_path: Optional[str] = "PressPanel"
+    # Rclone OAuth token / extra
+    rclone_token_json: Optional[str] = ""
+    drive_id: Optional[str] = ""
+    drive_type: Optional[str] = "personal"
+    vendor: Optional[str] = "other"
+    rclone_extra_config: Optional[str] = ""
+
+
+class DestinationExportReq(BaseModel):
+    destination_ids: Optional[List[int]] = None
+    passphrase: Optional[str] = ""
+
+
+class DestinationImportReq(BaseModel):
+    data: Dict[str, Any]
+    passphrase: Optional[str] = ""
+    overwrite_existing: Optional[bool] = False
 
 
 class GdriveAuthUrlReq(BaseModel):
@@ -135,15 +194,22 @@ class GdriveExchangeCodeReq(BaseModel):
 
 class ScheduleCreateReq(BaseModel):
     name: str
-    target_type: str = "all"  # 'all' | 'website'
+    target_type: str = "all"  # 'all' | 'website' | 'hosting_user' | 'selected_domains' | 'exclude_domains'
     target_id: Optional[int] = 0
+    target_ids: Optional[List[int]] = []
+    exclude_ids: Optional[List[int]] = []
     destination_id: Optional[int] = 0
+    destination_ids: Optional[List[int]] = []
+    components: Optional[List[str]] = ["all"]
     backup_mode: Optional[str] = "incremental"  # 'full' | 'incremental'
     max_incremental_versions: Optional[int] = 6
-    frequency: str = "daily"  # 'daily' | 'weekly' | 'monthly'
+    frequency: str = "daily"  # 'hourly' | 'daily' | 'weekly' | 'monthly' | 'once_now'
     time_hour: Optional[int] = 2
     time_min: Optional[int] = 0
+    schedule_days: Optional[List[int]] = []
+    retention_type: Optional[str] = "count"  # 'count' | 'days'
     retention_count: Optional[int] = 7
+    keep_local_copy: Optional[bool] = False
     enabled: Optional[bool] = True
 
 
@@ -193,10 +259,17 @@ async def _fetch_backups_internal(current_user: dict, domain_id: Optional[int] =
                    b.remote_file_id, b.file_size_bytes, b.manifest_json,
                    COALESCE(b.notes, '') as notes, COALESCE(b.is_locked, 0) as is_locked,
                    COALESCE(b.created_by_role, 'admin') as created_by_role,
+                   COALESCE(b.domain_name_snap, '') as domain_name_snap,
+                   COALESCE(b.isolated_user_snap, '') as isolated_user_snap,
+                   COALESCE(b.owner_user_id_snap, b.user_id, 0) as owner_user_id_snap,
+                   COALESCE(b.owner_username_snap, '') as owner_username_snap,
                    b.status, b.destination_id, b.error_msg, b.created_at,
-                   d.domain_name, u.username, bd.name as dest_name
+                   d.domain_name, d.user_id as live_owner_id,
+                   COALESCE(u_dom.username, u.username, b.owner_username_snap, 'admin') as owner_username,
+                   bd.name as dest_name
             FROM backups b
             LEFT JOIN domains d ON b.domain_id = d.id
+            LEFT JOIN users u_dom ON d.user_id = u_dom.id
             LEFT JOIN users u ON b.user_id = u.id
             LEFT JOIN backup_destinations bd ON b.destination_id = bd.id
             {where_sql}
@@ -215,8 +288,13 @@ async def _fetch_backups_internal(current_user: dict, domain_id: Optional[int] =
                     manifest = json.loads(r["manifest_json"])
                 except Exception:
                     manifest = None
+            dom_name = r["domain_name"] or r["domain_name_snap"] or "Website"
+            iso_user = r["isolated_user_snap"] or re.sub(r"[^a-z0-9]", "", dom_name.lower())[:20]
+            owner_uname = r["owner_username"] or "admin"
+            owner_uid = int(r["live_owner_id"] or r["owner_user_id_snap"] or r["user_id"] or 0)
+            is_deleted = (r["domain_name"] is None)
             file_name = os.path.basename(fp) if fp else (
-                f"backup_{r['domain_name'] or 'site'}_{r['backup_type']}_{r['id']}.tar.gz"
+                f"backup_{dom_name}_{r['backup_type']}_{r['id']}.tar.gz"
             )
             size_b = int(r["file_size_bytes"] or 0)
             by_role = r["created_by_role"] or "admin"
@@ -231,7 +309,7 @@ async def _fetch_backups_internal(current_user: dict, domain_id: Optional[int] =
                 "inc_index": int(r["inc_index"] or 0),
                 "storage_type": "system" if hide_dest else (r["storage_type"] or "local"),
                 "destination_id": 0 if hide_dest else int(r["destination_id"] or 0),
-                "destination_name": "System Backup" if hide_dest else (r["dest_name"] or ("Google Drive" if r["storage_type"] == "gdrive" else "Local Server")),
+                "destination_name": "System Backup" if hide_dest else (r["dest_name"] or (r["storage_type"].upper() if r["storage_type"] and r["storage_type"] != "local" else "Local Server")),
                 "file_path": "" if hide_dest else fp,
                 "file_name": file_name,
                 "has_local": False if hide_dest else bool(fp and os.path.exists(fp)),
@@ -246,10 +324,138 @@ async def _fetch_backups_internal(current_user: dict, domain_id: Optional[int] =
                 "status": r["status"] or "success",
                 "error_msg": r["error_msg"] or "",
                 "created_at": r["created_at"],
-                "domain_name": r["domain_name"] or "Website",
-                "username": r["username"] or "admin",
+                "domain_name": dom_name,
+                "isolated_user": iso_user,
+                "owner_user_id": owner_uid,
+                "owner_username": owner_uname,
+                "is_deleted": is_deleted,
+                "username": owner_uname,
             })
         return backups
+    finally:
+        await db.close()
+
+
+@router.get("/accounts")
+async def list_backup_accounts(
+    owner_filter: Optional[str] = Query(None),
+    search: Optional[str] = Query(None),
+    current_user: dict = Depends(get_current_user),
+):
+    """Tab Accounts: gom nhóm mỗi Website / Isolated App thành 1 dòng kèm Owner (Hosting User), số bản backup và tổng dung lượng."""
+    backups = await _fetch_backups_internal(current_user)
+    db = await get_db_connection()
+    await ensure_backup_schema(db)
+    try:
+        role = current_user.get("role")
+        uid = int(current_user.get("id") or 0)
+        web_dom_id = current_user.get("web_domain_id")
+
+        if role == "admin":
+            c_dom = await db.execute("""
+                SELECT d.id, d.domain_name, d.user_id, d.status, u.username as owner_username
+                FROM domains d
+                LEFT JOIN users u ON d.user_id = u.id
+                WHERE COALESCE(d.is_system, 0) = 0
+                ORDER BY d.domain_name ASC
+            """)
+        elif web_dom_id is not None:
+            c_dom = await db.execute("""
+                SELECT d.id, d.domain_name, d.user_id, d.status, u.username as owner_username
+                FROM domains d
+                LEFT JOIN users u ON d.user_id = u.id
+                WHERE d.id = ?
+            """, (int(web_dom_id),))
+        else:
+            c_dom = await db.execute("""
+                SELECT d.id, d.domain_name, d.user_id, d.status, u.username as owner_username
+                FROM domains d
+                LEFT JOIN users u ON d.user_id = u.id
+                WHERE d.user_id = ? AND COALESCE(d.is_system, 0) = 0
+                ORDER BY d.domain_name ASC
+            """, (uid,))
+        live_domains = await c_dom.fetchall()
+    finally:
+        await db.close()
+
+    acc_map: Dict[str, Dict[str, Any]] = {}
+    for d in live_domains:
+        dname = d["domain_name"]
+        iso_u = re.sub(r"[^a-z0-9]", "", dname.lower())[:20] or "siteuser"
+        acc_map[dname.lower()] = {
+            "account_key": dname.lower(),
+            "domain_id": d["id"],
+            "domain_name": dname,
+            "isolated_user": iso_u,
+            "owner_user_id": int(d["user_id"] or 0),
+            "owner_username": d["owner_username"] or "admin",
+            "is_deleted": False,
+            "backup_count": 0,
+            "success_count": 0,
+            "total_size_bytes": 0,
+            "total_size_mb": 0.0,
+            "latest_backup_at": "",
+            "destinations": [],
+            "backups": [],
+        }
+
+    for b in backups:
+        dname = b["domain_name"] or f"domain_{b['domain_id'] or b['id']}"
+        key = dname.lower()
+        if key not in acc_map:
+            acc_map[key] = {
+                "account_key": key,
+                "domain_id": b["domain_id"],
+                "domain_name": dname,
+                "isolated_user": b.get("isolated_user") or "",
+                "owner_user_id": b.get("owner_user_id") or 0,
+                "owner_username": b.get("owner_username") or "admin",
+                "is_deleted": True,
+                "backup_count": 0,
+                "success_count": 0,
+                "total_size_bytes": 0,
+                "total_size_mb": 0.0,
+                "latest_backup_at": "",
+                "destinations": [],
+                "backups": [],
+            }
+        entry = acc_map[key]
+        entry["backups"].append(b)
+        entry["backup_count"] += 1
+        if b["status"] == "success":
+            entry["success_count"] += 1
+            entry["total_size_bytes"] += int(b["file_size_bytes"] or 0)
+        if b["created_at"] and (not entry["latest_backup_at"] or b["created_at"] > entry["latest_backup_at"]):
+            entry["latest_backup_at"] = b["created_at"]
+        d_lbl = b.get("destination_name") or "Local"
+        if d_lbl not in entry["destinations"]:
+            entry["destinations"].append(d_lbl)
+
+    accounts = []
+    q_s = (search or "").strip().lower()
+    o_f = (owner_filter or "").strip().lower()
+    for acc in acc_map.values():
+        acc["total_size_mb"] = round(acc["total_size_bytes"] / (1024 * 1024), 2)
+        if q_s and q_s not in acc["domain_name"].lower() and q_s not in acc["isolated_user"].lower() and q_s not in acc["owner_username"].lower():
+            continue
+        if o_f and acc["owner_username"].lower() != o_f:
+            continue
+        accounts.append(acc)
+
+    accounts.sort(key=lambda x: (x["backup_count"] == 0, -(x["total_size_bytes"]), x["domain_name"]))
+    return {"status": "ok", "accounts": accounts, "data": accounts}
+
+
+@router.get("/hosting-users")
+async def list_hosting_users_for_restore(current_user: dict = Depends(get_current_user)):
+    """Trả về danh sách Hosting User + Admin để chọn Owner đích khi Restore (Admin only)."""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Chỉ Quản trị viên mới có quyền chọn Hosting User đích!")
+    db = await get_db_connection()
+    try:
+        c = await db.execute("SELECT id, username, role FROM users ORDER BY CASE WHEN role='admin' THEN 0 ELSE 1 END, username ASC")
+        rows = [dict(r) for r in await c.fetchall()]
+        return {"status": "ok", "users": rows}
     finally:
         await db.close()
 
@@ -274,9 +480,11 @@ async def get_backup_manifest(backup_id: int, current_user: dict = Depends(get_c
     try:
         cur = await db.execute(
             """
-            SELECT b.*, d.domain_name, d.user_id as domain_owner_id, bd.name as dest_name
+            SELECT b.*, COALESCE(d.domain_name, b.domain_name_snap, 'Website') as domain_name,
+                   COALESCE(d.user_id, b.owner_user_id_snap, b.user_id) as domain_owner_id,
+                   bd.name as dest_name
             FROM backups b
-            JOIN domains d ON b.domain_id = d.id
+            LEFT JOIN domains d ON b.domain_id = d.id
             LEFT JOIN backup_destinations bd ON b.destination_id = bd.id
             WHERE b.id = ?
             """,
@@ -285,7 +493,11 @@ async def get_backup_manifest(backup_id: int, current_user: dict = Depends(get_c
         b = await cur.fetchone()
         if not b:
             raise HTTPException(status_code=404, detail="Không tìm thấy bản sao lưu!")
-        _check_domain_access(current_user, b["domain_id"], b["domain_owner_id"])
+        if current_user.get("role") != "admin":
+            if b["domain_id"]:
+                _check_domain_access(current_user, b["domain_id"], b["domain_owner_id"])
+            elif int(b["user_id"] or 0) != int(current_user.get("id") or 0):
+                raise HTTPException(status_code=403, detail="Bạn không có quyền xem bản sao lưu này!")
 
         manifest = None
         if b["manifest_json"]:
@@ -296,15 +508,26 @@ async def get_backup_manifest(backup_id: int, current_user: dict = Depends(get_c
 
         chain_steps = []
         if b["chain_id"]:
-            c_ch = await db.execute(
-                """
-                SELECT id, backup_type, inc_index, file_size_bytes, storage_type, created_at
-                FROM backups
-                WHERE domain_id = ? AND chain_id = ? AND inc_index <= ? AND status = 'success'
-                ORDER BY inc_index ASC
-                """,
-                (b["domain_id"], b["chain_id"], int(b["inc_index"] or 0)),
-            )
+            if b["domain_id"]:
+                c_ch = await db.execute(
+                    """
+                    SELECT id, backup_type, inc_index, file_size_bytes, storage_type, created_at
+                    FROM backups
+                    WHERE domain_id = ? AND chain_id = ? AND inc_index <= ? AND status = 'success'
+                    ORDER BY inc_index ASC
+                    """,
+                    (b["domain_id"], b["chain_id"], int(b["inc_index"] or 0)),
+                )
+            else:
+                c_ch = await db.execute(
+                    """
+                    SELECT id, backup_type, inc_index, file_size_bytes, storage_type, created_at
+                    FROM backups
+                    WHERE chain_id = ? AND inc_index <= ? AND status = 'success'
+                    ORDER BY inc_index ASC
+                    """,
+                    (b["chain_id"], int(b["inc_index"] or 0)),
+                )
             for sr in await c_ch.fetchall():
                 chain_steps.append({
                     "id": sr["id"],
@@ -325,6 +548,7 @@ async def get_backup_manifest(backup_id: int, current_user: dict = Depends(get_c
                 "id": b["id"],
                 "domain_id": b["domain_id"],
                 "domain_name": b["domain_name"],
+                "owner_user_id": int(b["domain_owner_id"] or b["user_id"] or 1),
                 "backup_type": b["backup_type"],
                 "inc_index": int(b["inc_index"] or 0),
                 "chain_id": b["chain_id"] or "",
@@ -358,9 +582,10 @@ async def browse_backup_files(
     try:
         cur = await db.execute(
             """
-            SELECT b.*, d.domain_name, d.user_id as domain_owner_id
+            SELECT b.*, COALESCE(d.domain_name, b.domain_name_snap, 'Website') as domain_name,
+                   COALESCE(d.user_id, b.owner_user_id_snap, b.user_id) as domain_owner_id
             FROM backups b
-            JOIN domains d ON b.domain_id = d.id
+            LEFT JOIN domains d ON b.domain_id = d.id
             WHERE b.id = ?
             """,
             (backup_id,),
@@ -368,7 +593,11 @@ async def browse_backup_files(
         b = await cur.fetchone()
         if not b:
             raise HTTPException(status_code=404, detail="Không tìm thấy bản sao lưu!")
-        _check_domain_access(current_user, b["domain_id"], b["domain_owner_id"])
+        if current_user.get("role") != "admin":
+            if b["domain_id"]:
+                _check_domain_access(current_user, b["domain_id"], b["domain_owner_id"])
+            elif int(b["user_id"] or 0) != int(current_user.get("id") or 0):
+                raise HTTPException(status_code=403, detail="Bạn không có quyền xem bản sao lưu này!")
         b_dict = dict(b)
 
         # Nếu ở thư mục gốc và manifest đã có sẵn top_entries -> trả nhanh
@@ -442,45 +671,52 @@ async def browse_backup_files(
 
 @router.post("/create")
 async def create_backup(req: BackupCreateReq, current_user: dict = Depends(get_current_user)):
-    """Tạo bản sao lưu Website chạy nền qua Task (Full hoặc Lũy tiến / Incremental)."""
+    """Đưa tác vụ tạo bản sao lưu Website vào Backup Queue (Full hoặc Incremental, hỗ trợ Multi-Destination)."""
     db = await get_db_connection()
     await ensure_backup_schema(db)
     is_admin = (current_user.get("role") == "admin")
-    dest_id = int(req.destination_id or 0)
+    dest_ids = [int(x) for x in (req.destination_ids or []) if x is not None]
+    if not dest_ids:
+        dest_ids = [int(req.destination_id or 0)]
     try:
-        c = await db.execute("SELECT user_id, domain_name FROM domains WHERE id = ?", (req.domain_id,))
+        c = await db.execute(
+            "SELECT d.user_id, d.domain_name, u.username as owner_username FROM domains d LEFT JOIN users u ON d.user_id = u.id WHERE d.id = ?",
+            (req.domain_id,),
+        )
         dom = await c.fetchone()
         if not dom:
             raise HTTPException(status_code=404, detail="Không tìm thấy website cần sao lưu!")
         _check_domain_access(current_user, req.domain_id, dom["user_id"])
         owner_uid = dom["user_id"]
         domain_name = dom["domain_name"]
-        if dest_id > 0 and not is_admin:
-            c_d = await db.execute("SELECT user_id FROM backup_destinations WHERE id = ?", (dest_id,))
-            d_row = await c_d.fetchone()
-            if not d_row or int(d_row["user_id"] or 0) != int(current_user["id"]):
-                raise HTTPException(status_code=403, detail="Bạn chỉ được sử dụng điểm lưu trữ do chính mình thêm!")
+        owner_username = dom["owner_username"] or "admin"
+        for did in dest_ids:
+            if did > 0 and not is_admin:
+                c_d = await db.execute("SELECT user_id FROM backup_destinations WHERE id = ?", (did,))
+                d_row = await c_d.fetchone()
+                if not d_row or int(d_row["user_id"] or 0) != int(current_user["id"]):
+                    raise HTTPException(status_code=403, detail="Bạn chỉ được sử dụng điểm lưu trữ do chính mình thêm!")
     finally:
         await db.close()
 
     bmode = (req.backup_mode or "full").strip().lower()
-    mode_lbl = "Lũy tiến" if bmode == "incremental" else "Full"
-    task_id = await _run_async_panel_task(
-        user_id=current_user["id"],
-        action_name=f"Sao lưu ({mode_lbl}) website {domain_name}",
-        coro=create_website_backup(
-            domain_id=req.domain_id,
-            user_id=owner_uid,
-            destination_id=dest_id,
-            backup_mode=bmode,
-            max_incremental_versions=req.max_incremental_versions or 6,
-            created_by_role="admin" if is_admin else "user",
-        ),
+    q_res = await enqueue_manual_backup(
+        domain_id=req.domain_id,
+        domain_name=domain_name,
+        owner_username=owner_username,
+        user_id=owner_uid,
+        created_by_user_id=current_user["id"],
+        created_by_role="admin" if is_admin else "user",
+        destination_ids=dest_ids,
+        backup_mode=bmode,
+        max_incremental_versions=req.max_incremental_versions or 6,
+        components=req.components or ["all"],
+        keep_local_copy=req.keep_local_copy,
     )
     return {
         "status": "ok",
-        "task_id": task_id,
-        "message": f"Đã đưa tác vụ sao lưu {domain_name} ({mode_lbl}) vào chạy nền (Task #{task_id}). Bạn có thể theo dõi ở mục Tiến trình!",
+        "run_id": q_res["run_id"],
+        "message": f"Đã đưa tác vụ sao lưu {domain_name} vào hàng đợi Queue #{q_res['run_id']}. Theo dõi trực tiếp tại tab Queue!",
     }
 
 
@@ -490,15 +726,19 @@ async def restore_backup(
     req: Optional[BackupRestoreReq] = None,
     current_user: dict = Depends(get_current_user),
 ):
-    """Khôi phục Website toàn bộ hoặc từng phần chạy nền qua Task (JetBackup Granular Restore)."""
+    """Đưa tác vụ Khôi phục Website vào Backup Queue (hỗ trợ cả website đã xóa & chọn Hosting User đích)."""
     db = await get_db_connection()
     await ensure_backup_schema(db)
     try:
         c = await db.execute(
             """
-            SELECT b.id, b.domain_id, d.user_id as domain_owner_id, d.domain_name
+            SELECT b.id, b.domain_id, b.user_id as bk_user_id,
+                   COALESCE(d.user_id, b.owner_user_id_snap, b.user_id) as domain_owner_id,
+                   COALESCE(d.domain_name, b.domain_name_snap, 'Website') as domain_name,
+                   COALESCE(u.username, b.owner_username_snap, 'admin') as owner_username
             FROM backups b
-            JOIN domains d ON b.domain_id = d.id
+            LEFT JOIN domains d ON b.domain_id = d.id
+            LEFT JOIN users u ON COALESCE(d.user_id, b.user_id) = u.id
             WHERE b.id = ?
             """,
             (backup_id,),
@@ -506,8 +746,14 @@ async def restore_backup(
         b = await c.fetchone()
         if not b:
             raise HTTPException(status_code=404, detail="Không tìm thấy bản sao lưu!")
-        _check_domain_access(current_user, b["domain_id"], b["domain_owner_id"])
+        if current_user.get("role") != "admin":
+            if b["domain_id"]:
+                _check_domain_access(current_user, b["domain_id"], b["domain_owner_id"])
+            elif int(b["bk_user_id"] or 0) != int(current_user.get("id") or 0):
+                raise HTTPException(status_code=403, detail="Bạn không có quyền khôi phục bản sao lưu này!")
         domain_name = b["domain_name"]
+        domain_id = b["domain_id"]
+        owner_username = b["owner_username"]
     finally:
         await db.close()
 
@@ -515,7 +761,6 @@ async def restore_backup(
     is_admin = (current_user.get("role") == "admin")
     raw_comps = [str(x).strip().lower() for x in (body.components or ["all"]) if x]
     if not is_admin:
-        # Người dùng thường chỉ được phép khôi phục File, Database, DB Users, Cronjob
         allowed_user_comps = {"files", "databases", "db_users", "crons"}
         if "all" in raw_comps:
             comps = ["files", "databases", "db_users", "crons"]
@@ -526,26 +771,33 @@ async def restore_backup(
                 status_code=403,
                 detail="Bạn chỉ được phép khôi phục Mã nguồn (Files), Cơ sở dữ liệu (Database / DB Users) và Cronjobs!",
             )
+        target_uid = None
     else:
         comps = raw_comps
+        target_uid = body.target_user_id
 
-    task_id = await _run_async_panel_task(
-        user_id=current_user["id"],
-        action_name=f"Khôi phục website {domain_name} (Backup #{backup_id})",
-        coro=restore_website_backup(
-            backup_id=backup_id,
-            components=comps,
-            selected_databases=body.selected_databases,
-            selected_db_users=body.selected_db_users,
-            selected_paths=body.selected_paths,
-            selected_crons=body.selected_crons,
-            clean_files=bool(body.clean_files),
-        ),
+    q_res = await enqueue_restore(
+        backup_id=backup_id,
+        domain_id=domain_id,
+        domain_name=domain_name,
+        owner_username=owner_username,
+        created_by_user_id=current_user["id"],
+        created_by_role="admin" if is_admin else "user",
+        payload={
+            "backup_id": backup_id,
+            "components": comps,
+            "selected_databases": body.selected_databases,
+            "selected_db_users": body.selected_db_users,
+            "selected_paths": body.selected_paths,
+            "selected_crons": body.selected_crons,
+            "clean_files": bool(body.clean_files),
+            "target_user_id": target_uid,
+        },
     )
     return {
         "status": "ok",
-        "task_id": task_id,
-        "message": f"Đã đưa tác vụ khôi phục {domain_name} vào chạy nền (Task #{task_id}). Bạn có thể theo dõi ở mục Tiến trình!",
+        "run_id": q_res["run_id"],
+        "message": f"Đã đưa tác vụ khôi phục {domain_name} vào hàng đợi Queue #{q_res['run_id']}. Theo dõi tại tab Queue!",
     }
 
 
@@ -558,9 +810,10 @@ async def download_backup(backup_id: int, current_user: dict = Depends(get_curre
     try:
         cur = await db.execute(
             """
-            SELECT b.*, d.domain_name, d.user_id as domain_owner_id
+            SELECT b.*, COALESCE(d.domain_name, b.domain_name_snap, 'Website') as domain_name,
+                   COALESCE(d.user_id, b.owner_user_id_snap, b.user_id) as domain_owner_id
             FROM backups b
-            JOIN domains d ON b.domain_id = d.id
+            LEFT JOIN domains d ON b.domain_id = d.id
             WHERE b.id = ?
             """,
             (backup_id,),
@@ -568,7 +821,11 @@ async def download_backup(backup_id: int, current_user: dict = Depends(get_curre
         b = await cur.fetchone()
         if not b:
             raise HTTPException(status_code=404, detail="Không tìm thấy bản sao lưu!")
-        _check_domain_access(current_user, b["domain_id"], b["domain_owner_id"])
+        if current_user.get("role") != "admin":
+            if b["domain_id"]:
+                _check_domain_access(current_user, b["domain_id"], b["domain_owner_id"])
+            elif int(b["user_id"] or 0) != int(current_user.get("id") or 0):
+                raise HTTPException(status_code=403, detail="Bạn không có quyền xem bản sao lưu này!")
         b_dict = dict(b)
         if current_user.get("role") != "admin" and (b_dict.get("created_by_role") or "admin") == "admin":
             raise HTTPException(status_code=403, detail="Bản sao lưu hệ thống do Quản trị viên tạo chỉ có thể dùng để Khôi phục!")
@@ -676,14 +933,13 @@ async def delete_backup(backup_id: int, current_user: dict = Depends(get_current
 @router.get("/destinations")
 async def list_destinations(current_user: dict = Depends(get_current_user)):
     """
-    Lấy danh sách các điểm lưu trữ Cloud:
-    - Admin: thấy các điểm lưu trữ hệ thống (user_id=0) và của chính mình.
-    - User / Website User: chỉ thấy các điểm lưu trữ do chính mình tự thêm (ẩn điểm lưu trữ của Admin).
+    Lấy danh sách các điểm lưu trữ Cloud & Local kèm trạng thái cài đặt Rclone.
     """
     db = await get_db_connection()
     await ensure_backup_schema(db)
     is_admin = (current_user.get("role") == "admin")
     uid = int(current_user.get("id") or 0)
+    tools = get_available_tools()
     try:
         if is_admin:
             c = await db.execute(
@@ -717,44 +973,122 @@ async def list_destinations(current_user: dict = Depends(get_current_user)):
                 "account_email": cfg.get("account_email", ""),
                 "quota_used_gb": cfg.get("quota_used_gb", 0),
                 "quota_limit_gb": cfg.get("quota_limit_gb", 0),
+                "local_path": cfg.get("local_path", ""),
+                "s3_provider": cfg.get("s3_provider", ""),
+                "endpoint": cfg.get("endpoint", ""),
+                "bucket": cfg.get("bucket", ""),
+                "region": cfg.get("region", ""),
+                "host": cfg.get("host", ""),
+                "port": cfg.get("port", 0),
+                "user": cfg.get("user", ""),
+                "base_path": cfg.get("base_path", "PressPanel"),
+                "explicit_tls": cfg.get("explicit_tls", False),
+                "has_secret": bool(cfg.get("secret_key") or cfg.get("password") or cfg.get("private_key") or cfg.get("refresh_token") or cfg.get("service_account_json")),
             })
-        return {"status": "ok", "destinations": dests, "data": dests}
+        return {
+            "status": "ok",
+            "destinations": dests,
+            "data": dests,
+            "rclone_installed": tools["rclone"],
+            "rclone_version": tools.get("rclone_version", ""),
+        }
     finally:
         await db.close()
 
 
-def _build_dest_config(req: DestinationCreateReq) -> Dict[str, Any]:
+def _build_dest_config(req: DestinationCreateReq, existing_cfg: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     stype = (req.storage_type or "gdrive").lower().strip()
-    if stype != "gdrive":
-        raise HTTPException(
-            status_code=400,
-            detail=f"Hiện tại PressPanel hỗ trợ Destination Google Drive. Các Destination '{stype.upper()}' sẽ được cập nhật ở phiên bản tiếp theo!",
-        )
-    auth_mode = (req.auth_mode or "oauth2").lower().strip()
-    if auth_mode == "service_account":
-        if not (req.service_account_json or "").strip():
-            raise HTTPException(status_code=400, detail="Vui lòng dán nội dung Service Account JSON!")
-        try:
-            json.loads(req.service_account_json)
-        except Exception:
-            raise HTTPException(status_code=400, detail="Nội dung Service Account JSON không đúng định dạng JSON!")
+    ex = existing_cfg or {}
+
+    if stype == "local":
+        lpath = (req.local_path or ex.get("local_path") or "/opt/presspanel/data/backups").strip()
+        return {"local_path": lpath, "keep_local": True}
+
+    if stype == "gdrive":
+        auth_mode = (req.auth_mode or ex.get("auth_mode") or "oauth2").lower().strip()
+        if auth_mode == "service_account":
+            sa_raw = (req.service_account_json or ex.get("service_account_json") or "").strip()
+            if not sa_raw:
+                raise HTTPException(status_code=400, detail="Vui lòng dán nội dung Service Account JSON!")
+            try:
+                json.loads(sa_raw)
+            except Exception:
+                raise HTTPException(status_code=400, detail="Nội dung Service Account JSON không đúng định dạng JSON!")
+            return {
+                "auth_mode": "service_account",
+                "service_account_json": sa_raw,
+                "folder_id": (req.folder_id or "").strip(),
+                "keep_local": bool(req.keep_local),
+            }
+        else:
+            cid = (req.client_id or ex.get("client_id") or "").strip()
+            csec = (req.client_secret or ex.get("client_secret") or "").strip()
+            rtok = (req.refresh_token or ex.get("refresh_token") or "").strip()
+            rt_json = (req.rclone_token_json or ex.get("rclone_token_json") or "").strip()
+            if not rt_json and (not cid or not csec or not rtok):
+                raise HTTPException(status_code=400, detail="Vui lòng nhập đầy đủ Client ID, Client Secret và Refresh Token!")
+            return {
+                "auth_mode": "oauth2",
+                "client_id": cid,
+                "client_secret": csec,
+                "refresh_token": rtok,
+                "rclone_token_json": rt_json,
+                "folder_id": (req.folder_id or "").strip(),
+                "keep_local": bool(req.keep_local),
+            }
+
+    if stype in ("s3", "r2", "wasabi", "minio", "b2"):
+        ak = (req.access_key or ex.get("access_key") or "").strip()
+        sk = (req.secret_key or ex.get("secret_key") or "").strip()
+        bkt = (req.bucket or ex.get("bucket") or "").strip()
+        if not ak or not sk or not bkt:
+            raise HTTPException(status_code=400, detail="Vui lòng nhập Access Key, Secret Key và Bucket Name!")
         return {
-            "auth_mode": "service_account",
-            "service_account_json": req.service_account_json.strip(),
-            "folder_id": (req.folder_id or "").strip(),
+            "s3_provider": (req.s3_provider or ex.get("s3_provider") or "").strip(),
+            "endpoint": (req.endpoint or ex.get("endpoint") or "").strip(),
+            "bucket": bkt,
+            "access_key": ak,
+            "secret_key": sk,
+            "region": (req.region or ex.get("region") or "us-east-1").strip(),
+            "force_path_style": bool(req.force_path_style),
+            "base_path": (req.base_path or "PressPanel").strip(),
             "keep_local": bool(req.keep_local),
         }
-    else:
-        if not (req.client_id or "").strip() or not (req.client_secret or "").strip() or not (req.refresh_token or "").strip():
-            raise HTTPException(status_code=400, detail="Vui lòng nhập đầy đủ Client ID, Client Secret và Refresh Token!")
+
+    if stype in ("ftp", "ftps", "sftp", "ssh"):
+        host = (req.host or ex.get("host") or "").strip()
+        user = (req.user or ex.get("user") or "").strip()
+        pw = req.password if req.password else ex.get("password", "")
+        pkey = (req.private_key or ex.get("private_key") or "").strip()
+        if not host or not user:
+            raise HTTPException(status_code=400, detail="Vui lòng nhập Host/IP và Username!")
+        default_port = 21 if stype in ("ftp", "ftps") else 22
         return {
-            "auth_mode": "oauth2",
-            "client_id": req.client_id.strip(),
-            "client_secret": req.client_secret.strip(),
-            "refresh_token": req.refresh_token.strip(),
-            "folder_id": (req.folder_id or "").strip(),
+            "host": host,
+            "port": int(req.port or ex.get("port") or default_port),
+            "user": user,
+            "password": pw,
+            "private_key": pkey,
+            "explicit_tls": bool(req.explicit_tls),
+            "base_path": (req.base_path or "PressPanel").strip(),
             "keep_local": bool(req.keep_local),
         }
+
+    if stype in ("onedrive", "dropbox", "webdav"):
+        return {
+            "endpoint": (req.endpoint or ex.get("endpoint") or "").strip(),
+            "user": (req.user or ex.get("user") or "").strip(),
+            "password": req.password if req.password else ex.get("password", ""),
+            "vendor": (req.vendor or ex.get("vendor") or "other").strip(),
+            "rclone_token_json": (req.rclone_token_json or ex.get("rclone_token_json") or "").strip(),
+            "drive_id": (req.drive_id or ex.get("drive_id") or "").strip(),
+            "drive_type": (req.drive_type or ex.get("drive_type") or "personal").strip(),
+            "base_path": (req.base_path or "PressPanel").strip(),
+            "rclone_extra_config": (req.rclone_extra_config or ex.get("rclone_extra_config") or "").strip(),
+            "keep_local": bool(req.keep_local),
+        }
+
+    raise HTTPException(status_code=400, detail=f"Destination '{stype}' chưa được hỗ trợ!")
 
 
 @router.post("/destinations/gdrive/auth-url")
@@ -955,48 +1289,266 @@ async def delete_destination(dest_id: int, current_user: dict = Depends(get_curr
         await db.close()
 
 
+@router.put("/destinations/{dest_id}")
+async def update_destination(dest_id: int, req: DestinationCreateReq, current_user: dict = Depends(get_current_user)):
+    """Cập nhật cấu hình Destination hiện có (giữ nguyên mật khẩu/secret cũ nếu bỏ trống)."""
+    db = await get_db_connection()
+    await ensure_backup_schema(db)
+    is_admin = (current_user.get("role") == "admin")
+    try:
+        c = await db.execute("SELECT id, user_id, config_json FROM backup_destinations WHERE id = ?", (dest_id,))
+        row = await c.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Không tìm thấy Destination!")
+        if not is_admin and int(row["user_id"] or 0) != int(current_user["id"]):
+            raise HTTPException(status_code=403, detail="Bạn không có quyền sửa Destination này!")
+        existing_cfg = {}
+        try:
+            existing_cfg = json.loads(row["config_json"] or "{}")
+        except Exception:
+            pass
+        cfg = _build_dest_config(req, existing_cfg=existing_cfg)
+        provider = get_provider(req.storage_type, cfg)
+        loop = asyncio.get_event_loop()
+        test_res = await loop.run_in_executor(None, provider.test_connection)
+        cfg["account_email"] = test_res.get("account_email", cfg.get("account_email", ""))
+        cfg["quota_used_gb"] = test_res.get("quota_used_gb", cfg.get("quota_used_gb", 0))
+        cfg["quota_limit_gb"] = test_res.get("quota_limit_gb", cfg.get("quota_limit_gb", 0))
+        await db.execute(
+            "UPDATE backup_destinations SET name = ?, storage_type = ?, config_json = ?, status = 'active', last_tested_at = CURRENT_TIMESTAMP WHERE id = ?",
+            (req.name.strip(), req.storage_type.lower().strip(), json.dumps(cfg, ensure_ascii=False), dest_id),
+        )
+        await db.commit()
+        return {"status": "ok", "message": f"Đã cập nhật '{req.name}' thành công!"}
+    except BackupProviderError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    finally:
+        await db.close()
+
+
+@router.post("/destinations/{dest_id}/reindex")
+async def reindex_backup_destination(dest_id: int, current_user: dict = Depends(get_current_user)):
+    """Đưa tác vụ Quét / Reindex bản backup trên Destination vào Queue."""
+    db = await get_db_connection()
+    await ensure_backup_schema(db)
+    is_admin = (current_user.get("role") == "admin")
+    try:
+        c = await db.execute("SELECT id, name, user_id FROM backup_destinations WHERE id = ?", (dest_id,))
+        row = await c.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Không tìm thấy Destination!")
+        if not is_admin and int(row["user_id"] or 0) != int(current_user["id"]):
+            raise HTTPException(status_code=403, detail="Bạn không có quyền Reindex Destination này!")
+        dest_name = row["name"]
+    finally:
+        await db.close()
+
+    q_res = await enqueue_reindex(
+        dest_id=dest_id,
+        dest_name=dest_name,
+        created_by_user_id=current_user["id"],
+        created_by_role="admin" if is_admin else "user",
+    )
+    return {
+        "status": "ok",
+        "run_id": q_res["run_id"],
+        "message": f"Đã đưa tác vụ Quét / Reindex '{dest_name}' vào Queue #{q_res['run_id']}!",
+    }
+
+
+@router.post("/destinations/export")
+async def export_destinations(req: DestinationExportReq, current_user: dict = Depends(get_current_user)):
+    """Xuất cấu hình 1 hoặc nhiều Destination ra JSON (có tùy chọn mã hóa mật khẩu)."""
+    db = await get_db_connection()
+    await ensure_backup_schema(db)
+    is_admin = (current_user.get("role") == "admin")
+    uid = int(current_user.get("id") or 0)
+    try:
+        if is_admin:
+            c = await db.execute(
+                "SELECT id, name, storage_type, config_json FROM backup_destinations WHERE COALESCE(user_id, 0) = 0 OR user_id = ?",
+                (uid,),
+            )
+        else:
+            c = await db.execute(
+                "SELECT id, name, storage_type, config_json FROM backup_destinations WHERE user_id = ?",
+                (uid,),
+            )
+        rows = await c.fetchall()
+        wanted = set(int(x) for x in req.destination_ids) if req.destination_ids else None
+        items = []
+        for r in rows:
+            if wanted is not None and r["id"] not in wanted:
+                continue
+            cfg = {}
+            try:
+                cfg = json.loads(r["config_json"] or "{}")
+            except Exception:
+                pass
+            items.append({
+                "name": r["name"],
+                "storage_type": r["storage_type"],
+                "config": cfg,
+            })
+        if not items:
+            raise HTTPException(status_code=400, detail="Không có Destination nào để xuất!")
+        bundle = encrypt_destinations_json({"destinations": items}, passphrase=(req.passphrase or "").strip())
+        return {"status": "ok", "bundle": bundle, "count": len(items)}
+    except BackupProviderError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    finally:
+        await db.close()
+
+
+@router.post("/destinations/import")
+async def import_destinations(req: DestinationImportReq, current_user: dict = Depends(get_current_user)):
+    """Nhập cấu hình 1 hoặc nhiều Destination từ file JSON (hỗ trợ cả file mã hóa)."""
+    try:
+        decoded = decrypt_destinations_json(req.data, passphrase=(req.passphrase or "").strip())
+    except BackupProviderError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    items = decoded.get("destinations")
+    if not isinstance(items, list) or not items:
+        raise HTTPException(status_code=400, detail="File JSON không chứa danh sách destinations hợp lệ!")
+
+    db = await get_db_connection()
+    await ensure_backup_schema(db)
+    is_admin = (current_user.get("role") == "admin")
+    owner_uid = 0 if is_admin else int(current_user["id"])
+    imported = 0
+    updated = 0
+    skipped = 0
+    try:
+        for item in items:
+            if not isinstance(item, dict):
+                skipped += 1
+                continue
+            dname = str(item.get("name") or "").strip()
+            stype = str(item.get("storage_type") or "").strip().lower()
+            cfg = item.get("config") or {}
+            if not dname or not stype or not isinstance(cfg, dict):
+                skipped += 1
+                continue
+            c_ex = await db.execute(
+                "SELECT id FROM backup_destinations WHERE name = ? AND COALESCE(user_id, 0) = ?",
+                (dname, owner_uid),
+            )
+            ex_row = await c_ex.fetchone()
+            cfg_str = json.dumps(cfg, ensure_ascii=False)
+            if ex_row:
+                if req.overwrite_existing:
+                    await db.execute(
+                        "UPDATE backup_destinations SET storage_type = ?, config_json = ?, status = 'active' WHERE id = ?",
+                        (stype, cfg_str, ex_row["id"]),
+                    )
+                    updated += 1
+                else:
+                    skipped += 1
+            else:
+                await db.execute(
+                    "INSERT INTO backup_destinations (name, storage_type, config_json, status, user_id) VALUES (?, ?, ?, 'active', ?)",
+                    (dname, stype, cfg_str, owner_uid),
+                )
+                imported += 1
+        await db.commit()
+        return {
+            "status": "ok",
+            "imported": imported,
+            "updated": updated,
+            "skipped": skipped,
+            "message": f"Nhập hoàn tất: thêm mới {imported}, cập nhật {updated}, bỏ qua {skipped}.",
+        }
+    finally:
+        await db.close()
+
+
 # ==============================================================================
 # SCHEDULES API (AUTO BACKUP: FULL / INCREMENTAL + MAX INC VERSIONS + RETENTION)
 # ==============================================================================
 
 @router.get("/schedules")
 async def list_schedules(current_user: dict = Depends(get_current_user)):
-    """Lấy danh sách lịch sao lưu tự động."""
+    """Lấy danh sách Backup Jobs (Lịch sao lưu tự động)."""
     if current_user.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="Chỉ Quản trị viên mới có quyền xem lịch sao lưu!")
+        raise HTTPException(status_code=403, detail="Chỉ Quản trị viên mới có quyền xem Backup Jobs!")
     db = await get_db_connection()
     await ensure_backup_schema(db)
     try:
+        c_dest = await db.execute("SELECT id, name, storage_type FROM backup_destinations")
+        dest_map = {r["id"]: f"{r['name']} ({r['storage_type'].upper()})" for r in await c_dest.fetchall()}
+        dest_map[0] = "Local Server"
+
         c = await db.execute("""
-            SELECT s.id, s.name, s.target_type, s.target_id, s.destination_id,
-                   s.backup_mode, s.max_incremental_versions,
-                   s.frequency, s.time_hour, s.time_min, s.retention_count, s.enabled,
-                   s.last_run, s.created_at, bd.name as dest_name, d.domain_name
+            SELECT s.*, d.domain_name
             FROM backup_schedules s
-            LEFT JOIN backup_destinations bd ON s.destination_id = bd.id
             LEFT JOIN domains d ON s.target_type = 'website' AND s.target_id = d.id
             ORDER BY s.id DESC
         """)
         rows = await c.fetchall()
         schedules = []
         for r in rows:
+            rd = dict(r)
+            try:
+                dids = [int(x) for x in json.loads(rd.get("destination_ids_json") or "[]")]
+            except Exception:
+                dids = []
+            if not dids:
+                dids = [int(rd.get("destination_id") or 0)]
+            try:
+                tids = [int(x) for x in json.loads(rd.get("target_ids_json") or "[]")]
+            except Exception:
+                tids = []
+            try:
+                eids = [int(x) for x in json.loads(rd.get("exclude_ids_json") or "[]")]
+            except Exception:
+                eids = []
+            try:
+                comps = json.loads(rd.get("components_json") or '["all"]')
+            except Exception:
+                comps = ["all"]
+            try:
+                sdays = [int(x) for x in json.loads(rd.get("schedule_days_json") or "[]")]
+            except Exception:
+                sdays = []
+
+            ttype = rd.get("target_type") or "all"
+            if ttype == "website" and rd.get("domain_name"):
+                tlabel = rd["domain_name"]
+            elif ttype == "hosting_user":
+                tlabel = f"Hosting Users ({len(tids)})"
+            elif ttype == "selected_domains":
+                tlabel = f"Websites đã chọn ({len(tids)})"
+            elif ttype == "exclude_domains":
+                tlabel = f"Tất cả trừ {len(eids)} website"
+            else:
+                tlabel = "Tất cả Websites"
+
             schedules.append({
-                "id": r["id"],
-                "name": r["name"],
-                "target_type": r["target_type"],
-                "target_id": int(r["target_id"] or 0),
-                "target_label": r["domain_name"] if r["target_type"] == "website" and r["domain_name"] else "Tất cả Websites",
-                "destination_id": int(r["destination_id"] or 0),
-                "destination_name": r["dest_name"] or "Local Server",
-                "backup_mode": r["backup_mode"] or "full",
-                "max_incremental_versions": int(r["max_incremental_versions"] or 6),
-                "frequency": r["frequency"],
-                "time_hour": int(r["time_hour"] or 2),
-                "time_min": int(r["time_min"] or 0),
-                "retention_count": int(r["retention_count"] or 7),
-                "enabled": bool(r["enabled"]),
-                "last_run": r["last_run"] or "Chưa chạy",
-                "created_at": r["created_at"],
+                "id": rd["id"],
+                "name": rd["name"],
+                "target_type": ttype,
+                "target_id": int(rd.get("target_id") or 0),
+                "target_ids": tids,
+                "exclude_ids": eids,
+                "target_label": tlabel,
+                "destination_id": dids[0] if dids else 0,
+                "destination_ids": dids,
+                "destination_names": [dest_map.get(did, f"Dest #{did}") for did in dids],
+                "destination_name": ", ".join([dest_map.get(did, f"Dest #{did}") for did in dids]),
+                "components": comps,
+                "backup_mode": rd.get("backup_mode") or "full",
+                "max_incremental_versions": int(rd.get("max_incremental_versions") or 6),
+                "frequency": rd.get("frequency") or "daily",
+                "time_hour": int(rd.get("time_hour") or 2),
+                "time_min": int(rd.get("time_min") or 0),
+                "schedule_days": sdays,
+                "retention_type": rd.get("retention_type") or "count",
+                "retention_count": int(rd.get("retention_count") or 7),
+                "keep_local_copy": bool(rd.get("keep_local_copy")),
+                "enabled": bool(rd.get("enabled")),
+                "last_run": rd.get("last_run") or "Chưa chạy",
+                "created_at": rd.get("created_at"),
             })
         return {"status": "ok", "schedules": schedules, "data": schedules}
     finally:
@@ -1005,19 +1557,22 @@ async def list_schedules(current_user: dict = Depends(get_current_user)):
 
 @router.post("/schedules")
 async def add_schedule(req: ScheduleCreateReq, current_user: dict = Depends(get_current_user)):
-    """Tạo lịch sao lưu tự động (hỗ trợ Full / Incremental + số phiên bản lũy tiến tối đa)."""
+    """Tạo Backup Job mới (hỗ trợ Multi-Destination, lọc đối tượng, thành phần, lịch linh hoạt)."""
     if current_user.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="Chỉ Quản trị viên mới có quyền tạo lịch sao lưu!")
+        raise HTTPException(status_code=403, detail="Chỉ Quản trị viên mới có quyền tạo Backup Job!")
     name = (req.name or "").strip()
     if not name:
-        raise HTTPException(status_code=400, detail="Vui lòng nhập tên lịch sao lưu!")
+        raise HTTPException(status_code=400, detail="Vui lòng nhập tên Backup Job!")
     bmode = (req.backup_mode or "full").lower().strip()
     if bmode not in ("full", "incremental"):
         bmode = "full"
     max_inc = max(1, min(100, int(req.max_incremental_versions or 6)))
-
-    freq = req.frequency if req.frequency in ("daily", "weekly", "monthly", "once_now") else "daily"
+    freq = req.frequency if req.frequency in ("hourly", "daily", "weekly", "monthly", "once_now") else "daily"
     is_once_now = (freq == "once_now")
+    ttype = req.target_type if req.target_type in ("all", "website", "hosting_user", "selected_domains", "exclude_domains") else "all"
+    dids = [int(x) for x in (req.destination_ids or []) if x is not None]
+    if not dids:
+        dids = [int(req.destination_id or 0)]
 
     db = await get_db_connection()
     await ensure_backup_schema(db)
@@ -1026,21 +1581,23 @@ async def add_schedule(req: ScheduleCreateReq, current_user: dict = Depends(get_
             """
             INSERT INTO backup_schedules
                 (name, target_type, target_id, destination_id, backup_mode, max_incremental_versions,
-                 frequency, time_hour, time_min, retention_count, enabled)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 frequency, time_hour, time_min, retention_count, enabled,
+                 destination_ids_json, target_ids_json, exclude_ids_json, components_json,
+                 schedule_days_json, retention_type, keep_local_copy)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
-                name,
-                req.target_type if req.target_type in ("all", "website") else "all",
-                int(req.target_id or 0),
-                int(req.destination_id or 0),
-                bmode,
-                max_inc,
-                freq,
-                max(0, min(23, int(req.time_hour or 2))),
-                max(0, min(59, int(req.time_min or 0))),
-                max(1, min(100, int(req.retention_count or 7))),
+                name, ttype, int(req.target_id or 0), dids[0], bmode, max_inc,
+                freq, max(0, min(23, int(req.time_hour or 2))), max(0, min(59, int(req.time_min or 0))),
+                max(1, min(365, int(req.retention_count or 7))),
                 0 if is_once_now else (1 if req.enabled else 0),
+                json.dumps(dids),
+                json.dumps([int(x) for x in (req.target_ids or [])]),
+                json.dumps([int(x) for x in (req.exclude_ids or [])]),
+                json.dumps(req.components or ["all"]),
+                json.dumps([int(x) for x in (req.schedule_days or [])]),
+                req.retention_type if req.retention_type in ("count", "days") else "count",
+                1 if req.keep_local_copy else 0,
             ),
         )
         sched_id = cur.lastrowid
@@ -1049,61 +1606,369 @@ async def add_schedule(req: ScheduleCreateReq, current_user: dict = Depends(get_
         await db.close()
 
     if is_once_now:
-        task_id = await _run_async_panel_task(
-            user_id=current_user["id"],
-            action_name=f"Sao lưu 1 lần ngay: {name}",
-            coro=execute_schedule(sched_id),
-        )
+        q_res = await enqueue_job_run(sched_id, triggered_by_user_id=current_user["id"], triggered_by_role="admin")
         return {
             "status": "ok",
-            "task_id": task_id,
-            "message": f"Đã đưa lịch sao lưu '{name}' vào chạy nền ngay bây giờ (Task #{task_id})!",
+            "run_id": q_res.get("run_id"),
+            "message": f"Đã đưa Backup Job '{name}' vào chạy trong Queue #{q_res.get('run_id')}!",
         }
 
-    return {"status": "ok", "message": f"Đã thiết lập lịch sao lưu '{name}' thành công!"}
+    return {"status": "ok", "message": f"Đã thiết lập Backup Job '{name}' thành công!"}
+
+
+@router.put("/schedules/{schedule_id}")
+async def update_schedule(schedule_id: int, req: ScheduleCreateReq, current_user: dict = Depends(get_current_user)):
+    """Cập nhật Backup Job hiện có."""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Chỉ Quản trị viên mới có quyền sửa Backup Job!")
+    name = (req.name or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Vui lòng nhập tên Backup Job!")
+    bmode = (req.backup_mode or "full").lower().strip()
+    if bmode not in ("full", "incremental"):
+        bmode = "full"
+    freq = req.frequency if req.frequency in ("hourly", "daily", "weekly", "monthly") else "daily"
+    ttype = req.target_type if req.target_type in ("all", "website", "hosting_user", "selected_domains", "exclude_domains") else "all"
+    dids = [int(x) for x in (req.destination_ids or []) if x is not None] or [int(req.destination_id or 0)]
+
+    db = await get_db_connection()
+    await ensure_backup_schema(db)
+    try:
+        await db.execute(
+            """
+            UPDATE backup_schedules
+            SET name = ?, target_type = ?, target_id = ?, destination_id = ?, backup_mode = ?,
+                max_incremental_versions = ?, frequency = ?, time_hour = ?, time_min = ?,
+                retention_count = ?, enabled = ?, destination_ids_json = ?, target_ids_json = ?,
+                exclude_ids_json = ?, components_json = ?, schedule_days_json = ?,
+                retention_type = ?, keep_local_copy = ?
+            WHERE id = ?
+            """,
+            (
+                name, ttype, int(req.target_id or 0), dids[0], bmode,
+                max(1, min(100, int(req.max_incremental_versions or 6))),
+                freq, max(0, min(23, int(req.time_hour or 2))), max(0, min(59, int(req.time_min or 0))),
+                max(1, min(365, int(req.retention_count or 7))), 1 if req.enabled else 0,
+                json.dumps(dids),
+                json.dumps([int(x) for x in (req.target_ids or [])]),
+                json.dumps([int(x) for x in (req.exclude_ids or [])]),
+                json.dumps(req.components or ["all"]),
+                json.dumps([int(x) for x in (req.schedule_days or [])]),
+                req.retention_type if req.retention_type in ("count", "days") else "count",
+                1 if req.keep_local_copy else 0,
+                schedule_id,
+            ),
+        )
+        await db.commit()
+        return {"status": "ok", "message": f"Đã cập nhật Backup Job '{name}'!"}
+    finally:
+        await db.close()
 
 
 @router.post("/schedules/{schedule_id}/toggle")
 async def toggle_schedule(schedule_id: int, current_user: dict = Depends(get_current_user)):
-    """Bật/tắt 1 lịch sao lưu."""
+    """Bật/tắt 1 Backup Job."""
     if current_user.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="Chỉ Quản trị viên mới có quyền sửa lịch sao lưu!")
+        raise HTTPException(status_code=403, detail="Chỉ Quản trị viên mới có quyền sửa Backup Job!")
     db = await get_db_connection()
     await ensure_backup_schema(db)
     try:
         c = await db.execute("SELECT enabled FROM backup_schedules WHERE id = ?", (schedule_id,))
         row = await c.fetchone()
         if not row:
-            raise HTTPException(status_code=404, detail="Không tìm thấy lịch sao lưu!")
+            raise HTTPException(status_code=404, detail="Không tìm thấy Backup Job!")
         new_val = 0 if row["enabled"] else 1
         await db.execute("UPDATE backup_schedules SET enabled = ? WHERE id = ?", (new_val, schedule_id))
         await db.commit()
-        return {"status": "ok", "enabled": bool(new_val), "message": "Đã cập nhật trạng thái lịch sao lưu!"}
+        return {"status": "ok", "enabled": bool(new_val), "message": "Đã cập nhật trạng thái Backup Job!"}
     finally:
         await db.close()
 
 
 @router.post("/schedules/{schedule_id}/run")
 async def run_schedule_now(schedule_id: int, current_user: dict = Depends(get_current_user)):
-    """Chạy ngay 1 lịch sao lưu tự động."""
+    """Đưa Backup Job vào Queue chạy ngay lập tức."""
     if current_user.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="Chỉ Quản trị viên mới có quyền chạy lịch sao lưu!")
-    res = await execute_schedule(schedule_id)
+        raise HTTPException(status_code=403, detail="Chỉ Quản trị viên mới có quyền chạy Backup Job!")
+    res = await enqueue_job_run(schedule_id, triggered_by_user_id=current_user["id"], triggered_by_role="admin")
     if res.get("status") == "error":
         raise HTTPException(status_code=404, detail=res.get("message"))
-    return res
+    return {
+        "status": "ok",
+        "run_id": res["run_id"],
+        "message": f"Đã đưa Backup Job vào Queue #{res['run_id']} ({res['total_items']} websites). Xem tiến độ tại tab Queue!",
+    }
 
 
 @router.delete("/schedules/{schedule_id}")
 async def delete_schedule(schedule_id: int, current_user: dict = Depends(get_current_user)):
-    """Xóa lịch sao lưu tự động."""
+    """Xóa Backup Job."""
     if current_user.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="Chỉ Quản trị viên mới có quyền xóa lịch sao lưu!")
+        raise HTTPException(status_code=403, detail="Chỉ Quản trị viên mới có quyền xóa Backup Job!")
     db = await get_db_connection()
     await ensure_backup_schema(db)
     try:
         await db.execute("DELETE FROM backup_schedules WHERE id = ?", (schedule_id,))
         await db.commit()
-        return {"status": "ok", "message": "Đã xóa lịch sao lưu thành công!"}
+        return {"status": "ok", "message": "Đã xóa Backup Job thành công!"}
     finally:
         await db.close()
+
+
+# ==============================================================================
+# QUEUE API (2-LEVEL RUNS + RETRY FAILED ITEMS + CANCEL)
+# ==============================================================================
+
+@router.get("/queue")
+async def list_queue_runs(
+    status: Optional[str] = Query(None),
+    limit: int = Query(50, ge=1, le=200),
+    current_user: dict = Depends(get_current_user),
+):
+    """Lấy danh sách Queue Runs (2 cấp: Run cha + danh sách Accounts con)."""
+    db = await get_db_connection()
+    await ensure_backup_schema(db)
+    is_admin = (current_user.get("role") == "admin")
+    uid = int(current_user.get("id") or 0)
+    try:
+        wh = []
+        params: List[Any] = []
+        if not is_admin:
+            wh.append("created_by_user_id = ?")
+            params.append(uid)
+        if status and status != "all":
+            wh.append("status = ?")
+            params.append(status)
+        wsql = (" WHERE " + " AND ".join(wh)) if wh else ""
+        params.append(limit)
+        c = await db.execute(f"SELECT * FROM backup_queue_runs {wsql} ORDER BY id DESC LIMIT ?", params)
+        runs = [dict(r) for r in await c.fetchall()]
+
+        if runs:
+            rids = [r["id"] for r in runs]
+            ph = ",".join(["?"] * len(rids))
+            c_it = await db.execute(
+                f"SELECT * FROM backup_queue_items WHERE run_id IN ({ph}) ORDER BY id ASC",
+                rids,
+            )
+            items_by_run: Dict[int, List[Dict[str, Any]]] = {}
+            for it in await c_it.fetchall():
+                it_d = dict(it)
+                items_by_run.setdefault(it_d["run_id"], []).append(it_d)
+            for r in runs:
+                r["items"] = items_by_run.get(r["id"], [])
+                r["has_retryable"] = any(
+                    it["status"] in ("failed", "interrupted", "cancelled", "pending")
+                    for it in r["items"]
+                ) or (r["status"] in ("partial", "failed", "interrupted", "cancelled") and r["failed_items"] > 0)
+        return {"status": "ok", "runs": runs, "data": runs}
+    finally:
+        await db.close()
+
+
+@router.post("/queue/{run_id}/retry-failed")
+async def retry_queue_run_failed(run_id: int, current_user: dict = Depends(get_current_user)):
+    """Chạy lại chỉ các account bị lỗi / gián đoạn / chưa chạy trong Queue Run."""
+    db = await get_db_connection()
+    await ensure_backup_schema(db)
+    try:
+        c = await db.execute("SELECT created_by_user_id FROM backup_queue_runs WHERE id = ?", (run_id,))
+        row = await c.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Không tìm thấy tiến trình Queue!")
+        if current_user.get("role") != "admin" and int(row["created_by_user_id"] or 0) != int(current_user["id"]):
+            raise HTTPException(status_code=403, detail="Bạn không có quyền thao tác với tiến trình này!")
+    finally:
+        await db.close()
+    res = await retry_failed_run_items(run_id)
+    if res.get("status") == "error":
+        raise HTTPException(status_code=400, detail=res.get("message"))
+    return res
+
+
+@router.post("/queue/{run_id}/cancel")
+async def cancel_queue_run_ep(run_id: int, current_user: dict = Depends(get_current_user)):
+    db = await get_db_connection()
+    try:
+        c = await db.execute("SELECT created_by_user_id FROM backup_queue_runs WHERE id = ?", (run_id,))
+        row = await c.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Không tìm thấy tiến trình Queue!")
+        if current_user.get("role") != "admin" and int(row["created_by_user_id"] or 0) != int(current_user["id"]):
+            raise HTTPException(status_code=403, detail="Bạn không có quyền hủy tiến trình này!")
+    finally:
+        await db.close()
+    return await cancel_queue_run(run_id)
+
+
+@router.delete("/queue/{run_id}")
+async def delete_queue_run_ep(run_id: int, current_user: dict = Depends(get_current_user)):
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Chỉ Quản trị viên mới có quyền xóa lịch sử Queue!")
+    db = await get_db_connection()
+    try:
+        c = await db.execute("SELECT status, log_file FROM backup_queue_runs WHERE id = ?", (run_id,))
+        row = await c.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Không tìm thấy Queue Run!")
+        if row["status"] == "running":
+            raise HTTPException(status_code=400, detail="Không thể xóa tiến trình đang chạy!")
+        await db.execute("DELETE FROM backup_queue_runs WHERE id = ?", (run_id,))
+        await db.commit()
+        return {"status": "ok", "message": f"Đã xóa Queue Run #{run_id}!"}
+    finally:
+        await db.close()
+
+
+# ==============================================================================
+# LOGS API (XEM / LỌC / TẢI FILE LOG TỪNG LẦN CHẠY)
+# ==============================================================================
+
+@router.get("/logs")
+async def list_backup_logs(current_user: dict = Depends(get_current_user)):
+    """Lấy danh sách các file log của từng Queue Run."""
+    db = await get_db_connection()
+    await ensure_backup_schema(db)
+    is_admin = (current_user.get("role") == "admin")
+    uid = int(current_user.get("id") or 0)
+    try:
+        if is_admin:
+            c = await db.execute(
+                "SELECT id, run_type, title, status, summary_msg, log_file, started_at, finished_at, created_at FROM backup_queue_runs WHERE log_file != '' ORDER BY id DESC LIMIT 100"
+            )
+        else:
+            c = await db.execute(
+                "SELECT id, run_type, title, status, summary_msg, log_file, started_at, finished_at, created_at FROM backup_queue_runs WHERE created_by_user_id = ? AND log_file != '' ORDER BY id DESC LIMIT 100",
+                (uid,),
+            )
+        logs = []
+        for r in await c.fetchall():
+            lf = r["log_file"] or ""
+            exists = bool(lf and os.path.exists(lf))
+            size_b = os.path.getsize(lf) if exists else 0
+            logs.append({
+                "run_id": r["id"],
+                "run_type": r["run_type"],
+                "title": r["title"],
+                "status": r["status"],
+                "summary_msg": r["summary_msg"] or "",
+                "filename": os.path.basename(lf) if lf else f"run_{r['id']}.log",
+                "exists": exists,
+                "size_bytes": size_b,
+                "size_kb": round(size_b / 1024, 1),
+                "created_at": r["created_at"],
+                "finished_at": r["finished_at"] or "",
+            })
+        return {"status": "ok", "logs": logs, "data": logs}
+    finally:
+        await db.close()
+
+
+@router.get("/logs/{run_id}")
+async def read_backup_log(
+    run_id: int,
+    level: Optional[str] = Query("ALL"),
+    search: Optional[str] = Query(""),
+    tail: int = Query(500, ge=50, le=5000),
+    current_user: dict = Depends(get_current_user),
+):
+    """Đọc nội dung file log của Queue Run với bộ lọc Level và từ khóa."""
+    db = await get_db_connection()
+    try:
+        c = await db.execute("SELECT created_by_user_id, log_file, title, status FROM backup_queue_runs WHERE id = ?", (run_id,))
+        row = await c.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Không tìm thấy Queue Run!")
+        if current_user.get("role") != "admin" and int(row["created_by_user_id"] or 0) != int(current_user["id"]):
+            raise HTTPException(status_code=403, detail="Bạn không có quyền xem log này!")
+        lf = row["log_file"] or ""
+        title = row["title"]
+        st = row["status"]
+    finally:
+        await db.close()
+
+    if not lf or not os.path.exists(lf):
+        return {"status": "ok", "run_id": run_id, "title": title, "run_status": st, "lines": [], "content": "(Chưa có nội dung log hoặc file log đã bị xóa)"}
+
+    with open(lf, "r", encoding="utf-8", errors="ignore") as f:
+        all_lines = f.read().splitlines()
+
+    lvl = (level or "ALL").upper().strip()
+    q_s = (search or "").strip().lower()
+    filtered = []
+    for ln in all_lines:
+        if lvl != "ALL" and f"[{lvl}]" not in ln:
+            continue
+        if q_s and q_s not in ln.lower():
+            continue
+        filtered.append(ln)
+    sliced = filtered[-tail:]
+    return {
+        "status": "ok",
+        "run_id": run_id,
+        "title": title,
+        "run_status": st,
+        "total_lines": len(all_lines),
+        "lines": sliced,
+        "content": "\n".join(sliced),
+    }
+
+
+@router.get("/logs/{run_id}/download")
+async def download_backup_log(run_id: int, current_user: dict = Depends(get_current_user)):
+    db = await get_db_connection()
+    try:
+        c = await db.execute("SELECT created_by_user_id, log_file FROM backup_queue_runs WHERE id = ?", (run_id,))
+        row = await c.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Không tìm thấy log!")
+        if current_user.get("role") != "admin" and int(row["created_by_user_id"] or 0) != int(current_user["id"]):
+            raise HTTPException(status_code=403, detail="Bạn không có quyền tải log này!")
+        lf = row["log_file"] or ""
+    finally:
+        await db.close()
+
+    if not lf or not os.path.exists(lf):
+        raise HTTPException(status_code=404, detail="File log không tồn tại trên đĩa!")
+    return FileResponse(path=lf, filename=os.path.basename(lf), media_type="text/plain")
+
+
+@router.delete("/logs/{run_id}")
+async def delete_backup_log(run_id: int, current_user: dict = Depends(get_current_user)):
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Chỉ Quản trị viên mới có quyền xóa file log!")
+    db = await get_db_connection()
+    try:
+        c = await db.execute("SELECT log_file FROM backup_queue_runs WHERE id = ?", (run_id,))
+        row = await c.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Không tìm thấy log!")
+        lf = row["log_file"] or ""
+        if lf and os.path.exists(lf):
+            os.remove(lf)
+        await db.execute("UPDATE backup_queue_runs SET log_file = '' WHERE id = ?", (run_id,))
+        await db.commit()
+        return {"status": "ok", "message": f"Đã xóa file log của Queue #{run_id}!"}
+    finally:
+        await db.close()
+
+
+# ==============================================================================
+# SETTINGS API (CGROUPV2 RESOURCE LIMITS & ENGINE SETTINGS - ADMIN ONLY)
+# ==============================================================================
+
+@router.get("/settings")
+async def get_backup_settings_ep(current_user: dict = Depends(get_current_user)):
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Chỉ Quản trị viên mới có quyền xem Backup Settings!")
+    cfg = await get_backup_settings()
+    tools = get_available_tools()
+    return {"status": "ok", "settings": cfg, "available_tools": tools}
+
+
+@router.put("/settings")
+async def update_backup_settings_ep(payload: Dict[str, Any], current_user: dict = Depends(get_current_user)):
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Chỉ Quản trị viên mới có quyền cập nhật Backup Settings!")
+    saved = await save_backup_settings(payload)
+    return {"status": "ok", "settings": saved, "message": "Đã lưu cấu hình Backup & cgroupv2 thành công!"}

@@ -28,11 +28,51 @@ from typing import Dict, Any, Optional, List
 from app.core.config import settings
 from app.db.session import get_db_connection
 from app.services.backup_providers import get_provider, BackupProviderError
+from app.services.backup_settings import (
+    BACKUP_LOGS_DIR,
+    get_backup_settings,
+    build_cgroup_cmd,
+    check_system_safety,
+    cleanup_old_backup_logs,
+)
 
 logger = logging.getLogger(__name__)
 
 BACKUP_LOCAL_DIR = getattr(settings, "BACKUP_DIR", "/opt/presspanel/data/backups")
 SNAR_DIR = os.path.join(BACKUP_LOCAL_DIR, ".snar")
+
+
+class RunLogger:
+    """Ghi file log chi tiết cho từng Queue Run."""
+    def __init__(self, log_file: str, level: str = "INFO"):
+        self.log_file = log_file
+        self.level = (level or "INFO").upper()
+        if log_file:
+            os.makedirs(os.path.dirname(log_file), exist_ok=True)
+
+    def _write(self, lvl: str, msg: str):
+        if lvl == "DEBUG" and self.level != "DEBUG":
+            return
+        if not self.log_file:
+            return
+        ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        try:
+            with open(self.log_file, "a", encoding="utf-8") as f:
+                f.write(f"[{ts}] [{lvl}] {msg}\n")
+        except Exception:
+            pass
+
+    def info(self, msg: str):
+        self._write("INFO", msg)
+
+    def warn(self, msg: str):
+        self._write("WARN", msg)
+
+    def error(self, msg: str):
+        self._write("ERROR", msg)
+
+    def debug(self, msg: str):
+        self._write("DEBUG", msg)
 
 
 def _domain_to_linux_user(domain_name: str) -> str:
@@ -133,9 +173,31 @@ async def ensure_backup_schema(db):
             ("notes", "TEXT DEFAULT ''"),
             ("is_locked", "INTEGER NOT NULL DEFAULT 0"),
             ("created_by_role", "TEXT NOT NULL DEFAULT 'admin'"),
+            ("domain_name_snap", "TEXT DEFAULT ''"),
+            ("isolated_user_snap", "TEXT DEFAULT ''"),
+            ("owner_user_id_snap", "INTEGER DEFAULT 0"),
+            ("owner_username_snap", "TEXT DEFAULT ''"),
+            ("queue_run_id", "INTEGER DEFAULT NULL"),
+            ("compression", "TEXT DEFAULT 'gzip'"),
         ]:
             if col_sql[0] not in b_cols:
                 await db.execute(f"ALTER TABLE backups ADD COLUMN {col_sql[0]} {col_sql[1]}")
+
+        # Backfill snapshot metadata cho các bản backup cũ nếu còn trống
+        try:
+            await db.execute("""
+                UPDATE backups
+                SET domain_name_snap = COALESCE((SELECT d.domain_name FROM domains d WHERE d.id = backups.domain_id), domain_name_snap),
+                    owner_user_id_snap = COALESCE((SELECT d.user_id FROM domains d WHERE d.id = backups.domain_id), backups.user_id, 0),
+                    owner_username_snap = COALESCE(
+                        (SELECT u.username FROM domains d JOIN users u ON d.user_id = u.id WHERE d.id = backups.domain_id),
+                        (SELECT u2.username FROM users u2 WHERE u2.id = backups.user_id),
+                        owner_username_snap
+                    )
+                WHERE (domain_name_snap IS NULL OR domain_name_snap = '') AND domain_id IS NOT NULL
+            """)
+        except Exception:
+            pass
 
         # 2. Kiểm tra CHECK constraint cũ trên bảng backup_destinations
         cur = await db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='backup_destinations'")
@@ -218,9 +280,60 @@ async def ensure_backup_schema(db):
         for col_sql in [
             ("backup_mode", "TEXT NOT NULL DEFAULT 'full'"),
             ("max_incremental_versions", "INTEGER NOT NULL DEFAULT 6"),
+            ("destination_ids_json", "TEXT DEFAULT '[]'"),
+            ("target_ids_json", "TEXT DEFAULT '[]'"),
+            ("exclude_ids_json", "TEXT DEFAULT '[]'"),
+            ("components_json", "TEXT DEFAULT '[\"all\"]'"),
+            ("schedule_days_json", "TEXT DEFAULT '[]'"),
+            ("retention_type", "TEXT NOT NULL DEFAULT 'count'"),
+            ("keep_local_copy", "INTEGER NOT NULL DEFAULT 0"),
         ]:
             if col_sql[0] not in s_cols:
                 await db.execute(f"ALTER TABLE backup_schedules ADD COLUMN {col_sql[0]} {col_sql[1]}")
+
+        # 4. Bảng Hàng đợi Backup & Restore 2 cấp (Queue Runs & Queue Items)
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS backup_queue_runs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                run_type TEXT NOT NULL DEFAULT 'manual',
+                job_id INTEGER DEFAULT NULL,
+                title TEXT NOT NULL,
+                created_by_user_id INTEGER DEFAULT 0,
+                created_by_role TEXT DEFAULT 'admin',
+                status TEXT NOT NULL DEFAULT 'queued',
+                total_items INTEGER DEFAULT 0,
+                success_items INTEGER DEFAULT 0,
+                failed_items INTEGER DEFAULT 0,
+                cancelled_items INTEGER DEFAULT 0,
+                log_file TEXT DEFAULT '',
+                summary_msg TEXT DEFAULT '',
+                started_at DATETIME DEFAULT NULL,
+                finished_at DATETIME DEFAULT NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS backup_queue_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                run_id INTEGER NOT NULL,
+                domain_id INTEGER DEFAULT NULL,
+                domain_name TEXT DEFAULT '',
+                owner_username TEXT DEFAULT '',
+                destination_ids_json TEXT DEFAULT '[]',
+                action TEXT NOT NULL DEFAULT 'backup',
+                status TEXT NOT NULL DEFAULT 'pending',
+                current_step TEXT DEFAULT '',
+                progress_pct INTEGER DEFAULT 0,
+                backup_id INTEGER DEFAULT NULL,
+                payload_json TEXT DEFAULT '{}',
+                error_msg TEXT DEFAULT '',
+                attempts INTEGER DEFAULT 0,
+                started_at DATETIME DEFAULT NULL,
+                finished_at DATETIME DEFAULT NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (run_id) REFERENCES backup_queue_runs(id) ON DELETE CASCADE
+            )
+        """)
 
         await db.commit()
     except Exception as e:
@@ -335,6 +448,17 @@ async def _get_destination_row(db, destination_id: int) -> Optional[Dict[str, An
     }
 
 
+async def _notify_step(step_cb, step_text: str, pct: int = 0):
+    if not step_cb:
+        return
+    try:
+        res = step_cb(step_text, pct)
+        if asyncio.iscoroutine(res):
+            await res
+    except Exception:
+        pass
+
+
 async def create_website_backup(
     domain_id: int,
     user_id: int,
@@ -342,18 +466,16 @@ async def create_website_backup(
     backup_mode: str = "full",
     max_incremental_versions: int = 6,
     created_by_role: str = "admin",
+    destination_ids: Optional[List[int]] = None,
+    components: Optional[List[str]] = None,
+    keep_local_copy: Optional[bool] = None,
+    queue_run_id: Optional[int] = None,
+    step_cb=None,
+    run_logger: Optional[RunLogger] = None,
+    cancel_event: Optional[asyncio.Event] = None,
 ) -> Dict[str, Any]:
     """
-    Tạo bản sao lưu toàn diện cho 1 Website (Hỗ trợ Full & Incremental lũy tiến).
-    Đóng gói chuẩn JetBackup:
-      - manifest.json
-      - meta/package_config.json
-      - meta/domain_config.json
-      - meta/vhost/*
-      - meta/ssl/*
-      - meta/crons.json
-      - databases/<db>.sql.gz
-      - files.tar.gz (GNU tar --listed-incremental)
+    Tạo bản sao lưu toàn diện cho 1 Website (Hỗ trợ Full & Incremental lũy tiến, Multi-Destination, cgroupv2).
     """
     ensure_backup_dir()
     backup_mode = (backup_mode or "full").strip().lower()
@@ -361,10 +483,46 @@ async def create_website_backup(
         backup_mode = "full"
     max_inc = max(1, min(100, int(max_incremental_versions or 6)))
 
+    comp_set = set(str(c).strip().lower() for c in (components or ["all"]) if c)
+    if "all" in comp_set or not comp_set:
+        comp_set = {"package_config", "domain_config", "files", "databases", "db_users", "certificates", "crons"}
+
+    dest_list: List[int] = []
+    if destination_ids:
+        for did in destination_ids:
+            try:
+                v = int(did)
+                if v not in dest_list:
+                    dest_list.append(v)
+            except Exception:
+                pass
+    if not dest_list:
+        dest_list = [int(destination_id or 0)]
+    primary_dest_id = dest_list[0]
+
     db = await get_db_connection()
     await ensure_backup_schema(db)
+    cfg = await get_backup_settings(db)
 
     try:
+        # Kiểm tra an toàn hệ thống (Disk trống & Load Average)
+        await _notify_step(step_cb, "Kiểm tra an toàn hệ thống", 5)
+        for wait_i in range(20):
+            if cancel_event and cancel_event.is_set():
+                return {"status": "cancelled", "message": "Tác vụ đã bị hủy."}
+            ok_safe, safe_msg = check_system_safety(cfg)
+            if ok_safe:
+                break
+            if safe_msg.startswith("LOAD_HIGH:"):
+                if run_logger:
+                    run_logger.warn(f"Load hệ thống cao ({safe_msg}), tạm hoãn 15s (lần {wait_i+1}/20)...")
+                await _notify_step(step_cb, f"Đang chờ Load hạ ({safe_msg})", 5)
+                await asyncio.sleep(15)
+            else:
+                if run_logger:
+                    run_logger.error(safe_msg)
+                return {"status": "error", "message": safe_msg}
+
         cur = await db.execute(
             """
             SELECT d.*, u.username as owner_username
@@ -384,6 +542,10 @@ async def create_website_backup(
         isolated_user = _domain_to_linux_user(domain_name)
         webserver = dom_dict.get("webserver") or "ols"
         owner_uid = dom_dict["user_id"]
+        owner_username = dom_dict.get("owner_username") or "admin"
+
+        if run_logger:
+            run_logger.info(f"[{domain_name}] Bắt đầu sao lưu (Owner: {owner_username}, Mode: {backup_mode}, Destinations: {dest_list})")
 
         now_dt = datetime.datetime.now()
         timestamp = now_dt.strftime("%Y%m%d_%H%M%S")
@@ -420,10 +582,17 @@ async def create_website_backup(
                     parent_backup_id = last_bk["parent_backup_id"] or last_bk["id"]
                     base_snar_path = cand_snar
 
+        # Xác định thuật toán nén
+        comp_algo = (cfg.get("compression") or "gzip").lower()
+        comp_lvl = int(cfg.get("compression_level") or 6)
+        if comp_algo == "pigz" and not shutil.which("pigz"):
+            comp_algo = "gzip"
+        elif comp_algo == "zstd" and not shutil.which("zstd"):
+            comp_algo = "gzip"
+
         tag = "full" if actual_type == "full" else f"inc{inc_index}"
         backup_filename = f"backup_{domain_name}_{tag}_{timestamp}.tar.gz"
         if created_by_role != "admin":
-            # Người dùng tạo backup cục bộ lưu trong /home/{isolated_user}/backups/{hostname}-{ip}/{yyyy-mm-dd}/
             user_bk_root = f"/home/{isolated_user}/backups"
             local_archive_dir = os.path.join(user_bk_root, host_ip_dir, ts_folder)
             subprocess.run(["sudo", "mkdir", "-p", local_archive_dir], check=False)
@@ -437,15 +606,27 @@ async def create_website_backup(
         # Tạo bản ghi trạng thái 'running'
         cursor = await db.execute(
             """
-            INSERT INTO backups (user_id, domain_id, backup_type, chain_id, parent_backup_id, inc_index, storage_type, file_path, status, destination_id, created_by_role)
-            VALUES (?, ?, ?, ?, ?, ?, 'local', ?, 'running', ?, ?)
+            INSERT INTO backups (
+                user_id, domain_id, backup_type, chain_id, parent_backup_id, inc_index,
+                storage_type, file_path, status, destination_id, created_by_role,
+                domain_name_snap, isolated_user_snap, owner_user_id_snap, owner_username_snap,
+                queue_run_id, compression
+            )
+            VALUES (?, ?, ?, ?, ?, ?, 'local', ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (owner_uid, domain_id, actual_type, chain_id, parent_backup_id, inc_index, local_archive, destination_id or 0, created_by_role),
+            (
+                owner_uid, domain_id, actual_type, chain_id, parent_backup_id, inc_index,
+                local_archive, primary_dest_id, created_by_role,
+                domain_name, isolated_user, owner_uid, owner_username,
+                queue_run_id, comp_algo,
+            ),
         )
         backup_id = cursor.lastrowid
         await db.commit()
 
-        stage_dir = tempfile.mkdtemp(prefix=f"pp_bk_{domain_id}_")
+        temp_base = cfg.get("temp_dir") or "/tmp"
+        os.makedirs(temp_base, exist_ok=True)
+        stage_dir = tempfile.mkdtemp(prefix=f"pp_bk_{domain_id}_", dir=temp_base)
         meta_dir = os.path.join(stage_dir, "meta")
         vhost_dir = os.path.join(meta_dir, "vhost")
         ssl_dir = os.path.join(meta_dir, "ssl")
@@ -554,41 +735,52 @@ async def create_website_backup(
                 json.dump(crons_list, f, ensure_ascii=False, indent=2)
 
             # 4. Databases
-            db_names = await _collect_domain_databases(db, domain_id, owner_uid, domain_name)
-            db_user_map: Dict[str, Dict[str, str]] = {}
-            try:
-                cur_dbm = await db.execute("SELECT db_name, db_user, charset FROM databases WHERE user_id = ? OR domain_id = ?", (owner_uid, domain_id))
-                for dr in await cur_dbm.fetchall():
-                    db_user_map[str(dr["db_name"])] = {
-                        "db_user": str(dr["db_user"] or ""),
-                        "charset": str(dr["charset"] or "utf8mb4_unicode_ci") if "charset" in dr.keys() else "utf8mb4_unicode_ci",
-                    }
-            except Exception:
-                pass
-
+            await _notify_step(step_cb, "Sao lưu Cơ sở dữ liệu", 25)
             db_manifest = []
-            for db_name in db_names:
-                dump_gz = os.path.join(db_dir, f"{db_name}.sql.gz")
+            db_user_map: Dict[str, Dict[str, str]] = {}
+            if "databases" in comp_set or "db_users" in comp_set:
+                db_names = await _collect_domain_databases(db, domain_id, owner_uid, domain_name)
                 try:
-                    proc = subprocess.run(
-                        ["sudo", "mysqldump", "--single-transaction", "--routines", "--triggers", db_name],
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.PIPE,
-                        timeout=180,
-                    )
-                    if proc.returncode == 0 and proc.stdout:
-                        with gzip.open(dump_gz, "wb") as gf:
-                            gf.write(proc.stdout)
-                        meta_info = db_user_map.get(db_name, {})
-                        db_manifest.append({
-                            "name": db_name,
-                            "db_user": meta_info.get("db_user") or "",
-                            "charset": meta_info.get("charset") or "utf8mb4_unicode_ci",
-                            "file": f"databases/{db_name}.sql.gz",
-                            "size_bytes": os.path.getsize(dump_gz),
-                        })
-                except Exception as de:
-                    logger.warning(f"Bỏ qua mysqldump {db_name}: {de}")
+                    cur_dbm = await db.execute("SELECT db_name, db_user, charset FROM databases WHERE user_id = ? OR domain_id = ?", (owner_uid, domain_id))
+                    for dr in await cur_dbm.fetchall():
+                        db_user_map[str(dr["db_name"])] = {
+                            "db_user": str(dr["db_user"] or ""),
+                            "charset": str(dr["charset"] or "utf8mb4_unicode_ci") if "charset" in dr.keys() else "utf8mb4_unicode_ci",
+                        }
+                except Exception:
+                    pass
+
+                if "databases" in comp_set:
+                    for db_name in db_names:
+                        dump_gz = os.path.join(db_dir, f"{db_name}.sql.gz")
+                        try:
+                            dump_cmd = build_cgroup_cmd(
+                                ["sudo", "mysqldump", "--single-transaction", "--routines", "--triggers", db_name],
+                                cfg,
+                            )
+                            proc = subprocess.run(
+                                dump_cmd,
+                                stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE,
+                                timeout=300,
+                            )
+                            if proc.returncode == 0 and proc.stdout:
+                                with gzip.open(dump_gz, "wb") as gf:
+                                    gf.write(proc.stdout)
+                                meta_info = db_user_map.get(db_name, {})
+                                db_manifest.append({
+                                    "name": db_name,
+                                    "db_user": meta_info.get("db_user") or "",
+                                    "charset": meta_info.get("charset") or "utf8mb4_unicode_ci",
+                                    "file": f"databases/{db_name}.sql.gz",
+                                    "size_bytes": os.path.getsize(dump_gz),
+                                })
+                                if run_logger:
+                                    run_logger.debug(f"[{domain_name}] Dump DB {db_name} ({os.path.getsize(dump_gz)} bytes)")
+                        except Exception as de:
+                            logger.warning(f"Bỏ qua mysqldump {db_name}: {de}")
+                            if run_logger:
+                                run_logger.warn(f"[{domain_name}] Bỏ qua DB {db_name}: {de}")
             with open(os.path.join(meta_dir, "databases_meta.json"), "w", encoding="utf-8") as f:
                 json.dump(db_manifest, f, ensure_ascii=False, indent=2)
 
@@ -637,24 +829,45 @@ async def create_website_backup(
             with open(os.path.join(meta_dir, "db_users.json"), "w", encoding="utf-8") as f:
                 json.dump(db_users_manifest, f, ensure_ascii=False, indent=2)
 
-            # 5. Files (GNU tar --listed-incremental)
-            files_tar = os.path.join(stage_dir, "files.tar.gz")
-            top_entries = _list_top_entries(doc_root) if os.path.exists(doc_root) else []
+            # 5. Files (GNU tar --listed-incremental + cgroupv2 + Exclude Patterns + Compression)
+            await _notify_step(step_cb, "Nén mã nguồn (Files)", 45)
+            files_ext = "tar.zst" if comp_algo == "zstd" else ("tar" if comp_algo == "none" else "tar.gz")
+            files_tar_name = f"files.{files_ext}"
+            files_tar = os.path.join(stage_dir, files_tar_name)
+            top_entries = _list_top_entries(doc_root) if ("files" in comp_set and doc_root and os.path.exists(doc_root)) else []
             files_available = False
             files_size_bytes = 0
-            if doc_root and os.path.exists(doc_root):
-                tar_cmd = [
+            if "files" in comp_set and doc_root and os.path.exists(doc_root):
+                if cancel_event and cancel_event.is_set():
+                    raise Exception("Tác vụ đã bị hủy bởi người dùng.")
+                exclude_args: List[str] = []
+                if cfg.get("exclude_enabled", True):
+                    for pat in (cfg.get("exclude_patterns") or []):
+                        p_clean = str(pat).strip()
+                        if p_clean:
+                            exclude_args.append(f"--exclude={p_clean}")
+
+                tar_base = [
                     "sudo", "tar",
                     f"--listed-incremental={snar_tmp_path}",
-                    "-czf", files_tar,
-                    "-C", doc_root, ".",
+                    *exclude_args,
                 ]
-                res_tar = subprocess.run(tar_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=900)
+                if comp_algo == "pigz":
+                    tar_base.extend(["-I", f"pigz -{comp_lvl}"])
+                elif comp_algo == "zstd":
+                    tar_base.extend(["-I", f"zstd -{comp_lvl} -T0"])
+                elif comp_algo == "gzip":
+                    tar_base.append("-z")
+
+                tar_cmd = build_cgroup_cmd(tar_base + ["-cf", files_tar, "-C", doc_root, "."], cfg)
+                res_tar = subprocess.run(tar_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=1800)
                 if res_tar.returncode not in (0, 1):  # 1 = file changed as we read it (acceptable warning)
                     raise Exception(f"Lỗi nén mã nguồn: {res_tar.stderr.decode(errors='ignore')[:300]}")
                 subprocess.run(["sudo", "chmod", "644", files_tar], check=False)
                 files_available = os.path.exists(files_tar)
                 files_size_bytes = os.path.getsize(files_tar) if files_available else 0
+                if run_logger:
+                    run_logger.info(f"[{domain_name}] Nén Files ({comp_algo}): {round(files_size_bytes / (1024*1024), 2)} MB")
 
             # 6. Ghi Manifest JSON
             manifest = {
@@ -705,15 +918,20 @@ async def create_website_backup(
             with open(os.path.join(stage_dir, "manifest.json"), "w", encoding="utf-8") as f:
                 json.dump(manifest, f, ensure_ascii=False, indent=2)
 
-            # 7. Đóng gói snapshot hoàn chỉnh (.tar.gz)
+            # 7. Đóng gói snapshot hoàn chỉnh
+            await _notify_step(step_cb, "Đóng gói Snapshot", 65)
             pack_items = ["manifest.json", "meta", "databases"]
             if files_available:
-                pack_items.append("files.tar.gz")
-            res_pack = subprocess.run(
+                pack_items.append(files_tar_name)
+            pack_cmd = build_cgroup_cmd(
                 ["sudo", "tar", "-cf", local_archive, "-C", stage_dir] + pack_items,
+                cfg,
+            )
+            res_pack = subprocess.run(
+                pack_cmd,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
-                timeout=600,
+                timeout=900,
             )
             if res_pack.returncode != 0:
                 raise Exception(f"Lỗi đóng gói snapshot: {res_pack.stderr.decode(errors='ignore')[:300]}")
@@ -728,64 +946,156 @@ async def create_website_backup(
                 subprocess.run(["sudo", "cp", "-f", snar_tmp_path, snar_final_path], check=False)
                 subprocess.run(["sudo", "chown", "presspanel:presspanel", snar_final_path], check=False)
 
-            # 8. Upload lên Cloud Destination nếu có
-            storage_type = "local"
-            remote_file_id = None
-            stored_local_path = local_archive
-            if destination_id and destination_id > 0:
-                dest_info = await _get_destination_row(db, destination_id)
-                if not dest_info:
-                    raise Exception("Không tìm thấy Destination đã chọn!")
-                provider = get_provider(dest_info["storage_type"], dest_info["config"])
-                loop = asyncio.get_event_loop()
-                up_res = await loop.run_in_executor(
-                    None, provider.upload_file, local_archive, backup_filename, rel_subfolder
-                )
-                storage_type = dest_info["storage_type"]
-                remote_file_id = up_res.get("file_id") or ""
-                # Nếu cấu hình không giữ bản local thì xóa file local để tiết kiệm ổ đĩa VPS
-                if dest_info["config"].get("keep_local") is False and os.path.exists(local_archive):
-                    try:
-                        os.remove(local_archive)
-                        stored_local_path = ""
-                    except Exception:
-                        pass
+            # Tạo file .meta.json sidecar phục vụ Quét / Reindex trên server khác
+            sidecar_path = local_archive + ".meta.json"
+            sidecar_payload = {
+                "format": "presspanel_backup_meta_v1",
+                "domain_name": domain_name,
+                "isolated_user": isolated_user,
+                "owner_username": owner_username,
+                "backup_type": actual_type,
+                "chain_id": chain_id,
+                "inc_index": inc_index,
+                "compression": comp_algo,
+                "archive_filename": backup_filename,
+                "file_size_bytes": file_size,
+                "created_at": now_dt.strftime("%Y-%m-%d %H:%M:%S"),
+                "manifest": manifest,
+            }
+            try:
+                with open(sidecar_path, "w", encoding="utf-8") as sf:
+                    json.dump(sidecar_payload, sf, ensure_ascii=False, indent=2)
+            except Exception:
+                sidecar_path = ""
 
-            # 9. Cập nhật DB hoàn tất
+            # 8. Upload lên 1 hoặc nhiều Destinations
+            await _notify_step(step_cb, "Tải lên Destination", 75)
+            loop = asyncio.get_event_loop()
+            manifest_str = json.dumps(manifest, ensure_ascii=False)
+            has_local_dest = (0 in dest_list)
+            remote_dests = [d for d in dest_list if d > 0]
+
+            primary_storage_type = "local"
+            primary_remote_id = None
+            keep_local_effective = True if has_local_dest else (bool(keep_local_copy) if keep_local_copy is not None else False)
+            uploaded_results: List[Dict[str, Any]] = []
+
+            for idx_d, did in enumerate(dest_list):
+                if did == 0:
+                    uploaded_results.append({
+                        "destination_id": 0,
+                        "storage_type": "local",
+                        "remote_file_id": None,
+                    })
+                    continue
+
+                dest_info = await _get_destination_row(db, did)
+                if not dest_info:
+                    raise Exception(f"Không tìm thấy Destination #{did}!")
+                if keep_local_copy is None and dest_info["config"].get("keep_local") is True:
+                    keep_local_effective = True
+
+                await _notify_step(step_cb, f"Đang tải lên {dest_info['name']} ({idx_d+1}/{len(dest_list)})", 78 + min(18, idx_d * 5))
+                if run_logger:
+                    run_logger.info(f"[{domain_name}] Đang upload tới Destination '{dest_info['name']}' ({dest_info['storage_type']})...")
+
+                provider = get_provider(dest_info["storage_type"], dest_info["config"])
+                up_res = await loop.run_in_executor(
+                    None,
+                    lambda p=provider: p.upload_file(local_archive, backup_filename, rel_subfolder, cgroup_cfg=cfg),
+                )
+                if sidecar_path and os.path.exists(sidecar_path):
+                    try:
+                        await loop.run_in_executor(
+                            None,
+                            lambda p=provider: p.upload_file(sidecar_path, backup_filename + ".meta.json", rel_subfolder, cgroup_cfg=cfg),
+                        )
+                    except Exception as me:
+                        if run_logger:
+                            run_logger.warn(f"[{domain_name}] Không upload được sidecar meta: {me}")
+
+                uploaded_results.append({
+                    "destination_id": did,
+                    "storage_type": dest_info["storage_type"],
+                    "remote_file_id": up_res.get("file_id") or "",
+                })
+
+            stored_local_path = local_archive
+            if remote_dests and not keep_local_effective:
+                for rm_p in (local_archive, sidecar_path):
+                    if rm_p and os.path.exists(rm_p):
+                        try:
+                            os.remove(rm_p)
+                        except Exception:
+                            pass
+                stored_local_path = ""
+
+            # 9. Cập nhật bản ghi chính & thêm bản ghi phụ (nếu multi-destination)
+            first_res = uploaded_results[0]
+            primary_storage_type = first_res["storage_type"]
+            primary_remote_id = first_res["remote_file_id"]
             await db.execute(
                 """
                 UPDATE backups
                 SET status = 'success', file_size_bytes = ?, storage_type = ?, file_path = ?,
-                    remote_file_id = ?, manifest_json = ?
+                    remote_file_id = ?, manifest_json = ?, destination_id = ?
                 WHERE id = ?
                 """,
                 (
                     file_size,
-                    storage_type,
+                    primary_storage_type,
                     stored_local_path,
-                    remote_file_id,
-                    json.dumps(manifest, ensure_ascii=False),
+                    primary_remote_id,
+                    manifest_str,
+                    first_res["destination_id"],
                     backup_id,
                 ),
             )
-            await db.commit()
 
-            # 10. Telegram alert (best-effort)
-            try:
-                from app.services.telegram_notifier import send_telegram_alert
-                size_mb = round(file_size / (1024 * 1024), 2)
-                mode_label = "Full Backup" if actual_type == "full" else f"Lũy tiến #{inc_index}/{max_inc}"
-                asyncio.create_task(send_telegram_alert(
-                    f"📦 <b>[Sao Lưu Hoàn Tất]</b>\n\n"
-                    f"🌐 <b>Website:</b> <code>{domain_name}</code>\n"
-                    f"🔁 <b>Chế độ:</b> <code>{mode_label}</code>\n"
-                    f"💾 <b>Dung lượng:</b> <code>{size_mb} MB</code>\n"
-                    f"☁️ <b>Lưu trữ:</b> <code>{storage_type.upper()}</code>\n"
-                    f"⚡ Tệp tin: <code>{backup_filename}</code>",
-                    event_type="backup",
-                ))
-            except Exception:
-                pass
+            for extra_res in uploaded_results[1:]:
+                await db.execute(
+                    """
+                    INSERT INTO backups (
+                        user_id, domain_id, backup_type, chain_id, parent_backup_id, inc_index,
+                        storage_type, file_path, remote_file_id, file_size_bytes, manifest_json,
+                        status, destination_id, created_by_role,
+                        domain_name_snap, isolated_user_snap, owner_user_id_snap, owner_username_snap,
+                        queue_run_id, compression
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'success', ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        owner_uid, domain_id, actual_type, chain_id, parent_backup_id, inc_index,
+                        extra_res["storage_type"], stored_local_path, extra_res["remote_file_id"],
+                        file_size, manifest_str, extra_res["destination_id"], created_by_role,
+                        domain_name, isolated_user, owner_uid, owner_username,
+                        queue_run_id, comp_algo,
+                    ),
+                )
+            await db.commit()
+            await _notify_step(step_cb, "Hoàn tất", 100)
+            if run_logger:
+                run_logger.info(f"[{domain_name}] Hoàn tất sao lưu #{backup_id} ({round(file_size / (1024 * 1024), 2)} MB)")
+
+            # 10. Telegram alert chỉ gửi khi chạy đơn lẻ ngoài Queue (Queue Run sẽ gửi 1 thông báo tổng kết riêng)
+            if not queue_run_id:
+                try:
+                    tmode = (cfg.get("notify_telegram_mode") or "all").lower()
+                    if tmode == "all":
+                        from app.services.telegram_notifier import send_telegram_alert
+                        size_mb = round(file_size / (1024 * 1024), 2)
+                        mode_label = "Full Backup" if actual_type == "full" else f"Lũy tiến #{inc_index}/{max_inc}"
+                        asyncio.create_task(send_telegram_alert(
+                            f"📦 <b>[Sao Lưu Hoàn Tất]</b>\n\n"
+                            f"🌐 <b>Website:</b> <code>{domain_name}</code>\n"
+                            f"🔁 <b>Chế độ:</b> <code>{mode_label}</code>\n"
+                            f"💾 <b>Dung lượng:</b> <code>{size_mb} MB</code>\n"
+                            f"☁️ <b>Lưu trữ:</b> <code>{primary_storage_type.upper()}</code>\n"
+                            f"⚡ Tệp tin: <code>{backup_filename}</code>",
+                            event_type="backup",
+                        ))
+                except Exception:
+                    pass
 
             return {
                 "status": "ok",
@@ -795,7 +1105,7 @@ async def create_website_backup(
                 "chain_id": chain_id,
                 "file_name": backup_filename,
                 "size_bytes": file_size,
-                "storage_type": storage_type,
+                "storage_type": primary_storage_type,
                 "message": f"Đã tạo bản sao lưu {'Full' if actual_type == 'full' else f'Lũy tiến #{inc_index}'} ({round(file_size / (1024 * 1024), 2)} MB) cho {domain_name}!",
             }
 
@@ -855,22 +1165,29 @@ async def restore_website_backup(
     selected_paths: Optional[List[str]] = None,
     selected_crons: Optional[List[Dict[str, Any]]] = None,
     clean_files: bool = False,
+    target_user_id: Optional[int] = None,
+    run_logger: Optional[RunLogger] = None,
+    step_cb=None,
+    cancel_event: Optional[asyncio.Event] = None,
 ) -> Dict[str, Any]:
     """
     Khôi phục toàn bộ hoặc từng phần (Granular Restore kiểu JetBackup).
-    components: danh sách các phần muốn khôi phục trong:
-      ['all'] hoặc tập con của ['package_config', 'domain_config', 'files', 'databases', 'db_users', 'certificates', 'crons']
+    Hỗ trợ khôi phục website đã xóa / từ server khác và chuyển Hosting User (Owner).
     """
     db = await get_db_connection()
     await ensure_backup_schema(db)
-    tmp_work = tempfile.mkdtemp(prefix=f"pp_restore_{backup_id}_")
+    cfg = await get_backup_settings(db)
+    temp_base = cfg.get("temp_dir") or "/tmp"
+    os.makedirs(temp_base, exist_ok=True)
+    tmp_work = tempfile.mkdtemp(prefix=f"pp_restore_{backup_id}_", dir=temp_base)
 
     try:
         cur = await db.execute(
             """
-            SELECT b.*, d.domain_name, d.document_root, d.webserver, d.php_version
+            SELECT b.*, d.domain_name as live_domain_name, d.user_id as domain_owner_id,
+                   d.document_root as live_doc_root, d.webserver as live_webserver, d.php_version as live_php_version
             FROM backups b
-            JOIN domains d ON b.domain_id = d.id
+            LEFT JOIN domains d ON b.domain_id = d.id
             WHERE b.id = ?
             """,
             (backup_id,),
@@ -879,16 +1196,12 @@ async def restore_website_backup(
         if not bk:
             return {"status": "error", "message": "Không tìm thấy bản sao lưu!"}
         bk_dict = dict(bk)
-        domain_id = bk_dict["domain_id"]
-        domain_name = bk_dict["domain_name"]
-        doc_root = bk_dict["document_root"]
-        isolated_user = _domain_to_linux_user(domain_name)
 
         comps = set(c.strip().lower() for c in (components or ["all"]) if c)
         if "all" in comps or not comps:
             comps = {"package_config", "domain_config", "files", "databases", "db_users", "certificates", "crons"}
 
-        # Lấy bản archive mục tiêu (chứa meta/databases/crons mới nhất tại thời điểm snapshot)
+        await _notify_step(step_cb, "Tải & giải nén gói sao lưu", 15)
         target_archive = await _ensure_archive_available(db, bk_dict, tmp_work)
         extract_target = os.path.join(tmp_work, "target")
         os.makedirs(extract_target, exist_ok=True)
@@ -896,6 +1209,124 @@ async def restore_website_backup(
 
         is_v2 = os.path.exists(os.path.join(extract_target, "manifest.json"))
         restored_summary = []
+
+        # Đọc metadata từ gói sao lưu (phòng trường hợp website đã bị xóa khỏi server)
+        dom_cfg_data: Dict[str, Any] = {}
+        pkg_cfg_data: Dict[str, Any] = {}
+        if is_v2:
+            dc_path = os.path.join(extract_target, "meta", "domain_config.json")
+            pk_path = os.path.join(extract_target, "meta", "package_config.json")
+            if os.path.exists(dc_path):
+                try:
+                    with open(dc_path, "r", encoding="utf-8") as f:
+                        dom_cfg_data = json.load(f)
+                except Exception:
+                    pass
+            if os.path.exists(pk_path):
+                try:
+                    with open(pk_path, "r", encoding="utf-8") as f:
+                        pkg_cfg_data = json.load(f)
+                except Exception:
+                    pass
+
+        domain_id = bk_dict.get("domain_id")
+        domain_name = bk_dict.get("live_domain_name") or dom_cfg_data.get("domain_name") or bk_dict.get("domain_name_snap") or ""
+        if not domain_name:
+            return {"status": "error", "message": "Không xác định được tên miền của bản sao lưu!"}
+        isolated_user = bk_dict.get("isolated_user_snap") or _domain_to_linux_user(domain_name)
+        doc_root = bk_dict.get("live_doc_root") or dom_cfg_data.get("document_root") or f"/home/{isolated_user}/public_html"
+        webserver = bk_dict.get("live_webserver") or dom_cfg_data.get("webserver") or "ols"
+        php_ver = bk_dict.get("live_php_version") or dom_cfg_data.get("php_version") or "8.2"
+
+        if run_logger:
+            run_logger.info(f"[{domain_name}] Bắt đầu khôi phục từ Backup #{backup_id} (Target Owner: {target_user_id or 'giữ nguyên'})")
+
+        # Xử lý Case A: Website chưa tồn tại trên server (bị xóa hoặc reindex từ server khác)
+        if not domain_id or not bk_dict.get("live_domain_name"):
+            await _notify_step(step_cb, "Tái tạo tài khoản Website mới", 25)
+            resolved_uid = None
+            if target_user_id and int(target_user_id) > 0:
+                resolved_uid = int(target_user_id)
+            else:
+                cand_uid = int(bk_dict.get("owner_user_id_snap") or bk_dict.get("user_id") or 0)
+                if cand_uid > 0:
+                    c_u = await db.execute("SELECT id FROM users WHERE id = ?", (cand_uid,))
+                    if await c_u.fetchone():
+                        resolved_uid = cand_uid
+            if not resolved_uid:
+                c_adm = await db.execute("SELECT id FROM users WHERE role = 'admin' ORDER BY id ASC LIMIT 1")
+                adm_r = await c_adm.fetchone()
+                resolved_uid = int(adm_r["id"]) if adm_r else 1
+
+            # Đảm bảo Linux user & document_root tồn tại
+            chk_id = subprocess.run(["id", isolated_user], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if chk_id.returncode != 0:
+                subprocess.run(["sudo", "useradd", "-m", "-s", "/bin/bash", isolated_user], check=False)
+            subprocess.run(["sudo", "mkdir", "-p", doc_root], check=False)
+            subprocess.run(["sudo", "chown", "-R", f"{isolated_user}:{isolated_user}", doc_root], check=False)
+
+            c_dcols = await db.execute("PRAGMA table_info(domains)")
+            d_cols = {r[1] for r in await c_dcols.fetchall()}
+            ins_cols = ["user_id", "domain_name", "document_root", "webserver", "php_version", "status"]
+            ins_vals: List[Any] = [resolved_uid, domain_name, doc_root, webserver, php_ver, "active"]
+            for opt_k, opt_v in [
+                ("ssl_enabled", dom_cfg_data.get("ssl_enabled", 0)),
+                ("cpu_pct", pkg_cfg_data.get("cpu_pct", 100)),
+                ("mem_mb", pkg_cfg_data.get("mem_mb", 1024)),
+                ("disk_mb", pkg_cfg_data.get("disk_mb", 5120)),
+                ("io_weight", pkg_cfg_data.get("io_weight", 100)),
+                ("pids_max", pkg_cfg_data.get("pids_max", 100)),
+            ]:
+                if opt_k in d_cols and opt_v is not None:
+                    ins_cols.append(opt_k)
+                    ins_vals.append(opt_v)
+            placeholders = ", ".join(["?"] * len(ins_cols))
+            c_ins = await db.execute(f"INSERT INTO domains ({', '.join(ins_cols)}) VALUES ({placeholders})", ins_vals)
+            domain_id = c_ins.lastrowid
+            await db.execute(
+                "UPDATE backups SET domain_id = ?, user_id = ? WHERE id = ? OR (domain_id IS NULL AND domain_name_snap = ?)",
+                (domain_id, resolved_uid, backup_id, domain_name),
+            )
+            await db.commit()
+            bk_dict["domain_id"] = domain_id
+            bk_dict["user_id"] = resolved_uid
+            bk_dict["webserver"] = webserver
+            restored_summary.append(f"Tái tạo Website {domain_name} (Owner #{resolved_uid})")
+
+            # Sync cgroup cho user mới tạo
+            try:
+                from app.executor.gatekeeper import run_gatekeeper
+                await run_gatekeeper(
+                    "cgroup", "set-user", "1", isolated_user,
+                    str(pkg_cfg_data.get("cpu_pct") or 100),
+                    str(pkg_cfg_data.get("mem_mb") or 1024),
+                    str(pkg_cfg_data.get("io_weight") or 100),
+                    str(pkg_cfg_data.get("pids_max") or 100),
+                )
+            except Exception:
+                pass
+        else:
+            bk_dict["webserver"] = webserver
+            # Case B: Website đã tồn tại — kiểm tra nếu Admin muốn chuyển Hosting User (Owner)
+            cur_owner = int(bk_dict.get("domain_owner_id") or bk_dict.get("user_id") or 0)
+            if target_user_id and int(target_user_id) > 0 and int(target_user_id) != cur_owner:
+                new_uid = int(target_user_id)
+                await db.execute("UPDATE domains SET user_id = ? WHERE id = ?", (new_uid, domain_id))
+                await db.execute("UPDATE backups SET user_id = ? WHERE domain_id = ?", (new_uid, domain_id))
+                await db.commit()
+                bk_dict["user_id"] = new_uid
+                restored_summary.append(f"Chuyển Owner sang User #{new_uid}")
+                try:
+                    from app.executor.gatekeeper import run_gatekeeper
+                    await run_gatekeeper(
+                        "cgroup", "set-user", "1", isolated_user,
+                        str(pkg_cfg_data.get("cpu_pct") or 100),
+                        str(pkg_cfg_data.get("mem_mb") or 1024),
+                        str(pkg_cfg_data.get("io_weight") or 100),
+                        str(pkg_cfg_data.get("pids_max") or 100),
+                    )
+                except Exception:
+                    pass
 
         # ------------------------------------------------------------------
         # 1. KHÔI PHỤC CẤU HÌNH GÓI (package_config)
@@ -1010,23 +1441,41 @@ async def restore_website_backup(
                     subprocess.run(["sudo", "find", doc_root, "-mindepth", "1", "-maxdepth", "1", "-exec", "rm", "-rf", "{}", "+"], check=False)
 
                 for idx, step_bk in enumerate(chain_rows):
+                    step_files_tar = None
+                    step_algo = "gzip"
                     if step_bk["id"] == bk_dict["id"]:
-                        step_files_tar = os.path.join(extract_target, "files.tar.gz")
+                        for cand_fn, cand_algo in [("files.tar.gz", "gzip"), ("files.tar.zst", "zstd"), ("files.tar", "none")]:
+                            cp = os.path.join(extract_target, cand_fn)
+                            if os.path.exists(cp):
+                                step_files_tar = cp
+                                step_algo = cand_algo
+                                break
                     else:
                         step_arch = await _ensure_archive_available(db, step_bk, tmp_work)
                         step_dir = os.path.join(tmp_work, f"step_{idx}")
                         os.makedirs(step_dir, exist_ok=True)
-                        subprocess.run(["tar", "-xf", step_arch, "-C", step_dir, "files.tar.gz"], check=False)
-                        step_files_tar = os.path.join(step_dir, "files.tar.gz")
+                        for cand_fn, cand_algo in [("files.tar.gz", "gzip"), ("files.tar.zst", "zstd"), ("files.tar", "none")]:
+                            subprocess.run(["tar", "-xf", step_arch, "-C", step_dir, cand_fn], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+                            cp = os.path.join(step_dir, cand_fn)
+                            if os.path.exists(cp):
+                                step_files_tar = cp
+                                step_algo = cand_algo
+                                break
 
-                    if not os.path.exists(step_files_tar):
+                    if not step_files_tar or not os.path.exists(step_files_tar):
                         continue
 
+                    tar_ex = ["sudo", "tar", "--listed-incremental=/dev/null"]
+                    if step_algo == "zstd":
+                        tar_ex.extend(["-I", "zstd -d"])
+                    elif step_algo == "gzip":
+                        tar_ex.append("-z")
+                    tar_ex.extend(["-xf", step_files_tar, "-C", doc_root])
                     if clean_paths:
-                        cmd = ["sudo", "tar", "--listed-incremental=/dev/null", "-xzf", step_files_tar, "-C", doc_root, "--ignore-failed-read"] + clean_paths
-                    else:
-                        cmd = ["sudo", "tar", "--listed-incremental=/dev/null", "-xzf", step_files_tar, "-C", doc_root]
-                    subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=900, check=False)
+                        tar_ex.append("--ignore-failed-read")
+                        tar_ex.extend(clean_paths)
+                    cmd = build_cgroup_cmd(tar_ex, cfg)
+                    subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=1800, check=False)
 
                 subprocess.run(["sudo", "chown", "-R", f"{isolated_user}:{isolated_user}", doc_root], check=False)
                 if clean_paths:
@@ -1354,8 +1803,116 @@ async def execute_schedule(schedule_id: int) -> Dict[str, Any]:
     }
 
 
+async def reindex_destination(dest_id: int, owner_user_id: int = 0, run_logger: Optional[RunLogger] = None) -> Dict[str, Any]:
+    """Quét toàn bộ tệp .meta.json trên Destination để nạp lại danh sách bản sao lưu vào DB (hỗ trợ migrate từ server cũ)."""
+    db = await get_db_connection()
+    await ensure_backup_schema(db)
+    scanned = 0
+    imported = 0
+    skipped = 0
+    try:
+        dest_info = await _get_destination_row(db, dest_id)
+        if not dest_info:
+            return {"status": "error", "message": f"Không tìm thấy Destination #{dest_id}!"}
+        provider = get_provider(dest_info["storage_type"], dest_info["config"])
+        loop = asyncio.get_event_loop()
+        meta_files = await loop.run_in_executor(None, provider.list_meta_files, "")
+        scanned = len(meta_files)
+        if run_logger:
+            run_logger.info(f"[Reindex] Tìm thấy {scanned} tệp metadata trên '{dest_info['name']}'.")
+
+        for mf in meta_files:
+            meta_ref = mf.get("file_id") or ""
+            if not meta_ref:
+                continue
+            try:
+                raw_txt = await loop.run_in_executor(None, provider.read_remote_text, meta_ref)
+                meta_obj = json.loads(raw_txt)
+            except Exception as e:
+                if run_logger:
+                    run_logger.warn(f"[Reindex] Bỏ qua {meta_ref}: {e}")
+                skipped += 1
+                continue
+
+            dom_name = str(meta_obj.get("domain_name") or "").strip()
+            arch_name = str(meta_obj.get("archive_filename") or "").strip()
+            if not dom_name or not arch_name:
+                skipped += 1
+                continue
+
+            # Xác định remote_file_id / file_path tương ứng với archive
+            if dest_info["storage_type"] == "local":
+                arch_ref = meta_ref[:-10] if meta_ref.endswith(".meta.json") else meta_ref
+                c_ex = await db.execute(
+                    "SELECT id FROM backups WHERE destination_id = ? AND file_path = ?",
+                    (dest_id, arch_ref),
+                )
+            else:
+                arch_ref = meta_ref[:-10] if meta_ref.endswith(".meta.json") else meta_ref
+                c_ex = await db.execute(
+                    "SELECT id FROM backups WHERE destination_id = ? AND (remote_file_id = ? OR file_path LIKE ?)",
+                    (dest_id, arch_ref, f"%{arch_name}"),
+                )
+            if await c_ex.fetchone():
+                skipped += 1
+                continue
+
+            c_dom = await db.execute("SELECT id, user_id FROM domains WHERE domain_name = ? LIMIT 1", (dom_name,))
+            dom_row = await c_dom.fetchone()
+            matched_dom_id = dom_row["id"] if dom_row else None
+            matched_uid = dom_row["user_id"] if dom_row else (owner_user_id or 1)
+
+            await db.execute(
+                """
+                INSERT INTO backups (
+                    user_id, domain_id, backup_type, chain_id, inc_index,
+                    storage_type, file_path, remote_file_id, file_size_bytes, manifest_json,
+                    status, destination_id, created_by_role,
+                    domain_name_snap, isolated_user_snap, owner_user_id_snap, owner_username_snap,
+                    compression, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'success', ?, 'admin', ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    matched_uid,
+                    matched_dom_id,
+                    meta_obj.get("backup_type") or "full",
+                    meta_obj.get("chain_id") or "",
+                    int(meta_obj.get("inc_index") or 0),
+                    dest_info["storage_type"],
+                    arch_ref if dest_info["storage_type"] == "local" else "",
+                    "" if dest_info["storage_type"] == "local" else arch_ref,
+                    int(meta_obj.get("file_size_bytes") or 0),
+                    json.dumps(meta_obj.get("manifest") or {}, ensure_ascii=False),
+                    dest_id,
+                    dom_name,
+                    meta_obj.get("isolated_user") or _domain_to_linux_user(dom_name),
+                    matched_uid,
+                    meta_obj.get("owner_username") or "admin",
+                    meta_obj.get("compression") or "gzip",
+                    meta_obj.get("created_at") or datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                ),
+            )
+            imported += 1
+
+        await db.commit()
+        return {
+            "status": "ok",
+            "scanned": scanned,
+            "imported": imported,
+            "skipped": skipped,
+            "message": f"Quét hoàn tất '{dest_info['name']}': quét {scanned}, nạp mới {imported}, bỏ qua {skipped} bản đã có.",
+        }
+    except Exception as e:
+        return {"status": "error", "message": f"Reindex thất bại: {e}"}
+    finally:
+        await db.close()
+
+
 async def run_due_backup_schedules_loop():
-    """Background loop kiểm tra mỗi 60 giây và chạy các lịch sao lưu đến giờ."""
+    """Background loop kiểm tra mỗi 60 giây và đưa các Backup Job đến giờ vào Queue."""
+    from app.services.backup_queue import enqueue_job_run
+
     while True:
         try:
             await asyncio.sleep(60)
@@ -1367,18 +1924,36 @@ async def run_due_backup_schedules_loop():
             await db.close()
 
             for s in rows:
-                if int(s.get("time_hour", 2)) != now.hour or int(s.get("time_min", 0)) != now.minute:
-                    continue
                 freq = (s.get("frequency") or "daily").lower()
-                if freq == "weekly" and now.weekday() != 6:  # Chủ Nhật
-                    continue
-                if freq == "monthly" and now.day != 1:
-                    continue
-                # Tránh chạy trùng trong cùng 1 ngày/phút
+                t_hour = int(s.get("time_hour", 2))
+                t_min = int(s.get("time_min", 0))
+
+                if freq == "hourly":
+                    if now.minute != t_min:
+                        continue
+                else:
+                    if t_hour != now.hour or t_min != now.minute:
+                        continue
+
+                days_list = []
+                try:
+                    days_list = json.loads(s.get("schedule_days_json") or "[]")
+                except Exception:
+                    days_list = []
+
+                if freq == "weekly":
+                    allowed_wd = [int(x) for x in days_list] if days_list else [6]
+                    if now.weekday() not in allowed_wd:
+                        continue
+                elif freq == "monthly":
+                    allowed_md = [int(x) for x in days_list] if days_list else [1]
+                    if now.day not in allowed_md:
+                        continue
+
                 last_run = s.get("last_run") or ""
                 if last_run.startswith(now.strftime("%Y-%m-%d %H:%M")):
                     continue
-                asyncio.create_task(execute_schedule(s["id"]))
+                asyncio.create_task(enqueue_job_run(s["id"]))
         except asyncio.CancelledError:
             break
         except Exception as e:

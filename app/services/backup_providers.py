@@ -7,6 +7,7 @@ Sẵn sàng mở rộng: S3 / Cloudflare R2, FTP, SFTP.
 import os
 import json
 import time
+import shutil
 import base64
 import logging
 import tempfile
@@ -14,7 +15,9 @@ import subprocess
 import urllib.request
 import urllib.parse
 import urllib.error
-from typing import Dict, Any, Optional, Tuple
+from typing import Dict, Any, Optional, Tuple, List
+
+from app.services.backup_settings import build_cgroup_cmd
 
 logger = logging.getLogger(__name__)
 
@@ -33,14 +36,20 @@ class BaseBackupProvider:
     def test_connection(self) -> Dict[str, Any]:
         raise NotImplementedError
 
-    def upload_file(self, local_path: str, remote_name: str, subfolder: str = "") -> Dict[str, Any]:
+    def upload_file(self, local_path: str, remote_name: str, subfolder: str = "", **kwargs) -> Dict[str, Any]:
         raise NotImplementedError
 
-    def download_file(self, remote_file_id: str, local_path: str) -> bool:
+    def download_file(self, remote_file_id: str, local_path: str, **kwargs) -> bool:
         raise NotImplementedError
 
     def delete_file(self, remote_file_id: str) -> bool:
         raise NotImplementedError
+
+    def list_meta_files(self, prefix: str = "") -> List[Dict[str, Any]]:
+        return []
+
+    def read_remote_text(self, remote_ref: str) -> str:
+        return ""
 
 
 class GoogleDriveProvider(BaseBackupProvider):
@@ -361,9 +370,529 @@ class GoogleDriveProvider(BaseBackupProvider):
             logger.warning(f"Xóa file Google Drive {remote_file_id} lỗi: {e}")
             return False
 
+    def list_meta_files(self, prefix: str = "") -> List[Dict[str, Any]]:
+        """Tìm tất cả các tệp .meta.json trên Google Drive để Reindex."""
+        results: List[Dict[str, Any]] = []
+        page_token = None
+        q = "name contains '.meta.json' and trashed=false and mimeType!='application/vnd.google-apps.folder'"
+        while True:
+            qs = {
+                "q": q,
+                "fields": "nextPageToken,files(id,name,size,parents)",
+                "pageSize": "100",
+                "supportsAllDrives": "true",
+                "includeItemsFromAllDrives": "true",
+            }
+            if page_token:
+                qs["pageToken"] = page_token
+            _, body, _ = self._http_json(
+                f"{self.DRIVE_API}/files?{urllib.parse.urlencode(qs)}",
+                headers=self._auth_headers(),
+            )
+            for f in body.get("files") or []:
+                if str(f.get("name", "")).endswith(".meta.json"):
+                    results.append({
+                        "file_id": f.get("id", ""),
+                        "name": f.get("name", ""),
+                        "size": int(f.get("size") or 0),
+                    })
+            page_token = body.get("nextPageToken")
+            if not page_token:
+                break
+        return results
+
+    def read_remote_text(self, remote_ref: str) -> str:
+        url = f"{self.DRIVE_API}/files/{urllib.parse.quote(remote_ref)}?alt=media&supportsAllDrives=true"
+        req = urllib.request.Request(url, method="GET")
+        for k, v in self._auth_headers().items():
+            req.add_header(k, v)
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            return resp.read().decode("utf-8", errors="ignore")
+
+
+class LocalProvider(BaseBackupProvider):
+    """Lưu trữ bản sao lưu tại thư mục cục bộ tùy chỉnh (VD: /mnt/backups hoặc ổ cứng gắn ngoài)."""
+    provider_type = "local"
+
+    def _base_dir(self) -> str:
+        p = (self.config.get("local_path") or self.config.get("base_path") or "/opt/presspanel/data/backups").strip()
+        return p or "/opt/presspanel/data/backups"
+
+    def test_connection(self) -> Dict[str, Any]:
+        bdir = self._base_dir()
+        os.makedirs(bdir, exist_ok=True)
+        probe = os.path.join(bdir, f".pp_probe_{int(time.time())}")
+        try:
+            with open(probe, "w") as f:
+                f.write("ok")
+            os.remove(probe)
+        except Exception as e:
+            raise BackupProviderError(f"Không có quyền ghi vào thư mục {bdir}: {e}")
+        du = shutil.disk_usage(bdir)
+        return {
+            "status": "ok",
+            "local_path": bdir,
+            "free_gb": round(du.free / (1024 ** 3), 2),
+            "total_gb": round(du.total / (1024 ** 3), 2),
+            "message": f"Thư mục cục bộ '{bdir}' sẵn sàng (Trống {round(du.free / (1024 ** 3), 2)} GB).",
+        }
+
+    def upload_file(self, local_path: str, remote_name: str, subfolder: str = "", **kwargs) -> Dict[str, Any]:
+        if not os.path.exists(local_path):
+            raise BackupProviderError(f"Không tìm thấy tệp cục bộ: {local_path}")
+        dest_dir = self._base_dir()
+        if subfolder:
+            dest_dir = os.path.join(dest_dir, subfolder.strip("/"))
+        os.makedirs(dest_dir, exist_ok=True)
+        dest_file = os.path.join(dest_dir, remote_name)
+        if os.path.abspath(local_path) != os.path.abspath(dest_file):
+            shutil.copy2(local_path, dest_file)
+        return {"file_id": dest_file, "name": remote_name, "size": os.path.getsize(dest_file)}
+
+    def download_file(self, remote_file_id: str, local_path: str, **kwargs) -> bool:
+        if not remote_file_id or not os.path.exists(remote_file_id):
+            raise BackupProviderError(f"Không tìm thấy tệp sao lưu tại: {remote_file_id}")
+        os.makedirs(os.path.dirname(local_path), exist_ok=True)
+        if os.path.abspath(remote_file_id) != os.path.abspath(local_path):
+            shutil.copy2(remote_file_id, local_path)
+        return True
+
+    def delete_file(self, remote_file_id: str) -> bool:
+        if remote_file_id and os.path.exists(remote_file_id):
+            try:
+                os.remove(remote_file_id)
+                meta_f = remote_file_id + ".meta.json"
+                if os.path.exists(meta_f):
+                    os.remove(meta_f)
+                return True
+            except Exception:
+                return False
+        return True
+
+    def list_meta_files(self, prefix: str = "") -> List[Dict[str, Any]]:
+        bdir = self._base_dir()
+        if not os.path.exists(bdir):
+            return []
+        found: List[Dict[str, Any]] = []
+        for root, _, files in os.walk(bdir):
+            for fn in files:
+                if fn.endswith(".meta.json"):
+                    fp = os.path.join(root, fn)
+                    found.append({"file_id": fp, "name": fn, "size": os.path.getsize(fp)})
+        return found
+
+    def read_remote_text(self, remote_ref: str) -> str:
+        with open(remote_ref, "r", encoding="utf-8", errors="ignore") as f:
+            return f.read()
+
+
+def _find_rclone_bin() -> Optional[str]:
+    return shutil.which("rclone") or (
+        "/usr/bin/rclone" if os.path.exists("/usr/bin/rclone") else (
+            "/usr/local/bin/rclone" if os.path.exists("/usr/local/bin/rclone") else None
+        )
+    )
+
+
+class RcloneProvider(BaseBackupProvider):
+    """
+    Provider thống nhất qua Rclone CLI: hỗ trợ S3, Cloudflare R2, Wasabi, MinIO, Backblaze B2,
+    FTP, FTPS, SFTP/SSH, Google Drive, OneDrive, Dropbox, WebDAV.
+    """
+
+    def __init__(self, storage_type: str, config: Dict[str, Any]):
+        super().__init__(config)
+        self.storage_type = (storage_type or "").lower().strip()
+        self.provider_type = self.storage_type
+        self.rclone_bin = _find_rclone_bin()
+        if not self.rclone_bin:
+            raise BackupProviderError(
+                "Chưa cài đặt Rclone trên máy chủ. Vui lòng bấm 'Cài đặt Rclone' hoặc vào Kho Ứng Dụng để cài đặt."
+            )
+
+    def _obscure(self, secret: str) -> str:
+        if not secret:
+            return ""
+        r = subprocess.run(
+            [self.rclone_bin, "obscure", secret],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=10
+        )
+        if r.returncode == 0:
+            return r.stdout.strip()
+        raise BackupProviderError(f"Lỗi mã hóa mật khẩu rclone: {r.stderr.strip()}")
+
+    def _build_remote_spec(self, tmp_dir: str) -> Tuple[str, str]:
+        """Tạo section [ppdest] trong rclone.conf tạm và trả về (conf_path, remote_base_target)."""
+        st = self.storage_type
+        c = self.config
+        lines = ["[ppdest]"]
+        base_path = (c.get("base_path") or c.get("sftp_path") or c.get("remote_path") or "PressPanel").strip("/")
+
+        if st in ("s3", "r2", "wasabi", "minio"):
+            lines.append("type = s3")
+            prov_map = {"r2": "Cloudflare", "wasabi": "Wasabi", "minio": "Minio"}
+            s3_provider = (c.get("s3_provider") or prov_map.get(st) or ("Other" if c.get("endpoint") else "AWS")).strip()
+            lines.append(f"provider = {s3_provider}")
+            lines.append(f"access_key_id = {(c.get('access_key') or '').strip()}")
+            lines.append(f"secret_access_key = {(c.get('secret_key') or '').strip()}")
+            if c.get("region"):
+                lines.append(f"region = {str(c['region']).strip()}")
+            if c.get("endpoint"):
+                lines.append(f"endpoint = {str(c['endpoint']).strip()}")
+            if st in ("r2", "minio") or c.get("force_path_style"):
+                lines.append("force_path_style = true")
+            bucket = (c.get("bucket") or "").strip("/")
+            if not bucket:
+                raise BackupProviderError("Thiếu tên Bucket S3/R2!")
+            target = f"ppdest:{bucket}/{base_path}" if base_path else f"ppdest:{bucket}"
+
+        elif st in ("ftp", "ftps"):
+            lines.append("type = ftp")
+            host = (c.get("host") or c.get("sftp_host") or "").strip()
+            if not host:
+                raise BackupProviderError("Thiếu Host/IP máy chủ FTP!")
+            lines.append(f"host = {host}")
+            lines.append(f"port = {int(c.get('port') or c.get('sftp_port') or 21)}")
+            lines.append(f"user = {(c.get('user') or c.get('sftp_user') or 'anonymous').strip()}")
+            pw = c.get("password") or c.get("sftp_pass") or ""
+            if pw:
+                lines.append(f"pass = {self._obscure(pw)}")
+            if st == "ftps" or c.get("explicit_tls"):
+                lines.append("explicit_tls = true")
+            target = f"ppdest:/{base_path}" if base_path else "ppdest:/"
+
+        elif st in ("sftp", "ssh"):
+            lines.append("type = sftp")
+            host = (c.get("host") or c.get("sftp_host") or "").strip()
+            if not host:
+                raise BackupProviderError("Thiếu Host/IP máy chủ SFTP/SSH!")
+            lines.append(f"host = {host}")
+            lines.append(f"port = {int(c.get('port') or c.get('sftp_port') or 22)}")
+            lines.append(f"user = {(c.get('user') or c.get('sftp_user') or 'root').strip()}")
+            pkey = (c.get("private_key") or "").strip()
+            pw = c.get("password") or c.get("sftp_pass") or ""
+            if pkey:
+                key_path = os.path.join(tmp_dir, "id_key.pem")
+                with open(key_path, "w", encoding="utf-8") as kf:
+                    kf.write(pkey + ("\n" if not pkey.endswith("\n") else ""))
+                os.chmod(key_path, 0o600)
+                lines.append(f"key_file = {key_path}")
+                if pw:
+                    lines.append(f"key_file_pass = {self._obscure(pw)}")
+            elif pw:
+                lines.append(f"pass = {self._obscure(pw)}")
+            target = f"ppdest:/{base_path}" if base_path else "ppdest:/"
+
+        elif st == "gdrive":
+            lines.append("type = drive")
+            lines.append("scope = drive")
+            if (c.get("auth_mode") or "oauth2").strip().lower() == "service_account" and c.get("service_account_json"):
+                sa_path = os.path.join(tmp_dir, "sa.json")
+                sa_raw = c["service_account_json"]
+                with open(sa_path, "w", encoding="utf-8") as sf:
+                    sf.write(sa_raw if isinstance(sa_raw, str) else json.dumps(sa_raw))
+                os.chmod(sa_path, 0o600)
+                lines.append(f"service_account_file = {sa_path}")
+            else:
+                if c.get("client_id"):
+                    lines.append(f"client_id = {str(c['client_id']).strip()}")
+                if c.get("client_secret"):
+                    lines.append(f"client_secret = {str(c['client_secret']).strip()}")
+                tok_json = c.get("rclone_token_json") or ""
+                if not tok_json and c.get("refresh_token"):
+                    tok_json = json.dumps({
+                        "access_token": "",
+                        "token_type": "Bearer",
+                        "refresh_token": str(c["refresh_token"]).strip(),
+                        "expiry": "2000-01-01T00:00:00Z",
+                    })
+                if tok_json:
+                    lines.append(f"token = {tok_json if isinstance(tok_json, str) else json.dumps(tok_json)}")
+            if c.get("folder_id"):
+                lines.append(f"root_folder_id = {str(c['folder_id']).strip()}")
+            target = f"ppdest:{base_path}" if base_path else "ppdest:"
+
+        elif st == "b2":
+            lines.append("type = b2")
+            lines.append(f"account = {(c.get('access_key') or c.get('account_id') or '').strip()}")
+            lines.append(f"key = {(c.get('secret_key') or c.get('application_key') or '').strip()}")
+            bucket = (c.get("bucket") or "").strip("/")
+            target = f"ppdest:{bucket}/{base_path}" if base_path else f"ppdest:{bucket}"
+
+        elif st == "webdav":
+            lines.append("type = webdav")
+            lines.append(f"url = {(c.get('endpoint') or c.get('url') or '').strip()}")
+            lines.append(f"vendor = {(c.get('vendor') or 'other').strip()}")
+            if c.get("user"):
+                lines.append(f"user = {str(c['user']).strip()}")
+            if c.get("password"):
+                lines.append(f"pass = {self._obscure(str(c['password']))}")
+            target = f"ppdest:{base_path}" if base_path else "ppdest:"
+
+        elif st in ("onedrive", "dropbox"):
+            lines.append(f"type = {st}")
+            if c.get("rclone_token_json"):
+                tok = c["rclone_token_json"]
+                lines.append(f"token = {tok if isinstance(tok, str) else json.dumps(tok)}")
+            if c.get("drive_id") and st == "onedrive":
+                lines.append(f"drive_id = {str(c['drive_id']).strip()}")
+                lines.append(f"drive_type = {str(c.get('drive_type') or 'personal').strip()}")
+            target = f"ppdest:{base_path}" if base_path else "ppdest:"
+
+        else:
+            raise BackupProviderError(f"Rclone không hỗ trợ loại destination '{st}'.")
+
+        extra = (c.get("rclone_extra_config") or "").strip()
+        if extra:
+            for ln in extra.splitlines():
+                if "=" in ln and not ln.strip().startswith("["):
+                    lines.append(ln.strip())
+
+        conf_path = os.path.join(tmp_dir, "rclone.conf")
+        with open(conf_path, "w", encoding="utf-8") as cf:
+            cf.write("\n".join(lines) + "\n")
+        os.chmod(conf_path, 0o600)
+        return conf_path, target.rstrip("/")
+
+    def _run_rclone(self, args: List[str], timeout: int = 3600, cgroup_cfg: Optional[Dict[str, Any]] = None) -> subprocess.CompletedProcess:
+        tmp_dir = tempfile.mkdtemp(prefix="pp_rc_")
+        try:
+            conf_path, _ = self._build_remote_spec(tmp_dir)
+            cmd = [self.rclone_bin, "--config", conf_path] + args
+            if cgroup_cfg:
+                cmd = build_cgroup_cmd(cmd, cgroup_cfg)
+            return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=timeout)
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    def test_connection(self) -> Dict[str, Any]:
+        tmp_dir = tempfile.mkdtemp(prefix="pp_rctest_")
+        try:
+            conf_path, target = self._build_remote_spec(tmp_dir)
+            r = subprocess.run(
+                [self.rclone_bin, "--config", conf_path, "lsd", target, "--max-depth", "1", "--contimeout", "10s"],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=25
+            )
+            if r.returncode != 0:
+                # Fallback: thử mkdir rồi lsd nếu thư mục gốc chưa tồn tại
+                r2 = subprocess.run(
+                    [self.rclone_bin, "--config", conf_path, "mkdir", target],
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=20
+                )
+                if r2.returncode != 0:
+                    err_msg = (r.stderr or r2.stderr or "Không rõ lỗi").strip()
+                    raise BackupProviderError(f"Kết nối {self.storage_type.upper()} thất bại: {err_msg}")
+            return {
+                "status": "ok",
+                "target": target,
+                "message": f"Kết nối {self.storage_type.upper()} qua Rclone thành công ({target})!",
+            }
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    def upload_file(self, local_path: str, remote_name: str, subfolder: str = "", **kwargs) -> Dict[str, Any]:
+        if not os.path.exists(local_path):
+            raise BackupProviderError(f"Không tìm thấy tệp cục bộ: {local_path}")
+        file_size = os.path.getsize(local_path)
+        cgroup_cfg = kwargs.get("cgroup_cfg")
+        bwlimit = kwargs.get("bwlimit") or (cgroup_cfg or {}).get("rclone_bwlimit") or ""
+        retries = int(kwargs.get("retries") or (cgroup_cfg or {}).get("rclone_retries") or 3)
+
+        tmp_dir = tempfile.mkdtemp(prefix="pp_rcup_")
+        try:
+            conf_path, base_target = self._build_remote_spec(tmp_dir)
+            rel_path = f"{subfolder.strip('/')}/{remote_name}" if subfolder else remote_name
+            remote_full = f"{base_target}/{rel_path}".replace("//", "/").replace("ppdest:/", "ppdest:/")
+            if ":" in base_target and not base_target.endswith(":"):
+                remote_full = f"{base_target}/{rel_path}"
+            else:
+                remote_full = f"{base_target}{rel_path}"
+
+            cmd = [self.rclone_bin, "--config", conf_path, "copyto", local_path, remote_full, f"--retries={retries}"]
+            if bwlimit:
+                cmd.append(f"--bwlimit={bwlimit}")
+            if cgroup_cfg:
+                cmd = build_cgroup_cmd(cmd, cgroup_cfg)
+            r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=7200)
+            if r.returncode != 0:
+                raise BackupProviderError(f"Rclone upload thất bại: {(r.stderr or r.stdout).strip()}")
+            return {"file_id": rel_path, "name": remote_name, "size": file_size}
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    def download_file(self, remote_file_id: str, local_path: str, **kwargs) -> bool:
+        if not remote_file_id:
+            raise BackupProviderError("Thiếu đường dẫn tệp từ xa để tải về!")
+        os.makedirs(os.path.dirname(local_path), exist_ok=True)
+        cgroup_cfg = kwargs.get("cgroup_cfg")
+        bwlimit = kwargs.get("bwlimit") or (cgroup_cfg or {}).get("rclone_bwlimit") or ""
+        tmp_dir = tempfile.mkdtemp(prefix="pp_rcdl_")
+        try:
+            conf_path, base_target = self._build_remote_spec(tmp_dir)
+            rel = remote_file_id.lstrip("/")
+            remote_full = f"{base_target}/{rel}" if not base_target.endswith(":") else f"{base_target}{rel}"
+            cmd = [self.rclone_bin, "--config", conf_path, "copyto", remote_full, local_path]
+            if bwlimit:
+                cmd.append(f"--bwlimit={bwlimit}")
+            if cgroup_cfg:
+                cmd = build_cgroup_cmd(cmd, cgroup_cfg)
+            r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=7200)
+            if r.returncode != 0:
+                raise BackupProviderError(f"Rclone download thất bại: {(r.stderr or r.stdout).strip()}")
+            return True
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    def delete_file(self, remote_file_id: str) -> bool:
+        if not remote_file_id:
+            return True
+        tmp_dir = tempfile.mkdtemp(prefix="pp_rcdel_")
+        try:
+            conf_path, base_target = self._build_remote_spec(tmp_dir)
+            rel = remote_file_id.lstrip("/")
+            remote_full = f"{base_target}/{rel}" if not base_target.endswith(":") else f"{base_target}{rel}"
+            r = subprocess.run(
+                [self.rclone_bin, "--config", conf_path, "deletefile", remote_full],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=60
+            )
+            # Xóa kèm .meta.json nếu có
+            subprocess.run(
+                [self.rclone_bin, "--config", conf_path, "deletefile", remote_full + ".meta.json"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30
+            )
+            return r.returncode == 0
+        except Exception:
+            return False
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    def list_meta_files(self, prefix: str = "") -> List[Dict[str, Any]]:
+        tmp_dir = tempfile.mkdtemp(prefix="pp_rcls_")
+        try:
+            conf_path, base_target = self._build_remote_spec(tmp_dir)
+            r = subprocess.run(
+                [self.rclone_bin, "--config", conf_path, "lsf", "-R", "--files-only", "--include", "*.meta.json", base_target],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=180
+            )
+            if r.returncode != 0:
+                raise BackupProviderError(f"Không thể quét tệp trên remote: {(r.stderr or r.stdout).strip()}")
+            out: List[Dict[str, Any]] = []
+            for line in (r.stdout or "").splitlines():
+                rel = line.strip()
+                if rel and rel.endswith(".meta.json"):
+                    out.append({"file_id": rel, "name": os.path.basename(rel), "size": 0})
+            return out
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    def read_remote_text(self, remote_ref: str) -> str:
+        tmp_dir = tempfile.mkdtemp(prefix="pp_rccat_")
+        try:
+            conf_path, base_target = self._build_remote_spec(tmp_dir)
+            rel = remote_ref.lstrip("/")
+            remote_full = f"{base_target}/{rel}" if not base_target.endswith(":") else f"{base_target}{rel}"
+            r = subprocess.run(
+                [self.rclone_bin, "--config", conf_path, "cat", remote_full],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=60
+            )
+            if r.returncode != 0:
+                raise BackupProviderError(f"Không đọc được {remote_ref}: {r.stderr.strip()}")
+            return r.stdout
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+RCLONE_SUPPORTED_TYPES = {
+    "s3", "r2", "wasabi", "minio", "b2",
+    "ftp", "ftps", "sftp", "ssh",
+    "onedrive", "dropbox", "webdav",
+}
+
 
 def get_provider(storage_type: str, config: Dict[str, Any]) -> BaseBackupProvider:
     st = (storage_type or "").lower().strip()
+    if st == "local":
+        return LocalProvider(config)
     if st == "gdrive":
+        # Tương thích ngược 100%: dùng GoogleDriveProvider sẵn có (không cần rclone),
+        # chỉ dùng RcloneProvider khi cấu hình có rclone_token_json mà không có refresh_token
+        if config.get("rclone_token_json") and not config.get("refresh_token") and _find_rclone_bin():
+            return RcloneProvider("gdrive", config)
         return GoogleDriveProvider(config)
-    raise BackupProviderError(f"Destination '{st}' chưa được hỗ trợ trong phiên bản hiện tại (hiện hỗ trợ: Google Drive).")
+    if st in RCLONE_SUPPORTED_TYPES:
+        return RcloneProvider(st, config)
+    raise BackupProviderError(f"Destination '{st}' chưa được hỗ trợ.")
+
+
+def encrypt_destinations_json(data: Dict[str, Any], passphrase: str = "") -> Dict[str, Any]:
+    """Xuất danh sách Destination sang JSON; nếu có passphrase sẽ mã hóa AES-256-CBC (PBKDF2) bằng openssl."""
+    if not passphrase:
+        return {"format": "presspanel_destinations_v1", "encrypted": False, "data": data}
+    plain = json.dumps(data, ensure_ascii=False).encode("utf-8")
+    pw_file = None
+    try:
+        with tempfile.NamedTemporaryFile("w", delete=False, suffix=".pw", encoding="utf-8") as pf:
+            pf.write(passphrase)
+            pw_file = pf.name
+        os.chmod(pw_file, 0o600)
+        proc = subprocess.run(
+            ["openssl", "enc", "-aes-256-cbc", "-pbkdf2", "-iter", "100000", "-salt", "-base64", "-pass", f"file:{pw_file}"],
+            input=plain, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15
+        )
+        if proc.returncode != 0:
+            raise BackupProviderError(f"Không thể mã hóa JSON: {proc.stderr.decode(errors='ignore')}")
+        return {
+            "format": "presspanel_destinations_v1",
+            "encrypted": True,
+            "cipher": "aes-256-cbc-pbkdf2",
+            "payload": proc.stdout.decode("utf-8").strip(),
+        }
+    finally:
+        if pw_file and os.path.exists(pw_file):
+            try:
+                os.remove(pw_file)
+            except Exception:
+                pass
+
+
+def decrypt_destinations_json(payload: Dict[str, Any], passphrase: str = "") -> Dict[str, Any]:
+    """Giải mã file JSON Destination đã xuất từ PressPanel (hỗ trợ cả plain JSON và AES-256-CBC)."""
+    if not isinstance(payload, dict):
+        raise BackupProviderError("Định dạng file JSON không hợp lệ!")
+    if not payload.get("encrypted"):
+        if "data" in payload and isinstance(payload["data"], dict):
+            return payload["data"]
+        if "destinations" in payload:
+            return payload
+        raise BackupProviderError("File JSON không chứa dữ liệu destinations hợp lệ!")
+
+    if not passphrase:
+        raise BackupProviderError("File JSON này đã được mã hóa. Vui lòng nhập mật khẩu để giải mã!")
+    cipher_b64 = str(payload.get("payload") or "").strip()
+    if not cipher_b64:
+        raise BackupProviderError("Payload mã hóa trống!")
+    pw_file = None
+    try:
+        with tempfile.NamedTemporaryFile("w", delete=False, suffix=".pw", encoding="utf-8") as pf:
+            pf.write(passphrase)
+            pw_file = pf.name
+        os.chmod(pw_file, 0o600)
+        proc = subprocess.run(
+            ["openssl", "enc", "-d", "-aes-256-cbc", "-pbkdf2", "-iter", "100000", "-base64", "-pass", f"file:{pw_file}"],
+            input=(cipher_b64 + "\n").encode("utf-8"),
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15
+        )
+        if proc.returncode != 0:
+            raise BackupProviderError("Sai mật khẩu giải mã hoặc dữ liệu bị hỏng!")
+        return json.loads(proc.stdout.decode("utf-8"))
+    except BackupProviderError:
+        raise
+    except Exception as e:
+        raise BackupProviderError(f"Lỗi giải mã JSON: {e}")
+    finally:
+        if pw_file and os.path.exists(pw_file):
+            try:
+                os.remove(pw_file)
+            except Exception:
+                pass
+

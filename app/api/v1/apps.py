@@ -397,6 +397,16 @@ SUPPORTED_APPS = [
         "service": "fail2ban",
         "binary_checks": ["/usr/bin/fail2ban-server"],
         "default_version": "latest"
+    },
+    {
+        "id": "rclone",
+        "name": "Rclone Cloud Sync",
+        "category": "tools",
+        "icon": "☁️",
+        "desc": "Engine đồng bộ Backup đa nền tảng: S3, Cloudflare R2, FTP/FTPS, SFTP/SSH, Google Drive, OneDrive, Dropbox.",
+        "service": "",
+        "binary_checks": ["/usr/bin/rclone", "/usr/local/bin/rclone"],
+        "default_version": "latest"
     }
 ]
 
@@ -800,7 +810,8 @@ def check_app_status(app: Dict[str, Any], primary_ws: Optional[str] = None) -> D
             "nvm": "/root/.nvm",
             "certbot": "/etc/letsencrypt",
             "fail2ban": "/etc/fail2ban",
-            "wp-cli": "/usr/local/bin"
+            "wp-cli": "/usr/local/bin",
+            "rclone": "/usr/bin"
         }
         location_path = loc_map.get(app["id"], f"/etc/{app['id']}")
 
@@ -884,6 +895,15 @@ def check_app_status(app: Dict[str, Any], primary_ws: Optional[str] = None) -> D
         detailed_version = "Certbot 2.9.0" if installed else "Certbot"
     elif app["id"] == "fail2ban":
         detailed_version = "Fail2ban 1.0.2" if installed else "Fail2ban"
+    elif app["id"] == "rclone":
+        detailed_version = "Rclone"
+        if installed and os.name != "nt":
+            try:
+                rv = subprocess.run(["rclone", "version"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=2)
+                if rv.returncode == 0 and rv.stdout:
+                    detailed_version = rv.stdout.splitlines()[0].strip()
+            except Exception:
+                pass
     else:
         detailed_version = f"{app['name']} {app.get('default_version', '')}" if installed else app['name']
 

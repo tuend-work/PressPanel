@@ -1,4 +1,4 @@
-                    <!-- View: Backups & Restore (JetBackup-style) -->
+                    <!-- View: Backups & Restore (JetBackup-style 6-Tab Architecture) -->
                     <div v-if="currentTab === 'backups'" class="space-y-4 max-w-7xl mx-auto">
                         <!-- UNIFIED PAGE HEADER -->
                         <div class="ui-page-header">
@@ -9,141 +9,195 @@
                                 <div class="min-w-0">
                                     <h1 class="ui-h1 truncate">Sao Lưu &amp; Khôi Phục (Backups &amp; Restore)</h1>
                                     <p class="ui-page-desc">
-                                        <span v-if="isWebUser">Xem các bản sao lưu của website <b>{{ currentUser.domain_name }}</b> và khôi phục toàn bộ hoặc từng phần (Files, Database, Cấu hình).</span>
-                                        <span v-else>Sao lưu toàn bộ hoặc lũy tiến (Incremental), khôi phục từng phần kiểu JetBackup và đồng bộ Google Drive.</span>
+                                        <span v-if="isWebUser">Quản lý bản sao lưu của website <b>{{ currentUser.domain_name }}</b>, khôi phục từng phần và theo dõi tiến trình.</span>
+                                        <span v-else>Quản lý Accounts, đa Destination (Rclone: S3/R2/FTP/SFTP/Google Drive), Backup Jobs, Queue 2 cấp, Logs &amp; cgroupv2 Settings.</span>
                                     </p>
                                 </div>
                             </div>
                             <div class="ui-page-header-actions">
                                 <button @click="refreshCurrentBackupTab" class="ui-btn ui-btn-outline ui-btn-sm" title="Làm mới dữ liệu">
-                                    <i data-lucide="refresh-cw" :class="{'animate-spin': loadingBackups}" class="w-3.5 h-3.5"></i>
+                                    <i data-lucide="refresh-cw" :class="{'animate-spin': loadingAccounts || loadingDestinations || loadingSchedules || loadingQueue || loadingBackupLogs}" class="w-3.5 h-3.5"></i>
                                     <span>Làm mới</span>
                                 </button>
                             </div>
                         </div>
 
-                        <!-- Sub Navigation Tabs -->
-                        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-default pb-2 text-xs">
+                        <!-- Sub Navigation 6 Tabs -->
+                        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-default pb-2.5 text-xs">
                             <div class="flex flex-wrap gap-1.5">
-                                <button @click="backupSubTab = 'list'; fetchBackups();"
-                                    :class="backupSubTab === 'list' ? 'px-3.5 py-1.5 rounded-[7px] bg-blue-600 text-white font-medium shadow-sm flex items-center gap-1.5' : 'px-3.5 py-1.5 rounded-[7px] bg-surface-subtle text-slate-300 border border-default hover:bg-surface flex items-center gap-1.5 transition'">
-                                    <i data-lucide="archive" class="w-3.5 h-3.5"></i>
-                                    <span>Bản Sao Lưu & Khôi Phục</span>
-                                    <span v-if="backupsList.length > 0" class="ml-1 px-1.5 py-0.2 rounded-full text-[10px] bg-emerald-600/80 text-white font-bold">{{ backupsList.length }}</span>
+                                <button @click="switchBackupTab('accounts')"
+                                    :class="backupSubTab === 'accounts' ? 'px-3.5 py-1.5 rounded-[7px] bg-blue-600 text-white font-medium shadow-sm flex items-center gap-1.5' : 'px-3.5 py-1.5 rounded-[7px] bg-surface-subtle text-slate-300 border border-default hover:bg-surface flex items-center gap-1.5 transition'">
+                                    <span>👤 Accounts</span>
+                                    <span v-if="backupAccounts.length > 0" class="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] bg-emerald-600/80 text-white font-bold">{{ backupAccounts.length }}</span>
                                 </button>
-                                <button @click="backupSubTab = 'destinations'; fetchBackupDestinations();"
+                                <button v-if="currentUser.role === 'admin' || isHostingUser" @click="switchBackupTab('destinations')"
                                     :class="backupSubTab === 'destinations' ? 'px-3.5 py-1.5 rounded-[7px] bg-blue-600 text-white font-medium shadow-sm flex items-center gap-1.5' : 'px-3.5 py-1.5 rounded-[7px] bg-surface-subtle text-slate-300 border border-default hover:bg-surface flex items-center gap-1.5 transition'">
-                                    <i data-lucide="cloud" class="w-3.5 h-3.5"></i>
-                                    <span>Điểm Lưu Trữ Cá Nhân (Google Drive)</span>
-                                    <span v-if="backupDestinations.length > 0" class="ml-1 px-1.5 py-0.2 rounded-full text-[10px] bg-sky-500/20 text-sky-400 font-bold border border-sky-500/30">{{ backupDestinations.length }}</span>
+                                    <span>☁️ Destinations</span>
+                                    <span v-if="backupDestinations.length > 0" class="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] bg-sky-500/20 text-sky-400 font-bold border border-sky-500/30">{{ backupDestinations.length }}</span>
                                 </button>
-                                <button v-if="currentUser.role === 'admin'" @click="backupSubTab = 'schedules'; fetchBackupSchedules();"
-                                    :class="backupSubTab === 'schedules' ? 'px-3.5 py-1.5 rounded-[7px] bg-blue-600 text-white font-medium shadow-sm flex items-center gap-1.5' : 'px-3.5 py-1.5 rounded-[7px] bg-surface-subtle text-slate-300 border border-default hover:bg-surface flex items-center gap-1.5 transition'">
-                                    <i data-lucide="clock" class="w-3.5 h-3.5"></i>
-                                    <span>Lịch Sao Lưu Tự Động</span>
-                                    <span v-if="backupSchedules.length > 0" class="ml-1 px-1.5 py-0.2 rounded-full text-[10px] bg-amber-500/20 text-amber-400 font-bold border border-amber-500/30">{{ backupSchedules.length }}</span>
+                                <button v-if="currentUser.role === 'admin'" @click="switchBackupTab('jobs')"
+                                    :class="backupSubTab === 'jobs' ? 'px-3.5 py-1.5 rounded-[7px] bg-blue-600 text-white font-medium shadow-sm flex items-center gap-1.5' : 'px-3.5 py-1.5 rounded-[7px] bg-surface-subtle text-slate-300 border border-default hover:bg-surface flex items-center gap-1.5 transition'">
+                                    <span>⏰ Backup Jobs</span>
+                                    <span v-if="backupSchedules.length > 0" class="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] bg-amber-500/20 text-amber-400 font-bold border border-amber-500/30">{{ backupSchedules.length }}</span>
+                                </button>
+                                <button @click="switchBackupTab('queue')"
+                                    :class="backupSubTab === 'queue' ? 'px-3.5 py-1.5 rounded-[7px] bg-blue-600 text-white font-medium shadow-sm flex items-center gap-1.5' : 'px-3.5 py-1.5 rounded-[7px] bg-surface-subtle text-slate-300 border border-default hover:bg-surface flex items-center gap-1.5 transition'">
+                                    <span>⚡ Queue</span>
+                                    <span v-if="activeQueueCount > 0" class="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] bg-sky-500 text-white font-bold animate-pulse">{{ activeQueueCount }}</span>
+                                </button>
+                                <button @click="switchBackupTab('logs')"
+                                    :class="backupSubTab === 'logs' ? 'px-3.5 py-1.5 rounded-[7px] bg-blue-600 text-white font-medium shadow-sm flex items-center gap-1.5' : 'px-3.5 py-1.5 rounded-[7px] bg-surface-subtle text-slate-300 border border-default hover:bg-surface flex items-center gap-1.5 transition'">
+                                    <span>📄 Logs</span>
+                                </button>
+                                <button v-if="currentUser.role === 'admin'" @click="switchBackupTab('settings')"
+                                    :class="backupSubTab === 'settings' ? 'px-3.5 py-1.5 rounded-[7px] bg-blue-600 text-white font-medium shadow-sm flex items-center gap-1.5' : 'px-3.5 py-1.5 rounded-[7px] bg-surface-subtle text-slate-300 border border-default hover:bg-surface flex items-center gap-1.5 transition'">
+                                    <span>⚙️ Settings</span>
                                 </button>
                             </div>
                         </div>
 
                         <!-- ========================================== -->
-                        <!-- TAB 1: DANH SÁCH BẢN SAO LƯU & KHÔI PHỤC  -->
+                        <!-- TAB 1: ACCOUNTS (MỖI ACCOUNT 1 DÒNG + OWNER) -->
                         <!-- ========================================== -->
-                        <div v-if="backupSubTab === 'list'" class="space-y-4">
-                            <!-- Action Bar -->
+                        <div v-if="backupSubTab === 'accounts'" class="space-y-4">
                             <div class="flex flex-wrap items-center justify-between gap-3 bg-surface-subtle p-3 rounded-xl border border-default text-xs">
                                 <div class="flex flex-wrap items-center gap-2">
                                     <button @click="openCreateBackupModal"
                                         class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition shadow-sm flex items-center gap-1.5">
-                                        <i data-lucide="plus" class="w-4 h-4"></i>
-                                        <span>Tạo Bản Sao Lưu Mới</span>
+                                        <span>➕ Tạo Bản Sao Lưu</span>
                                     </button>
-                                    <select v-if="!isWebUser && domains.length > 1" v-model="backupDomainFilter" @change="fetchBackups()"
+                                    <input type="text" v-model="accountSearch" placeholder="Tìm website, user, owner..."
+                                        class="px-3 py-1.5 rounded-lg bg-canvas border border-default text-slate-200 text-xs w-48 focus:outline-none focus:border-blue-500">
+                                    <select v-if="currentUser.role === 'admin'" v-model="accountOwnerFilter"
                                         class="px-3 py-1.5 rounded-lg bg-canvas border border-default text-slate-200 text-xs focus:outline-none focus:border-blue-500">
-                                        <option value="">Tất cả Websites</option>
-                                        <option v-for="d in domains" :key="d.id" :value="d.id">{{ d.domain_name }}</option>
+                                        <option value="">Tất cả Owners</option>
+                                        <option v-for="u in backupHostingUsers" :key="u.id" :value="u.username">{{ u.username }} ({{ u.role }})</option>
                                     </select>
+                                    <label class="flex items-center gap-1.5 text-slate-300 cursor-pointer ml-1">
+                                        <input type="checkbox" v-model="showDeletedAccounts" class="accent-blue-500">
+                                        <span>Hiện tài khoản đã xóa</span>
+                                    </label>
                                 </div>
                                 <div class="text-slate-400 text-[11.5px] flex items-center gap-3">
-                                    <span>Tổng số bản: <b class="text-white">{{ backupsList.length }}</b></span>
-                                    <span>Tổng dung lượng: <b class="text-sky-400">{{ totalBackupSizeMb }} MB</b></span>
+                                    <span>Tổng Accounts: <b class="text-white">{{ filteredBackupAccounts.length }}</b></span>
+                                    <span>Tổng dung lượng: <b class="text-sky-400">{{ totalAccountsSizeMb }} MB</b></span>
                                 </div>
                             </div>
 
-                            <!-- Backups Table -->
                             <div class="bg-surface-subtle rounded-xl border border-default overflow-hidden shadow-xl w-full">
                                 <div class="overflow-x-auto">
-                                    <table class="w-full text-left text-xs min-w-[740px]">
+                                    <table class="w-full text-left text-xs min-w-[780px]">
                                         <thead>
                                             <tr class="border-b border-default text-slate-400 font-medium text-[11.5px] bg-surface-subtle">
-                                                <th class="py-3 px-4">Website / Snapshot</th>
-                                                <th class="py-3 px-3">Chế Độ</th>
-                                                <th class="py-3 px-3">Lưu Trữ</th>
-                                                <th class="py-3 px-3 text-right">Dung Lượng</th>
-                                                <th class="py-3 px-3 text-center">Trạng Thái</th>
-                                                <th class="py-3 px-3">Thời Gian</th>
+                                                <th class="py-3 px-4">Account (Website / Isolated User)</th>
+                                                <th v-if="!isWebUser" class="py-3 px-3">Owner (Hosting User)</th>
+                                                <th class="py-3 px-3 text-center">Số Bản Backup</th>
+                                                <th class="py-3 px-3 text-right">Tổng Dung Lượng</th>
+                                                <th class="py-3 px-3">Lần Sao Lưu Cuối</th>
                                                 <th class="py-3 px-4 text-right">Thao Tác</th>
                                             </tr>
                                         </thead>
                                         <tbody class="divide-y divide-[#1e232d] text-xs">
-                                            <tr v-for="b in backupsList" :key="b.id" class="hover:bg-surface-subtle transition">
-                                                <td class="py-3 px-4">
-                                                    <div class="font-bold text-emerald-400">{{ b.domain_name }}</div>
-                                                    <div class="text-[10.5px] text-slate-400 font-mono truncate max-w-[230px]" :title="b.file_name">{{ b.file_name }}</div>
-                                                </td>
-                                                <td class="py-3 px-3 whitespace-nowrap">
-                                                    <span v-if="b.backup_type === 'incremental'"
-                                                        class="px-2 py-0.5 rounded text-[10.5px] font-bold bg-violet-500/20 text-violet-300 border border-violet-500/30">
-                                                        Lũy tiến #{{ b.inc_index }}
-                                                    </span>
-                                                    <span v-else
-                                                        class="px-2 py-0.5 rounded text-[10.5px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                                                        FULL
-                                                    </span>
-                                                </td>
-                                                <td class="py-3 px-3 whitespace-nowrap">
-                                                    <span v-if="b.storage_type === 'system'"
-                                                        class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10.5px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
-                                                        <span>System Backup</span>
-                                                    </span>
-                                                    <span v-else-if="b.storage_type === 'gdrive'"
-                                                        class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10.5px] font-bold bg-sky-500/20 text-sky-300 border border-sky-500/30">
-                                                        <span>Google Drive</span>
-                                                    </span>
-                                                    <span v-else
-                                                        class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10.5px] font-bold bg-slate-800 text-slate-300 border border-slate-700">
-                                                        <span>Local</span>
-                                                    </span>
-                                                </td>
-                                                <td class="py-3 px-3 text-right font-mono font-bold text-slate-200 whitespace-nowrap">
-                                                    {{ b.file_size_mb }} MB
-                                                </td>
-                                                <td class="py-3 px-3 text-center whitespace-nowrap">
-                                                    <span v-if="b.status === 'success'" class="px-2 py-0.5 rounded text-[10.5px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">Hoàn Tất</span>
-                                                    <span v-else-if="b.status === 'running'" class="px-2 py-0.5 rounded text-[10.5px] font-bold bg-sky-500/20 text-sky-400 border border-sky-500/30 animate-pulse">Đang Chạy...</span>
-                                                    <span v-else class="px-2 py-0.5 rounded text-[10.5px] font-bold bg-rose-500/20 text-rose-400 border border-rose-500/30 cursor-help" :title="b.error_msg">Lỗi</span>
-                                                </td>
-                                                <td class="py-3 px-3 text-[11px] text-slate-400 whitespace-nowrap">{{ b.created_at }}</td>
-                                                <td class="py-3 px-4 text-right space-x-2 whitespace-nowrap">
-                                                    <button v-if="b.status === 'success'" @click="openRestoreModal(b)"
-                                                        class="px-2.5 py-1 rounded-md bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-300 border border-emerald-500/30 text-[11px] font-semibold transition">
-                                                        Khôi phục
-                                                    </button>
-                                                    <button v-if="b.status === 'success' && (currentUser.role === 'admin' || b.created_by_role !== 'admin')" @click="downloadBackupFile(b)"
-                                                        class="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[11px] transition" title="Tải về máy">
-                                                        Tải
-                                                    </button>
-                                                    <button v-if="currentUser.role === 'admin' || b.created_by_role !== 'admin'" @click="handleDeleteBackup(b)"
-                                                        class="px-2 py-1 rounded-md bg-rose-600/15 hover:bg-rose-600/30 text-rose-400 border border-rose-500/25 text-[11px] transition">
-                                                        Xóa
-                                                    </button>
-                                                </td>
-                                            </tr>
-                                            <tr v-if="backupsList.length === 0">
-                                                <td colspan="7" class="py-12 text-center text-slate-500">
+                                            <template v-for="acc in filteredBackupAccounts" :key="acc.account_key">
+                                                <tr @click="toggleAccountExpand(acc)" class="hover:bg-surface cursor-pointer transition">
+                                                    <td class="py-3 px-4">
+                                                        <div class="flex items-center gap-2">
+                                                            <span class="text-slate-400 text-[10px]">{{ expandedAccountKey === acc.account_key ? '▼' : '▶' }}</span>
+                                                            <div>
+                                                                <div class="flex items-center gap-1.5">
+                                                                    <span class="font-bold text-emerald-400">{{ acc.domain_name }}</span>
+                                                                    <span v-if="acc.is_deleted" class="px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">Đã xóa / Ngoại tuyến</span>
+                                                                </div>
+                                                                <div class="text-[10.5px] text-slate-400 font-mono">user: {{ acc.isolated_user }}</div>
+                                                            </div>
+                                                        </div>
+                                                    </td>
+                                                    <td v-if="!isWebUser" class="py-3 px-3 whitespace-nowrap">
+                                                        <span class="px-2 py-0.5 rounded text-[10.5px] font-semibold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                                                            {{ acc.owner_username }}
+                                                        </span>
+                                                    </td>
+                                                    <td class="py-3 px-3 text-center whitespace-nowrap">
+                                                        <span class="px-2 py-0.5 rounded-full text-[11px] font-bold"
+                                                            :class="acc.backup_count > 0 ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-slate-800 text-slate-500 border border-slate-700'">
+                                                            {{ acc.backup_count }} bản
+                                                        </span>
+                                                    </td>
+                                                    <td class="py-3 px-3 text-right font-mono font-bold text-sky-300 whitespace-nowrap">
+                                                        {{ acc.total_size_mb }} MB
+                                                    </td>
+                                                    <td class="py-3 px-3 text-[11px] text-slate-400 whitespace-nowrap">
+                                                        {{ acc.latest_backup_at || 'Chưa có' }}
+                                                    </td>
+                                                    <td class="py-3 px-4 text-right space-x-1.5 whitespace-nowrap" @click.stop>
+                                                        <button @click="toggleAccountExpand(acc)"
+                                                            class="px-2.5 py-1 rounded-md bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-300 border border-emerald-500/30 text-[11px] font-semibold transition">
+                                                            {{ expandedAccountKey === acc.account_key ? 'Đóng mốc' : 'Chọn mốc Restore' }}
+                                                        </button>
+                                                        <button v-if="!acc.is_deleted && acc.domain_id" @click="openCreateBackupForAccount(acc)"
+                                                            class="px-2 py-1 rounded-md bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 border border-blue-500/30 text-[11px] transition">
+                                                            Backup
+                                                        </button>
+                                                    </td>
+                                                </tr>
+
+                                                <!-- Expanded Snapshot Timeline for Account -->
+                                                <tr v-if="expandedAccountKey === acc.account_key" class="bg-canvas/70">
+                                                    <td :colspan="isWebUser ? 5 : 6" class="p-3 pl-8 border-t border-default">
+                                                        <div v-if="acc.backups.length === 0" class="py-4 text-center text-slate-500 text-[11px]">
+                                                            Tài khoản này chưa có mốc sao lưu nào.
+                                                        </div>
+                                                        <div v-else class="overflow-x-auto rounded-lg border border-default bg-surface">
+                                                            <table class="w-full text-left text-[11px]">
+                                                                <thead>
+                                                                    <tr class="border-b border-default text-slate-400 bg-surface-subtle">
+                                                                        <th class="py-2 px-3">Mốc Thời Gian</th>
+                                                                        <th class="py-2 px-3">Chế Độ</th>
+                                                                        <th class="py-2 px-3">Destination</th>
+                                                                        <th class="py-2 px-3 text-right">Dung Lượng</th>
+                                                                        <th class="py-2 px-3 text-center">Trạng Thái</th>
+                                                                        <th class="py-2 px-3 text-right">Thao Tác</th>
+                                                                    </tr>
+                                                                </thead>
+                                                                <tbody class="divide-y divide-[#1e232d]">
+                                                                    <tr v-for="b in acc.backups" :key="b.id" class="hover:bg-surface-subtle">
+                                                                        <td class="py-2 px-3 font-mono text-slate-200">{{ b.created_at }}</td>
+                                                                        <td class="py-2 px-3">
+                                                                            <span v-if="b.backup_type === 'incremental'" class="px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-300 border border-violet-500/30 font-bold">Lũy tiến #{{ b.inc_index }}</span>
+                                                                            <span v-else class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-bold">FULL</span>
+                                                                        </td>
+                                                                        <td class="py-2 px-3 text-sky-300">{{ b.destination_name }}</td>
+                                                                        <td class="py-2 px-3 text-right font-mono font-semibold text-slate-200">{{ b.file_size_mb }} MB</td>
+                                                                        <td class="py-2 px-3 text-center">
+                                                                            <span v-if="b.status === 'success'" class="text-emerald-400 font-semibold">● Hoàn tất</span>
+                                                                            <span v-else-if="b.status === 'running'" class="text-sky-400 animate-pulse">● Đang chạy</span>
+                                                                            <span v-else class="text-rose-400 cursor-help" :title="b.error_msg">● Lỗi</span>
+                                                                        </td>
+                                                                        <td class="py-2 px-3 text-right space-x-1.5 whitespace-nowrap">
+                                                                            <button v-if="b.status === 'success'" @click="openRestoreModal(b)"
+                                                                                class="px-2.5 py-1 rounded bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/30 font-semibold">
+                                                                                🔄 Khôi phục
+                                                                            </button>
+                                                                            <button v-if="b.status === 'success' && (currentUser.role === 'admin' || b.created_by_role !== 'admin')" @click="downloadBackupFile(b)"
+                                                                                class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700">
+                                                                                Tải
+                                                                            </button>
+                                                                            <button v-if="currentUser.role === 'admin' || b.created_by_role !== 'admin'" @click="handleDeleteBackup(b)"
+                                                                                class="px-2 py-1 rounded bg-rose-600/15 hover:bg-rose-600/30 text-rose-400 border border-rose-500/25">
+                                                                                Xóa
+                                                                            </button>
+                                                                        </td>
+                                                                    </tr>
+                                                                </tbody>
+                                                            </table>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            </template>
+                                            <tr v-if="filteredBackupAccounts.length === 0">
+                                                <td :colspan="isWebUser ? 5 : 6" class="py-12 text-center text-slate-500">
                                                     <div class="text-3xl mb-2">📦</div>
-                                                    <div class="font-medium text-slate-400">Chưa có bản sao lưu nào</div>
-                                                    <div class="text-[11px] text-slate-500 mt-1">Bấm "Tạo Bản Sao Lưu Mới" để tạo snapshot đầu tiên cho website của bạn.</div>
+                                                    <div class="font-medium text-slate-400">Không có tài khoản hoặc bản sao lưu phù hợp</div>
                                                 </td>
                                             </tr>
                                         </tbody>
@@ -153,103 +207,130 @@
                         </div>
 
                         <!-- ========================================== -->
-                        <!-- TAB 2: ĐIỂM LƯU TRỮ CLOUD (DESTINATIONS)  -->
+                        <!-- TAB 2: DESTINATIONS (MULTI-CLOUD + RCLONE + JSON) -->
                         <!-- ========================================== -->
-                        <div v-if="backupSubTab === 'destinations'" class="space-y-4">
+                        <div v-if="backupSubTab === 'destinations' && (currentUser.role === 'admin' || isHostingUser)" class="space-y-4">
                             <div class="flex flex-wrap items-center justify-between gap-3 bg-surface-subtle p-3.5 rounded-xl border border-default text-xs">
-                                <div>
-                                    <span class="font-bold text-white text-sm">Kho Lưu Trữ Đám Mây (Destinations)</span>
-                                    <p class="text-[11px] text-slate-400 mt-0.5">Kết nối Google Drive để tự động đồng bộ bản sao lưu ra ngoài máy chủ. Các Destination S3/R2, FTP, SFTP sẽ sớm được mở rộng.</p>
+                                <div class="space-y-1">
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <span class="font-bold text-white text-sm">Điểm Lưu Trữ Backup (Destinations)</span>
+                                        <span v-if="rcloneInstalled" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                                            ✓ Rclone sẵn sàng ({{ rcloneVersion || 'installed' }})
+                                        </span>
+                                        <span v-else class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                                            ⚠️ Chưa cài Rclone (chỉ dùng được Local &amp; Google Drive)
+                                        </span>
+                                    </div>
+                                    <p class="text-[11px] text-slate-400">Hỗ trợ Local, Google Drive, S3 / Cloudflare R2 / Wasabi / MinIO, FTP / FTPS, SFTP / SSH, OneDrive, Dropbox, WebDAV.</p>
                                 </div>
-                                <button @click="openAddDestModal"
-                                    class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition shadow-sm flex items-center gap-1.5">
-                                    <span>➕ Thêm Google Drive</span>
-                                </button>
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <button v-if="!rcloneInstalled && currentUser.role === 'admin'" @click="installRcloneFromBackupTab" :disabled="installingRclone"
+                                        class="px-3 py-1.5 rounded-lg bg-amber-600/25 hover:bg-amber-600/40 text-amber-300 border border-amber-500/35 font-semibold transition">
+                                        {{ installingRclone ? 'Đang cài Rclone...' : '☁️ Cài Rclone (App Store)' }}
+                                    </button>
+                                    <button @click="openImportDestModal"
+                                        class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-medium transition">
+                                        📥 Nhập JSON
+                                    </button>
+                                    <button @click="openExportDestModal()" :disabled="backupDestinations.length === 0"
+                                        class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-medium transition disabled:opacity-50">
+                                        📤 Xuất JSON
+                                    </button>
+                                    <button @click="openAddDestModal"
+                                        class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition shadow-sm">
+                                        ➕ Thêm Destination
+                                    </button>
+                                </div>
                             </div>
 
                             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
                                 <div v-for="d in backupDestinations" :key="d.id"
                                     class="bg-surface-subtle p-4 rounded-xl border border-default shadow-xl space-y-2.5">
                                     <div class="flex items-center justify-between border-b border-default pb-2">
-                                        <div class="flex items-center gap-2">
-                                            <span class="text-lg">☁️</span>
-                                            <span class="font-bold text-slate-100 text-sm">{{ d.name }}</span>
+                                        <div class="flex items-center gap-2 min-w-0">
+                                            <span class="text-lg">{{ d.storage_type === 'local' ? '💾' : (d.storage_type === 'sftp' || d.storage_type === 'ssh' || d.storage_type === 'ftp' || d.storage_type === 'ftps' ? '🖥️' : '☁️') }}</span>
+                                            <span class="font-bold text-slate-100 text-sm truncate">{{ d.name }}</span>
                                         </div>
-                                        <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-sky-500/20 text-sky-300 border border-sky-500/30">
-                                            Google Drive
+                                        <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-sky-500/20 text-sky-300 border border-sky-500/30 shrink-0">
+                                            {{ d.storage_type }}
                                         </span>
                                     </div>
                                     <div class="space-y-1 text-[11px] text-slate-400">
-                                        <div>Phương thức: <b class="text-slate-200">{{ d.auth_mode === 'service_account' ? 'Service Account JSON' : 'OAuth2 Refresh Token' }}</b></div>
-                                        <div v-if="d.account_email" class="truncate">Tài khoản: <b class="text-emerald-400">{{ d.account_email }}</b></div>
-                                        <div class="truncate font-mono">Folder ID: <span class="text-slate-300">{{ d.folder_id || 'PressPanel_Backups (Tự động)' }}</span></div>
-                                        <div v-if="d.quota_limit_gb > 0">
-                                            Dung lượng Drive: <b class="text-sky-300">{{ d.quota_used_gb }} / {{ d.quota_limit_gb }} GB</b>
-                                        </div>
-                                        <div>Giữ bản Local: <b :class="d.keep_local ? 'text-emerald-400' : 'text-amber-400'">{{ d.keep_local ? 'Có' : 'Không (chỉ giữ trên Drive)' }}</b></div>
+                                        <div v-if="d.storage_type === 'local'" class="truncate font-mono">Path: <span class="text-slate-200">{{ d.local_path }}</span></div>
+                                        <template v-else-if="d.storage_type === 'gdrive'">
+                                            <div>Auth: <b class="text-slate-200">{{ d.auth_mode === 'service_account' ? 'Service Account' : 'OAuth2' }}</b></div>
+                                            <div v-if="d.account_email" class="truncate">Email: <b class="text-emerald-400">{{ d.account_email }}</b></div>
+                                            <div class="truncate font-mono">Folder: <span class="text-slate-300">{{ d.folder_id || 'Auto' }}</span></div>
+                                        </template>
+                                        <template v-else-if="['s3','r2','wasabi','minio','b2'].includes(d.storage_type)">
+                                            <div class="truncate font-mono">Bucket: <b class="text-emerald-400">{{ d.bucket }}</b></div>
+                                            <div v-if="d.endpoint" class="truncate font-mono">Endpoint: <span class="text-slate-300">{{ d.endpoint }}</span></div>
+                                            <div class="truncate font-mono">Path: <span class="text-slate-300">{{ d.base_path || '/' }}</span></div>
+                                        </template>
+                                        <template v-else>
+                                            <div v-if="d.host" class="truncate font-mono">Host: <b class="text-slate-200">{{ d.host }}:{{ d.port }}</b> ({{ d.user }})</div>
+                                            <div class="truncate font-mono">Path: <span class="text-slate-300">{{ d.base_path || '/' }}</span></div>
+                                        </template>
+                                        <div>Giữ bản Local: <b :class="d.keep_local ? 'text-emerald-400' : 'text-amber-400'">{{ d.keep_local ? 'Có' : 'Không' }}</b></div>
                                     </div>
-                                    <div class="flex items-center justify-between pt-2 border-t border-default">
+                                    <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-default">
                                         <span :class="d.status === 'error' ? 'text-rose-400' : 'text-emerald-400'" class="text-[10.5px] font-semibold">
-                                            ● {{ d.status === 'error' ? 'Lỗi kết nối' : 'Đang hoạt động' }}
+                                            ● {{ d.status === 'error' ? 'Lỗi' : 'Sẵn sàng' }}
                                         </span>
-                                        <div class="flex items-center gap-2.5">
-                                            <button @click="testSavedDestination(d)" class="text-sky-400 hover:text-sky-300 text-xs hover:underline font-medium">Kiểm tra</button>
-                                            <button @click="handleDeleteDestination(d)" class="text-rose-400 hover:text-rose-300 text-xs hover:underline font-medium">Xóa</button>
+                                        <div class="flex flex-wrap items-center gap-2">
+                                            <button @click="testSavedDestination(d)" class="text-sky-400 hover:underline text-[11px] font-medium">Test</button>
+                                            <button @click="reindexDestination(d)" class="text-violet-400 hover:underline text-[11px] font-medium" title="Quét & nạp bản backup từ Destination vào Accounts">Reindex</button>
+                                            <button @click="openEditDestModal(d)" class="text-amber-300 hover:underline text-[11px] font-medium">Sửa</button>
+                                            <button @click="openExportDestModal(d)" class="text-slate-300 hover:underline text-[11px] font-medium">Xuất</button>
+                                            <button @click="handleDeleteDestination(d)" class="text-rose-400 hover:underline text-[11px] font-medium">Xóa</button>
                                         </div>
                                     </div>
                                 </div>
 
                                 <div v-if="backupDestinations.length === 0" class="col-span-full py-10 text-center text-slate-500 bg-surface-subtle rounded-xl border border-default">
                                     <div class="text-3xl mb-2">☁️</div>
-                                    <div class="font-medium text-slate-300">Chưa kết nối Google Drive</div>
-                                    <div class="text-[11px] text-slate-500 mt-1">Bấm "Thêm Google Drive" để cấu hình đồng bộ bản sao lưu tự động lên đám mây.</div>
-                                </div>
-                            </div>
-
-                            <!-- Roadmap các Destination mở rộng -->
-                            <div class="bg-surface-subtle p-3.5 rounded-xl border border-default flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-slate-400">
-                                <span>Kiến trúc Destination mở rộng sẵn sàng cho các phiên bản tiếp theo:</span>
-                                <div class="flex flex-wrap gap-1.5">
-                                    <span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold">✓ Google Drive (Sẵn sàng)</span>
-                                    <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-500 border border-slate-700">AWS S3 / Cloudflare R2 (Sắp hỗ trợ)</span>
-                                    <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-500 border border-slate-700">FTP / SFTP (Sắp hỗ trợ)</span>
+                                    <div class="font-medium text-slate-300">Chưa cấu hình Destination nào</div>
+                                    <div class="text-[11px] text-slate-500 mt-1">Bấm "Thêm Destination" hoặc "Nhập JSON" để thêm kho lưu trữ.</div>
                                 </div>
                             </div>
                         </div>
 
                         <!-- ========================================== -->
-                        <!-- TAB 3: LỊCH TỰ ĐỘNG & RETENTION (SCHEDULES)-->
+                        <!-- TAB 3: BACKUP JOBS (ADMIN ONLY)            -->
                         <!-- ========================================== -->
-                        <div v-if="backupSubTab === 'schedules' && currentUser.role === 'admin'" class="space-y-4">
+                        <div v-if="backupSubTab === 'jobs' && currentUser.role === 'admin'" class="space-y-4">
                             <div class="flex flex-wrap items-center justify-between gap-3 bg-surface-subtle p-3.5 rounded-xl border border-default text-xs">
                                 <div>
-                                    <span class="font-bold text-white text-sm">Lập Lịch Sao Lưu Tự Động (Full / Lũy tiến & Retention)</span>
-                                    <p class="text-[11px] text-slate-400 mt-0.5">Tự động sao lưu định kỳ, hỗ trợ chế độ Lũy tiến tự tạo bản Full mới sau N phiên bản và tự động xoay vòng xóa chuỗi cũ.</p>
+                                    <span class="font-bold text-white text-sm">Backup Jobs (Lịch Sao Lưu Tự Động Đa Đích)</span>
+                                    <p class="text-[11px] text-slate-400 mt-0.5">Hỗ trợ nhiều Destination cùng lúc, lọc theo Hosting User / Website / Loại trừ, chọn thành phần và xoay vòng Retention.</p>
                                 </div>
                                 <button @click="openAddScheduleModal"
                                     class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition shadow-sm flex items-center gap-1.5">
-                                    <span>➕ Tạo Lịch Tự Động</span>
+                                    <span>➕ Tạo Backup Job</span>
                                 </button>
                             </div>
 
                             <div class="bg-surface-subtle rounded-xl border border-default overflow-hidden shadow-xl w-full">
                                 <div class="overflow-x-auto">
-                                    <table class="w-full text-left text-xs min-w-[820px]">
+                                    <table class="w-full text-left text-xs min-w-[840px]">
                                         <thead>
                                             <tr class="border-b border-default text-slate-400 font-medium text-[11.5px] bg-surface-subtle">
-                                                <th class="py-3 px-4">Tên Lịch / Phạm Vi</th>
+                                                <th class="py-3 px-4">Tên Job / Phạm Vi</th>
                                                 <th class="py-3 px-3">Chế Độ</th>
-                                                <th class="py-3 px-3">Tần Suất & Giờ</th>
-                                                <th class="py-3 px-3">Giữ Lại</th>
-                                                <th class="py-3 px-3">Destination</th>
-                                                <th class="py-3 px-3">Lần Chạy Cuối</th>
+                                                <th class="py-3 px-3">Lịch Chạy</th>
+                                                <th class="py-3 px-3">Retention</th>
+                                                <th class="py-3 px-3">Destinations</th>
+                                                <th class="py-3 px-3">Lần Cuối</th>
                                                 <th class="py-3 px-4 text-right">Thao Tác</th>
                                             </tr>
                                         </thead>
                                         <tbody class="divide-y divide-[#1e232d] text-xs">
                                             <tr v-for="s in backupSchedules" :key="s.id" class="hover:bg-surface-subtle transition">
                                                 <td class="py-3 px-4">
-                                                    <div class="font-bold text-slate-100">{{ s.name }}</div>
+                                                    <div class="flex items-center gap-1.5">
+                                                        <span :class="s.enabled ? 'text-emerald-400' : 'text-slate-500'">●</span>
+                                                        <span class="font-bold text-slate-100">{{ s.name }}</span>
+                                                    </div>
                                                     <div class="text-[10.5px] text-slate-400">{{ s.target_label }}</div>
                                                 </td>
                                                 <td class="py-3 px-3 whitespace-nowrap">
@@ -257,30 +338,31 @@
                                                         Lũy tiến (Max {{ s.max_incremental_versions }})
                                                     </span>
                                                     <span v-else class="px-2 py-0.5 rounded text-[10.5px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                                                        Full Backup
+                                                        Full
                                                     </span>
                                                 </td>
                                                 <td class="py-3 px-3 whitespace-nowrap">
-                                                    <span class="uppercase font-medium" :class="s.frequency === 'once_now' ? 'text-sky-400' : 'text-emerald-400'">
-                                                        {{ s.frequency === 'once_now' ? '1 lần ngay' : s.frequency }}
+                                                    <span class="uppercase font-medium text-emerald-400">{{ s.frequency }}</span>
+                                                    <span class="font-mono text-slate-300 ml-1.5">
+                                                        {{ s.frequency === 'hourly' ? (':' + String(s.time_min).padStart(2, '0')) : (String(s.time_hour).padStart(2, '0') + ':' + String(s.time_min).padStart(2, '0')) }}
                                                     </span>
-                                                    <span v-if="s.frequency !== 'once_now'" class="font-mono text-slate-300 ml-1.5">{{ String(s.time_hour).padStart(2, '0') }}:{{ String(s.time_min).padStart(2, '0') }}</span>
                                                 </td>
-                                                <td class="py-3 px-3 font-mono font-bold text-amber-400 whitespace-nowrap">{{ s.retention_count }} chuỗi</td>
-                                                <td class="py-3 px-3 text-slate-300">{{ s.destination_name }}</td>
+                                                <td class="py-3 px-3 font-mono font-bold text-amber-400 whitespace-nowrap">{{ s.retention_count }} {{ s.retention_type === 'days' ? 'ngày' : 'chuỗi' }}</td>
+                                                <td class="py-3 px-3 text-sky-300 max-w-[200px] truncate" :title="s.destination_name">{{ s.destination_name }}</td>
                                                 <td class="py-3 px-3 text-[11px] text-slate-500 whitespace-nowrap">{{ s.last_run }}</td>
                                                 <td class="py-3 px-4 text-right space-x-2 whitespace-nowrap">
-                                                    <button @click="handleRunScheduleNow(s)" class="text-sky-400 hover:text-sky-300 text-xs hover:underline font-medium">Chạy ngay</button>
+                                                    <button @click="handleRunScheduleNow(s)" class="text-sky-400 hover:underline text-xs font-medium">Chạy ngay</button>
+                                                    <button @click="openEditScheduleModal(s)" class="text-slate-300 hover:underline text-xs font-medium">Sửa</button>
                                                     <button @click="handleToggleSchedule(s)" :class="s.enabled ? 'text-amber-400' : 'text-emerald-400'" class="text-xs hover:underline font-medium">
                                                         {{ s.enabled ? 'Tạm dừng' : 'Bật lại' }}
                                                     </button>
-                                                    <button @click="handleDeleteSchedule(s)" class="text-rose-400 hover:text-rose-300 text-xs hover:underline font-medium">Xóa</button>
+                                                    <button @click="handleDeleteSchedule(s)" class="text-rose-400 hover:underline text-xs font-medium">Xóa</button>
                                                 </td>
                                             </tr>
                                             <tr v-if="backupSchedules.length === 0">
                                                 <td colspan="7" class="py-12 text-center text-slate-500">
                                                     <div class="text-3xl mb-2">⏰</div>
-                                                    <div class="font-medium text-slate-400">Chưa có lịch sao lưu tự động nào</div>
+                                                    <div class="font-medium text-slate-400">Chưa có Backup Job nào</div>
                                                 </td>
                                             </tr>
                                         </tbody>
@@ -288,108 +370,402 @@
                                 </div>
                             </div>
                         </div>
+
+                        <!-- ========================================== -->
+                        <!-- TAB 4: QUEUE (2-LEVEL + RETRY FAILED ITEMS) -->
+                        <!-- ========================================== -->
+                        <div v-if="backupSubTab === 'queue'" class="space-y-4">
+                            <div class="flex flex-wrap items-center justify-between gap-3 bg-surface-subtle p-3 rounded-xl border border-default text-xs">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span class="font-bold text-white text-sm">Hàng Đợi Tiến Trình (Queue)</span>
+                                    <select v-model="queueStatusFilter" @change="fetchBackupQueue"
+                                        class="px-2.5 py-1.5 rounded-lg bg-canvas border border-default text-slate-200 text-xs">
+                                        <option value="all">Tất cả trạng thái</option>
+                                        <option value="running">Đang chạy</option>
+                                        <option value="completed">Hoàn tất</option>
+                                        <option value="partial">Hoàn tất một phần (Có lỗi)</option>
+                                        <option value="failed">Thất bại</option>
+                                        <option value="interrupted">Gián đoạn</option>
+                                    </select>
+                                </div>
+                                <div class="text-[11px] text-slate-400">
+                                    <span v-if="activeQueueCount > 0" class="text-sky-400 animate-pulse font-semibold">● Đang cập nhật realtime mỗi 3 giây...</span>
+                                    <span v-else>Hiển thị {{ backupQueueRuns.length }} tiến trình gần nhất</span>
+                                </div>
+                            </div>
+
+                            <div class="bg-surface-subtle rounded-xl border border-default overflow-hidden shadow-xl w-full">
+                                <div class="overflow-x-auto">
+                                    <table class="w-full text-left text-xs min-w-[820px]">
+                                        <thead>
+                                            <tr class="border-b border-default text-slate-400 font-medium text-[11.5px] bg-surface-subtle">
+                                                <th class="py-3 px-4">Tiến Trình</th>
+                                                <th class="py-3 px-3">Loại</th>
+                                                <th class="py-3 px-3">Kết Quả (Thành công / Lỗi)</th>
+                                                <th class="py-3 px-3 text-center">Trạng Thái</th>
+                                                <th class="py-3 px-3">Thời Gian</th>
+                                                <th class="py-3 px-4 text-right">Thao Tác</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody class="divide-y divide-[#1e232d] text-xs">
+                                            <template v-for="r in backupQueueRuns" :key="r.id">
+                                                <tr @click="toggleQueueExpand(r)" class="hover:bg-surface cursor-pointer transition">
+                                                    <td class="py-3 px-4">
+                                                        <div class="flex items-center gap-2">
+                                                            <span class="text-slate-400 text-[10px]">{{ expandedQueueRunId === r.id ? '▼' : '▶' }}</span>
+                                                            <div>
+                                                                <div class="font-bold text-slate-100">#{{ r.id }} · {{ r.title }}</div>
+                                                                <div v-if="r.summary_msg" class="text-[10.5px] text-slate-400 mt-0.5">{{ r.summary_msg }}</div>
+                                                            </div>
+                                                        </div>
+                                                    </td>
+                                                    <td class="py-3 px-3 uppercase font-mono text-[10.5px] text-sky-300">{{ r.run_type }}</td>
+                                                    <td class="py-3 px-3 whitespace-nowrap">
+                                                        <span class="text-emerald-400 font-bold">✓ {{ r.success_items }}</span>
+                                                        <span class="text-slate-500 mx-1">/</span>
+                                                        <span :class="r.failed_items > 0 ? 'text-rose-400 font-bold' : 'text-slate-400'">✗ {{ r.failed_items }}</span>
+                                                        <span class="text-slate-500 ml-1">(Tổng {{ r.total_items }})</span>
+                                                    </td>
+                                                    <td class="py-3 px-3 text-center whitespace-nowrap">
+                                                        <span v-if="r.status === 'completed'" class="px-2 py-0.5 rounded text-[10.5px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Hoàn tất</span>
+                                                        <span v-else-if="r.status === 'running' || r.status === 'queued'" class="px-2 py-0.5 rounded text-[10.5px] font-bold bg-sky-500/20 text-sky-300 border border-sky-500/30 animate-pulse">Đang chạy</span>
+                                                        <span v-else-if="r.status === 'partial'" class="px-2 py-0.5 rounded text-[10.5px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">Có lỗi ({{ r.failed_items }})</span>
+                                                        <span v-else-if="r.status === 'interrupted'" class="px-2 py-0.5 rounded text-[10.5px] font-bold bg-violet-500/20 text-violet-300 border border-violet-500/30">Gián đoạn</span>
+                                                        <span v-else-if="r.status === 'cancelled'" class="px-2 py-0.5 rounded text-[10.5px] font-bold bg-slate-700 text-slate-300 border border-slate-600">Đã hủy</span>
+                                                        <span v-else class="px-2 py-0.5 rounded text-[10.5px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/30">Thất bại</span>
+                                                    </td>
+                                                    <td class="py-3 px-3 text-[11px] text-slate-400 whitespace-nowrap">{{ r.created_at }}</td>
+                                                    <td class="py-3 px-4 text-right space-x-1.5 whitespace-nowrap" @click.stop>
+                                                        <button v-if="r.has_retryable && r.status !== 'running'" @click="retryQueueRunFailed(r)"
+                                                            class="px-2.5 py-1 rounded bg-amber-600/25 hover:bg-amber-600/40 text-amber-300 border border-amber-500/35 text-[11px] font-semibold">
+                                                            🔁 Retry Failed Items
+                                                        </button>
+                                                        <button v-if="r.status === 'running' || r.status === 'queued'" @click="cancelQueueRun(r)"
+                                                            class="px-2 py-1 rounded bg-rose-600/20 hover:bg-rose-600/35 text-rose-300 border border-rose-500/30 text-[11px]">
+                                                            Hủy
+                                                        </button>
+                                                        <button @click="openLogViewer(r.id)"
+                                                            class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px]">
+                                                            📄 Log
+                                                        </button>
+                                                        <button v-if="currentUser.role === 'admin' && r.status !== 'running'" @click="deleteQueueRun(r)"
+                                                            class="px-2 py-1 rounded bg-rose-600/15 hover:bg-rose-600/30 text-rose-400 border border-rose-500/25 text-[11px]">
+                                                            Xóa
+                                                        </button>
+                                                    </td>
+                                                </tr>
+
+                                                <!-- Expanded Child Items -->
+                                                <tr v-if="expandedQueueRunId === r.id" class="bg-canvas/70">
+                                                    <td colspan="6" class="p-3 pl-8 border-t border-default">
+                                                        <div class="overflow-x-auto rounded-lg border border-default bg-surface">
+                                                            <table class="w-full text-left text-[11px]">
+                                                                <thead>
+                                                                    <tr class="border-b border-default text-slate-400 bg-surface-subtle">
+                                                                        <th class="py-2 px-3">Account</th>
+                                                                        <th class="py-2 px-3">Owner</th>
+                                                                        <th class="py-2 px-3">Bước hiện tại</th>
+                                                                        <th class="py-2 px-3 text-center">Tiến độ</th>
+                                                                        <th class="py-2 px-3 text-center">Trạng thái</th>
+                                                                        <th class="py-2 px-3">Ghi chú / Lỗi</th>
+                                                                    </tr>
+                                                                </thead>
+                                                                <tbody class="divide-y divide-[#1e232d]">
+                                                                    <tr v-for="it in (r.items || [])" :key="it.id">
+                                                                        <td class="py-2 px-3 font-bold text-emerald-400">{{ it.domain_name }}</td>
+                                                                        <td class="py-2 px-3 text-slate-300">{{ it.owner_username || '-' }}</td>
+                                                                        <td class="py-2 px-3 text-slate-300">{{ it.current_step || '-' }}</td>
+                                                                        <td class="py-2 px-3 text-center font-mono text-sky-300">{{ it.progress_pct || 0 }}%</td>
+                                                                        <td class="py-2 px-3 text-center">
+                                                                            <span v-if="it.status === 'success'" class="text-emerald-400 font-semibold">✓ Thành công</span>
+                                                                            <span v-else-if="it.status === 'running'" class="text-sky-400 animate-pulse font-semibold">● Đang chạy</span>
+                                                                            <span v-else-if="it.status === 'pending'" class="text-slate-400">Chờ</span>
+                                                                            <span v-else-if="it.status === 'interrupted'" class="text-violet-400 font-semibold">Gián đoạn</span>
+                                                                            <span v-else-if="it.status === 'cancelled'" class="text-slate-400">Đã hủy</span>
+                                                                            <span v-else class="text-rose-400 font-semibold">✗ Lỗi</span>
+                                                                        </td>
+                                                                        <td class="py-2 px-3 text-rose-300 font-mono max-w-[260px] truncate" :title="it.error_msg">{{ it.error_msg || '-' }}</td>
+                                                                    </tr>
+                                                                </tbody>
+                                                            </table>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            </template>
+                                            <tr v-if="backupQueueRuns.length === 0">
+                                                <td colspan="6" class="py-12 text-center text-slate-500">
+                                                    <div class="text-3xl mb-2">⚡</div>
+                                                    <div class="font-medium text-slate-400">Hàng đợi Queue đang trống</div>
+                                                </td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- ========================================== -->
+                        <!-- TAB 5: LOGS (FILE LOG TỪNG LẦN CHẠY)       -->
+                        <!-- ========================================== -->
+                        <div v-if="backupSubTab === 'logs'" class="space-y-4">
+                            <div class="bg-surface-subtle rounded-xl border border-default overflow-hidden shadow-xl w-full">
+                                <div class="overflow-x-auto">
+                                    <table class="w-full text-left text-xs min-w-[760px]">
+                                        <thead>
+                                            <tr class="border-b border-default text-slate-400 font-medium text-[11.5px] bg-surface-subtle">
+                                                <th class="py-3 px-4">File Log / Tiến Trình</th>
+                                                <th class="py-3 px-3">Loại</th>
+                                                <th class="py-3 px-3 text-center">Trạng Thái</th>
+                                                <th class="py-3 px-3 text-right">Kích Thước</th>
+                                                <th class="py-3 px-3">Thời Gian</th>
+                                                <th class="py-3 px-4 text-right">Thao Tác</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody class="divide-y divide-[#1e232d] text-xs">
+                                            <tr v-for="l in backupLogs" :key="l.run_id" class="hover:bg-surface-subtle transition">
+                                                <td class="py-3 px-4">
+                                                    <div class="font-bold text-slate-100">#{{ l.run_id }} · {{ l.title }}</div>
+                                                    <div class="text-[10.5px] text-slate-400 font-mono">{{ l.filename }}</div>
+                                                </td>
+                                                <td class="py-3 px-3 uppercase font-mono text-[10.5px] text-sky-300">{{ l.run_type }}</td>
+                                                <td class="py-3 px-3 text-center">
+                                                    <span :class="l.status === 'completed' ? 'text-emerald-400' : (l.status === 'running' ? 'text-sky-400' : 'text-amber-400')" class="font-semibold uppercase text-[10.5px]">{{ l.status }}</span>
+                                                </td>
+                                                <td class="py-3 px-3 text-right font-mono text-slate-300">{{ l.size_kb }} KB</td>
+                                                <td class="py-3 px-3 text-[11px] text-slate-400">{{ l.created_at }}</td>
+                                                <td class="py-3 px-4 text-right space-x-2 whitespace-nowrap">
+                                                    <button @click="openLogViewer(l.run_id)" class="px-2.5 py-1 rounded bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 border border-blue-500/30 text-[11px] font-semibold">👁️ Xem Log</button>
+                                                    <button v-if="l.exists" @click="downloadBackupLog(l.run_id)" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[11px]">Tải</button>
+                                                    <button v-if="currentUser.role === 'admin'" @click="deleteBackupLog(l.run_id)" class="px-2 py-1 rounded bg-rose-600/15 hover:bg-rose-600/30 text-rose-400 border border-rose-500/25 text-[11px]">Xóa</button>
+                                                </td>
+                                            </tr>
+                                            <tr v-if="backupLogs.length === 0">
+                                                <td colspan="6" class="py-12 text-center text-slate-500">
+                                                    <div class="text-3xl mb-2">📄</div>
+                                                    <div class="font-medium text-slate-400">Chưa có file log nào</div>
+                                                </td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- ========================================== -->
+                        <!-- TAB 6: SETTINGS (CGROUPV2 & ENGINE - ADMIN) -->
+                        <!-- ========================================== -->
+                        <div v-if="backupSubTab === 'settings' && currentUser.role === 'admin'" class="space-y-4">
+                            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+                                <!-- Card 1: cgroupv2 -->
+                                <div class="bg-surface-subtle p-4 rounded-xl border border-default space-y-3">
+                                    <div class="flex items-center justify-between border-b border-default pb-2">
+                                        <div>
+                                            <h3 class="font-bold text-white text-sm">🛡️ Giới Hạn Tài Nguyên cgroupv2</h3>
+                                            <p class="text-[11px] text-slate-400">Áp dụng cho tar, mysqldump, rclone qua <code>presspanel-backup.slice</code>.</p>
+                                        </div>
+                                        <label class="flex items-center gap-1.5 cursor-pointer">
+                                            <input type="checkbox" v-model="backupSettings.cgroup_enabled" class="accent-blue-500">
+                                            <span class="font-semibold text-emerald-300">Bật cgroupv2</span>
+                                        </label>
+                                    </div>
+                                    <div class="grid grid-cols-2 gap-3">
+                                        <div>
+                                            <label class="text-slate-300 block mb-1">CPU Quota (%):</label>
+                                            <input type="number" v-model.number="backupSettings.cpu_quota_pct" min="10" max="1600" class="w-full px-3 py-1.5 rounded-lg bg-canvas border border-default text-slate-100 font-mono">
+                                        </div>
+                                        <div>
+                                            <label class="text-slate-300 block mb-1">MemoryMax (MB):</label>
+                                            <input type="number" v-model.number="backupSettings.memory_max_mb" min="128" max="131072" class="w-full px-3 py-1.5 rounded-lg bg-canvas border border-default text-slate-100 font-mono">
+                                        </div>
+                                        <div>
+                                            <label class="text-slate-300 block mb-1">Disk Read Limit (MB/s, 0=Unl):</label>
+                                            <input type="number" v-model.number="backupSettings.io_read_mbps" min="0" max="10000" class="w-full px-3 py-1.5 rounded-lg bg-canvas border border-default text-slate-100 font-mono">
+                                        </div>
+                                        <div>
+                                            <label class="text-slate-300 block mb-1">Disk Write Limit (MB/s, 0=Unl):</label>
+                                            <input type="number" v-model.number="backupSettings.io_write_mbps" min="0" max="10000" class="w-full px-3 py-1.5 rounded-lg bg-canvas border border-default text-slate-100 font-mono">
+                                        </div>
+                                        <div>
+                                            <label class="text-slate-300 block mb-1">I/O Weight (10 - 1000):</label>
+                                            <input type="number" v-model.number="backupSettings.io_weight" min="10" max="1000" class="w-full px-3 py-1.5 rounded-lg bg-canvas border border-default text-slate-100 font-mono">
+                                        </div>
+                                        <div>
+                                            <label class="text-slate-300 block mb-1">Process Nice (-20 đến 19):</label>
+                                            <input type="number" v-model.number="backupSettings.nice_level" min="-20" max="19" class="w-full px-3 py-1.5 rounded-lg bg-canvas border border-default text-slate-100 font-mono">
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Card 2: Compression & Network -->
+                                <div class="bg-surface-subtle p-4 rounded-xl border border-default space-y-3">
+                                    <div class="border-b border-default pb-2">
+                                        <h3 class="font-bold text-white text-sm">⚡ Hiệu Năng Nén &amp; Mạng</h3>
+                                        <p class="text-[11px] text-slate-400">Cấu hình thuật toán nén, số luồng chạy song song trong Queue và băng thông Rclone.</p>
+                                    </div>
+                                    <div class="grid grid-cols-2 gap-3">
+                                        <div>
+                                            <label class="text-slate-300 block mb-1">Thuật toán nén:</label>
+                                            <select v-model="backupSettings.compression" class="w-full px-3 py-1.5 rounded-lg bg-canvas border border-default text-slate-100">
+                                                <option value="gzip">gzip (Mặc định)</option>
+                                                <option value="pigz" :disabled="!backupAvailableTools.pigz">pigz (Đa nhân) {{ backupAvailableTools.pigz ? '' : '(Chưa cài)' }}</option>
+                                                <option value="zstd" :disabled="!backupAvailableTools.zstd">zstd (Nhanh &amp; Nhẹ) {{ backupAvailableTools.zstd ? '' : '(Chưa cài)' }}</option>
+                                                <option value="none">Không nén (.tar)</option>
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label class="text-slate-300 block mb-1">Mức nén (1-9):</label>
+                                            <input type="number" v-model.number="backupSettings.compression_level" min="1" max="9" class="w-full px-3 py-1.5 rounded-lg bg-canvas border border-default text-slate-100 font-mono">
+                                        </div>
+                                        <div>
+                                            <label class="text-slate-300 block mb-1">Luồng song song (Concurrency):</label>
+                                            <input type="number" v-model.number="backupSettings.concurrency" min="1" max="4" class="w-full px-3 py-1.5 rounded-lg bg-canvas border border-default text-slate-100 font-mono">
+                                        </div>
+                                        <div>
+                                            <label class="text-slate-300 block mb-1">Rclone Bandwidth Limit:</label>
+                                            <input type="text" v-model="backupSettings.rclone_bwlimit" placeholder="VD: 50M (Trống = Unl)" class="w-full px-3 py-1.5 rounded-lg bg-canvas border border-default text-slate-100 font-mono">
+                                        </div>
+                                        <div>
+                                            <label class="text-slate-300 block mb-1">Số lần Retry Rclone:</label>
+                                            <input type="number" v-model.number="backupSettings.rclone_retries" min="1" max="10" class="w-full px-3 py-1.5 rounded-lg bg-canvas border border-default text-slate-100 font-mono">
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Card 3: System Safety & Temp Dir -->
+                                <div class="bg-surface-subtle p-4 rounded-xl border border-default space-y-3">
+                                    <div class="border-b border-default pb-2">
+                                        <h3 class="font-bold text-white text-sm">🛟 An Toàn Hệ Thống &amp; Thư Mục Tạm</h3>
+                                        <p class="text-[11px] text-slate-400">Ngăn đầy ổ đĩa hoặc quá tải CPU khi backup chạy.</p>
+                                    </div>
+                                    <div class="grid grid-cols-2 gap-3">
+                                        <div class="col-span-2">
+                                            <label class="text-slate-300 block mb-1">Thư mục tạm (Temp Directory):</label>
+                                            <input type="text" v-model="backupSettings.temp_dir" placeholder="/tmp" class="w-full px-3 py-1.5 rounded-lg bg-canvas border border-default text-slate-100 font-mono">
+                                        </div>
+                                        <div>
+                                            <label class="text-slate-300 block mb-1">Đĩa trống tối thiểu (GB):</label>
+                                            <input type="number" step="0.5" v-model.number="backupSettings.min_free_disk_gb" min="0" class="w-full px-3 py-1.5 rounded-lg bg-canvas border border-default text-slate-100 font-mono">
+                                        </div>
+                                        <div>
+                                            <label class="text-slate-300 block mb-1">Đĩa trống tối thiểu (%):</label>
+                                            <input type="number" step="1" v-model.number="backupSettings.min_free_disk_pct" min="0" max="90" class="w-full px-3 py-1.5 rounded-lg bg-canvas border border-default text-slate-100 font-mono">
+                                        </div>
+                                        <div class="col-span-2">
+                                            <label class="text-slate-300 block mb-1">Tạm hoãn nếu Load Average 1m vượt quá (0 = tắt):</label>
+                                            <input type="number" step="0.5" v-model.number="backupSettings.max_load_avg" min="0" class="w-full px-3 py-1.5 rounded-lg bg-canvas border border-default text-slate-100 font-mono">
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Card 4 & 5: Exclude Patterns & Notifications -->
+                                <div class="bg-surface-subtle p-4 rounded-xl border border-default space-y-3">
+                                    <div class="flex items-center justify-between border-b border-default pb-2">
+                                        <div>
+                                            <h3 class="font-bold text-white text-sm">🚫 Global Exclude &amp; Thông Báo</h3>
+                                            <p class="text-[11px] text-slate-400">Loại trừ cache/rác tự động và cấu hình Log/Telegram.</p>
+                                        </div>
+                                        <label class="flex items-center gap-1.5 cursor-pointer">
+                                            <input type="checkbox" v-model="backupSettings.exclude_enabled" class="accent-blue-500">
+                                            <span class="text-slate-200">Bật Exclude</span>
+                                        </label>
+                                    </div>
+                                    <div>
+                                        <label class="text-slate-300 block mb-1">Danh sách mẫu loại trừ (1 mẫu / dòng):</label>
+                                        <textarea v-model="backupSettings.exclude_patterns_text" rows="4" class="w-full px-3 py-1.5 rounded-lg bg-canvas border border-default text-slate-100 font-mono text-[11px]"></textarea>
+                                    </div>
+                                    <div class="grid grid-cols-3 gap-2">
+                                        <div>
+                                            <label class="text-slate-300 block mb-1">Giữ Log (ngày):</label>
+                                            <input type="number" v-model.number="backupSettings.log_retention_days" min="1" max="365" class="w-full px-2.5 py-1.5 rounded-lg bg-canvas border border-default text-slate-100 font-mono">
+                                        </div>
+                                        <div>
+                                            <label class="text-slate-300 block mb-1">Mức Log:</label>
+                                            <select v-model="backupSettings.log_level" class="w-full px-2.5 py-1.5 rounded-lg bg-canvas border border-default text-slate-100">
+                                                <option value="INFO">INFO</option>
+                                                <option value="DEBUG">DEBUG</option>
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label class="text-slate-300 block mb-1">Telegram Queue:</label>
+                                            <select v-model="backupSettings.notify_telegram_mode" class="w-full px-2.5 py-1.5 rounded-lg bg-canvas border border-default text-slate-100">
+                                                <option value="all">Mọi lần chạy</option>
+                                                <option value="failed_only">Chỉ khi có lỗi</option>
+                                                <option value="none">Tắt</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="flex justify-end">
+                                <button @click="saveBackupSettings" :disabled="savingBackupSettings"
+                                    class="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs shadow-lg transition disabled:opacity-60">
+                                    {{ savingBackupSettings ? 'Đang Lưu...' : '💾 Lưu Cấu Hình Settings' }}
+                                </button>
+                            </div>
+                        </div>
                     </div>
 
                     <!-- ========================================== -->
-                    <!-- MODAL 1: TẠO BẢN SAO LƯU MỚI               -->
+                    <!-- MODAL 1: TẠO BẢN SAO LƯU THỦ CÔNG          -->
                     <!-- ========================================== -->
                     <div v-if="showCreateBackupModal" class="fixed inset-0 z-modal flex items-center justify-center bg-black/65 backdrop-blur-xs p-4">
                         <div class="bg-surface rounded-xl border border-default w-full max-w-md p-5 shadow-2xl text-xs space-y-4">
                             <div class="flex items-center justify-between border-b border-default pb-3">
-                                <h3 class="text-sm font-bold text-white flex items-center gap-2">
-                                    <span>➕ Tạo Bản Sao Lưu Website</span>
-                                </h3>
+                                <h3 class="text-sm font-bold text-white">➕ Tạo Bản Sao Lưu Website</h3>
                                 <button @click="showCreateBackupModal = false" class="text-slate-400 hover:text-white text-base">✕</button>
                             </div>
                             <div class="space-y-3">
-                                <div>
-                                    <label class="text-slate-300 font-medium block mb-1">Website Cần Sao Lưu:</label>
-                                    <select v-model="newBackupForm.domain_id" :disabled="isWebUser"
-                                        class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs focus:outline-none focus:border-blue-500 disabled:opacity-70">
-                                        <option v-if="isWebUser" :value="currentUser.web_domain_id">{{ currentUser.domain_name }}</option>
-                                        <option v-else v-for="d in domains" :key="d.id" :value="d.id">{{ d.domain_name }}</option>
+                                <div v-if="!isWebUser">
+                                    <label class="text-slate-300 font-medium block mb-1">Chọn Website:</label>
+                                    <select v-model="newBackupForm.domain_id" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs">
+                                        <option v-for="d in domains" :key="d.id" :value="d.id">{{ d.domain_name }}</option>
                                     </select>
                                 </div>
-
                                 <div>
                                     <label class="text-slate-300 font-medium block mb-1">Chế Độ Sao Lưu:</label>
-                                    <div class="grid grid-cols-2 gap-2">
-                                        <button type="button" @click="newBackupForm.backup_mode = 'full'"
-                                            :class="newBackupForm.backup_mode === 'full' ? 'p-2.5 rounded-lg bg-emerald-600/20 border border-emerald-500 text-emerald-300 text-left' : 'p-2.5 rounded-lg bg-canvas border border-default text-slate-400 hover:border-slate-600 text-left'">
-                                            <div class="font-bold">Toàn bộ (Full)</div>
-                                            <div class="text-[10.5px] opacity-80 mt-0.5">Đóng gói 1 bản đầy đủ độc lập</div>
-                                        </button>
-                                        <button type="button" @click="newBackupForm.backup_mode = 'incremental'"
-                                            :class="newBackupForm.backup_mode === 'incremental' ? 'p-2.5 rounded-lg bg-violet-600/20 border border-violet-500 text-violet-300 text-left' : 'p-2.5 rounded-lg bg-canvas border border-default text-slate-400 hover:border-slate-600 text-left'">
-                                            <div class="font-bold">Lũy tiến (Incremental)</div>
-                                            <div class="text-[10.5px] opacity-80 mt-0.5">Chỉ lưu file thay đổi, siêu nhẹ</div>
-                                        </button>
-                                    </div>
-                                </div>
-
-                                <div v-if="newBackupForm.backup_mode === 'incremental'" class="bg-violet-950/25 border border-violet-500/30 rounded-lg p-3 space-y-1.5">
-                                    <label class="text-violet-200 font-medium block">Số phiên bản lũy tiến tối đa trước khi tạo bản Full mới:</label>
-                                    <input type="number" v-model.number="newBackupForm.max_incremental_versions" min="1" max="100"
-                                        class="w-full px-3 py-1.5 rounded-lg bg-canvas border border-violet-500/40 text-slate-100 text-xs font-mono focus:outline-none">
-                                    <p class="text-[10.5px] text-slate-400">Ví dụ: đặt <b>6</b> → sau 1 bản Full và 6 bản Lũy tiến, lần thứ 7 hệ thống tự động tạo 1 bản Full hoàn thiện mới.</p>
-                                </div>
-
-                                <div>
-                                    <label class="text-slate-300 font-medium block mb-1">Nơi Lưu Trữ (Destination):</label>
-                                    <select v-model="newBackupForm.destination_id"
-                                        class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs focus:outline-none focus:border-blue-500">
-                                        <option :value="0">{{ currentUser.role === 'admin' ? '💾 Lưu cục bộ máy chủ (/opt/presspanel/data/backups)' : '💾 Lưu cục bộ tài khoản (/home/{user}/backups)' }}</option>
-                                        <option v-for="dest in backupDestinations" :key="dest.id" :value="dest.id">
-                                            ☁️ {{ dest.name }} (Google Drive)
-                                        </option>
+                                    <select v-model="newBackupForm.backup_mode" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs">
+                                        <option value="full">Full Backup (Toàn bộ)</option>
+                                        <option value="incremental">Incremental (Lũy tiến)</option>
                                     </select>
+                                </div>
+                                <div v-if="newBackupForm.backup_mode === 'incremental'">
+                                    <label class="text-slate-300 font-medium block mb-1">Số phiên bản lũy tiến tối đa:</label>
+                                    <input type="number" v-model.number="newBackupForm.max_incremental_versions" min="1" max="100"
+                                        class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs font-mono">
+                                </div>
+                                <div>
+                                    <label class="text-slate-300 font-medium block mb-1">Chọn Nơi Lưu Trữ (Có thể chọn nhiều):</label>
+                                    <div class="space-y-1.5 max-h-36 overflow-y-auto bg-canvas p-2.5 rounded-lg border border-default">
+                                        <label class="flex items-center gap-2 text-slate-200 cursor-pointer">
+                                            <input type="checkbox" :value="0" v-model="newBackupForm.destination_ids" class="accent-blue-500">
+                                            <span>💾 Local Server Storage</span>
+                                        </label>
+                                        <label v-for="dest in backupDestinations" :key="dest.id" class="flex items-center gap-2 text-slate-200 cursor-pointer">
+                                            <input type="checkbox" :value="dest.id" v-model="newBackupForm.destination_ids" class="accent-blue-500">
+                                            <span>☁️ {{ dest.name }} ({{ dest.storage_type.toUpperCase() }})</span>
+                                        </label>
+                                    </div>
                                 </div>
                             </div>
                             <div class="flex items-center justify-end gap-2 pt-2 border-t border-default">
-                                <button type="button" @click="showCreateBackupModal = false" class="px-3.5 py-1.5 rounded-lg bg-surface text-slate-300 hover:bg-surface transition font-medium">Hủy</button>
+                                <button type="button" @click="showCreateBackupModal = false" class="px-3.5 py-1.5 rounded-lg bg-surface text-slate-300 font-medium">Hủy</button>
                                 <button type="button" @click="submitCreateBackup" :disabled="creatingBackup"
-                                    class="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition shadow-sm disabled:opacity-60">
-                                    <span>{{ creatingBackup ? 'Đang Nén & Sao Lưu...' : 'Bắt Đầu Sao Lưu' }}</span>
+                                    class="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium shadow-sm disabled:opacity-60">
+                                    {{ creatingBackup ? 'Đang Đưa Vào Queue...' : 'Bắt Đầu Sao Lưu' }}
                                 </button>
                             </div>
                         </div>
                     </div>
 
                     <!-- ========================================== -->
-                    <!-- MODAL 1.5: CHOOSE OTHER BACKUP             -->
-                    <!-- ========================================== -->
-                    <div v-if="showChooseBackupModal" class="fixed inset-0 z-modal flex items-center justify-center bg-black/65 backdrop-blur-xs p-4">
-                        <div class="bg-surface rounded-xl border border-default w-full max-w-md p-4 shadow-2xl text-xs space-y-3">
-                            <div class="flex items-center justify-between border-b border-default pb-2.5">
-                                <h3 class="text-sm font-bold text-white">🕒 Chọn Mốc Thời Gian Backup Khác</h3>
-                                <button @click="showChooseBackupModal = false" class="text-slate-400 hover:text-white text-base">✕</button>
-                            </div>
-                            <div class="max-h-72 overflow-y-auto space-y-1.5">
-                                <button v-for="cb in getDomainBackups(chooseBackupDomainId)" :key="cb.id"
-                                    @click="selectedSnapshotId = cb.id; selectedBackupItemKeys = []; showChooseBackupModal = false;"
-                                    :class="selectedSnapshotId === cb.id ? 'w-full text-left p-2.5 rounded-lg bg-orange-600/20 border border-orange-500 text-orange-200' : 'w-full text-left p-2.5 rounded-lg bg-canvas border border-default text-slate-300 hover:border-slate-600'">
-                                    <div class="flex items-center justify-between font-semibold">
-                                        <span>{{ cb.created_at }}</span>
-                                        <span class="font-mono text-[11px]">{{ cb.file_size_mb }} MB</span>
-                                    </div>
-                                    <div class="text-[10.5px] text-slate-400 mt-0.5">
-                                        {{ cb.backup_type === 'incremental' ? ('Lũy tiến #' + cb.inc_index) : 'FULL' }} · {{ cb.destination_name }}
-                                    </div>
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- ========================================== -->
-                    <!-- MODAL 2: JETBACKUP GRANULAR RESTORE WIZARD -->
+                    <!-- MODAL 2: GRANULAR RESTORE + CHỌN HOSTING USER -->
                     <!-- ========================================== -->
                     <div v-if="showRestoreModal" class="fixed inset-0 z-modal flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
                         <div class="bg-surface rounded-xl border border-default w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl text-xs">
                             <div class="flex items-center justify-between border-b border-default p-4">
                                 <div>
-                                    <h3 class="text-sm font-bold text-white flex items-center gap-2">
-                                        <span>🔄 Khôi Phục Bản Sao Lưu (Granular Restore)</span>
-                                    </h3>
+                                    <h3 class="text-sm font-bold text-white">🔄 Khôi Phục Bản Sao Lưu (Granular Restore)</h3>
                                     <p class="text-[11px] text-slate-400 mt-0.5" v-if="restoreTargetBackup">
                                         Website: <b class="text-emerald-400">{{ restoreTargetBackup.domain_name }}</b> ·
                                         Thời điểm: <span class="text-slate-300">{{ restoreTargetBackup.created_at }}</span> ·
@@ -404,6 +780,17 @@
                                     Đang đọc cấu trúc bản sao lưu (Manifest)...
                                 </div>
                                 <template v-else>
+                                    <!-- Chọn Hosting User đích (Admin only) -->
+                                    <div v-if="currentUser.role === 'admin'" class="p-3 rounded-lg bg-indigo-950/25 border border-indigo-500/35 space-y-1.5">
+                                        <label class="font-bold text-indigo-200 block">👤 Hosting User Đích (Owner quản lý website sau khôi phục):</label>
+                                        <select v-model="restoreForm.target_user_id" class="w-full px-3 py-1.5 rounded-lg bg-canvas border border-indigo-500/40 text-slate-100 text-xs">
+                                            <option v-for="hu in backupHostingUsers" :key="hu.id" :value="hu.id">{{ hu.username }} ({{ hu.role }})</option>
+                                        </select>
+                                        <p class="text-[10.5px] text-slate-400">
+                                            Nếu website đã bị xóa hoặc từ server khác, hệ thống sẽ tự tái tạo đầy đủ (Linux user, VHost, SSL, DB, cgroup) và gán cho Hosting User này.
+                                        </p>
+                                    </div>
+
                                     <!-- Chuỗi Incremental nếu đây là bản lũy tiến -->
                                     <div v-if="restoreChainSteps.length > 1" class="p-3 rounded-lg bg-violet-950/30 border border-violet-500/30 text-[11px] text-violet-200">
                                         <div class="font-bold mb-1">🔗 Bản sao lưu Lũy tiến — Hệ thống tự động ghép {{ restoreChainSteps.length }} mốc:</div>
@@ -432,38 +819,32 @@
                                         <span class="text-[11px] text-amber-400">⚠️ Các thành phần được chọn sẽ ghi đè dữ liệu hiện tại</span>
                                     </div>
 
-                                    <!-- 1. Cấu hình gói (Chỉ Admin) -->
                                     <label v-if="currentUser.role === 'admin'" class="flex items-start gap-3 p-3 rounded-lg bg-surface border border-default hover:border-blue-500/40 cursor-pointer">
                                         <input type="checkbox" v-model="restoreForm.package_config" class="mt-0.5 rounded accent-blue-500">
                                         <div class="flex-1">
-                                            <div class="font-bold text-slate-100">⚙️ Cấu hình Gói & Giới hạn Tài nguyên (Package Config)</div>
+                                            <div class="font-bold text-slate-100">⚙️ Cấu hình Gói &amp; Giới hạn Tài nguyên</div>
                                             <div class="text-[11px] text-slate-400 mt-0.5">
                                                 Gói: <b class="text-slate-200">{{ restoreManifest?.components?.package_config?.package_name || 'Mặc định' }}</b>
-                                                <span v-if="restoreManifest?.components?.package_config?.mem_mb"> · RAM: {{ restoreManifest.components.package_config.mem_mb }}MB</span>
-                                                <span v-if="restoreManifest?.components?.package_config?.disk_mb"> · Disk: {{ restoreManifest.components.package_config.disk_mb }}MB</span>
                                             </div>
                                         </div>
                                     </label>
 
-                                    <!-- 2. Cấu hình tên miền (Chỉ Admin) -->
                                     <label v-if="currentUser.role === 'admin'" class="flex items-start gap-3 p-3 rounded-lg bg-surface border border-default hover:border-blue-500/40 cursor-pointer">
                                         <input type="checkbox" v-model="restoreForm.domain_config" class="mt-0.5 rounded accent-blue-500">
                                         <div class="flex-1">
-                                            <div class="font-bold text-slate-100">🌐 Cấu hình Tên miền, PHP & VHost (Domain Config)</div>
+                                            <div class="font-bold text-slate-100">🌐 Cấu hình Tên miền, PHP &amp; VHost</div>
                                             <div class="text-[11px] text-slate-400 mt-0.5">
                                                 Webserver: <b class="text-slate-200 uppercase">{{ restoreManifest?.components?.domain_config?.webserver || 'OLS' }}</b> ·
-                                                PHP: <b class="text-sky-300">{{ restoreManifest?.components?.domain_config?.php_version || '8.2' }}</b> ·
-                                                php.ini, LSAPI/FPM, disable_functions & cấu hình VHost.
+                                                PHP: <b class="text-sky-300">{{ restoreManifest?.components?.domain_config?.php_version || '8.2' }}</b>
                                             </div>
                                         </div>
                                     </label>
 
-                                    <!-- 3. Mã nguồn & Tệp tin (Files) -->
                                     <div class="p-3 rounded-lg bg-surface border border-default space-y-2.5">
                                         <label class="flex items-start gap-3 cursor-pointer">
                                             <input type="checkbox" v-model="restoreForm.files" class="mt-0.5 rounded accent-blue-500">
                                             <div class="flex-1">
-                                                <div class="font-bold text-slate-100">📁 Mã nguồn & Tệp tin (Document Root Files)</div>
+                                                <div class="font-bold text-slate-100">📁 Mã nguồn &amp; Tệp tin (Document Root)</div>
                                                 <div class="text-[11px] text-slate-400 mt-0.5 font-mono truncate">
                                                     {{ restoreManifest?.components?.files?.document_root || 'Thư mục gốc website' }}
                                                 </div>
@@ -481,24 +862,19 @@
                                                     <span>Chọn từng thư mục / tệp cụ thể</span>
                                                 </label>
                                             </div>
-
                                             <label v-if="restoreForm.files_mode === 'all'" class="flex items-center gap-2 text-[11px] text-amber-300 cursor-pointer">
                                                 <input type="checkbox" v-model="restoreForm.clean_files" class="accent-amber-500">
-                                                <span>Dọn sạch file thừa không có trong bản backup trước khi giải nén (Clean Restore)</span>
+                                                <span>Dọn sạch file thừa trước khi giải nén (Clean Restore)</span>
                                             </label>
-
                                             <div v-if="restoreForm.files_mode === 'selected'" class="space-y-2">
-                                                <!-- Breadcrumb điều hướng thư mục cấp sâu -->
                                                 <div class="flex flex-wrap items-center gap-1.5 bg-surface px-2.5 py-1.5 rounded border border-default text-[11px]">
                                                     <button type="button" @click="browseBackupFiles('')" class="text-sky-400 hover:underline font-semibold">🏠 /</button>
-                                                    <template v-for="(seg, idx) in restoreBrowseSegments" :key="seg.path">
+                                                    <template v-for="seg in restoreBrowseSegments" :key="seg.path">
                                                         <span class="text-slate-600">/</span>
                                                         <button type="button" @click="browseBackupFiles(seg.path)" class="text-sky-300 hover:underline font-mono">{{ seg.name }}</button>
                                                     </template>
                                                     <span v-if="loadingRestoreFiles" class="ml-auto text-amber-400 animate-pulse">Đang tải...</span>
                                                 </div>
-
-                                                <!-- Danh sách thư mục / tệp ở cấp hiện tại -->
                                                 <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-1.5 max-h-48 overflow-y-auto bg-surface p-2 rounded border border-default">
                                                     <div v-for="entry in restoreBrowseEntries" :key="entry.path"
                                                         class="flex items-center justify-between gap-1.5 px-1.5 py-1 rounded hover:bg-surface text-[11px] text-slate-300">
@@ -508,223 +884,228 @@
                                                             <span v-else class="truncate text-amber-300 font-medium">📁 {{ entry.name }}</span>
                                                         </label>
                                                         <button v-if="entry.is_dir" type="button" @click="browseBackupFiles(entry.path)"
-                                                            class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-sky-600/30 text-sky-300 text-[10px] shrink-0" title="Mở thư mục này">
-                                                            Mở →
-                                                        </button>
-                                                    </div>
-                                                    <div v-if="!loadingRestoreFiles && restoreBrowseEntries.length === 0" class="col-span-full py-3 text-center text-slate-500 text-[11px]">
-                                                        Thư mục trống
+                                                            class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-sky-600/30 text-sky-300 text-[10px] shrink-0">Mở →</button>
                                                     </div>
                                                 </div>
-
-                                                <!-- Các đường dẫn đã chọn -->
                                                 <div v-if="restoreForm.selected_paths.length > 0" class="flex flex-wrap gap-1.5 pt-1">
                                                     <span v-for="sp in restoreForm.selected_paths" :key="sp"
                                                         class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-600/20 border border-blue-500/40 text-blue-300 font-mono text-[10.5px]">
                                                         <span>/{{ sp }}</span>
-                                                        <button type="button" @click="removeSelectedRestorePath(sp)" class="text-rose-400 hover:text-rose-200 font-bold">✕</button>
+                                                        <button type="button" @click="removeSelectedRestorePath(sp)" class="text-rose-400 font-bold">✕</button>
                                                     </span>
                                                 </div>
                                             </div>
                                         </div>
                                     </div>
 
-                                    <!-- 4. Cơ sở dữ liệu (Databases) -->
                                     <div class="p-3 rounded-lg bg-surface border border-default space-y-2">
                                         <label class="flex items-start gap-3 cursor-pointer">
                                             <input type="checkbox" v-model="restoreForm.databases" :disabled="(restoreManifest?.components?.databases || []).length === 0" class="mt-0.5 rounded accent-blue-500">
                                             <div class="flex-1">
                                                 <div class="font-bold text-slate-100">🗄️ Cơ sở dữ liệu (MySQL / MariaDB)</div>
                                                 <div class="text-[11px] text-slate-400 mt-0.5">
-                                                    <span v-if="(restoreManifest?.components?.databases || []).length > 0">
-                                                        Tìm thấy {{ restoreManifest.components.databases.length }} cơ sở dữ liệu — chọn từng DB muốn khôi phục:
-                                                    </span>
-                                                    <span v-else class="text-slate-500">Không có cơ sở dữ liệu nào trong bản sao lưu này.</span>
+                                                    {{ (restoreManifest?.components?.databases || []).length > 0 ? ('Tìm thấy ' + restoreManifest.components.databases.length + ' cơ sở dữ liệu') : 'Không có cơ sở dữ liệu.' }}
                                                 </div>
                                             </div>
                                         </label>
-
                                         <div v-if="restoreForm.databases && (restoreManifest?.components?.databases || []).length > 0" class="pl-6 space-y-1.5 border-t border-default pt-2">
                                             <label v-for="dbItem in restoreManifest.components.databases" :key="dbItem.name"
-                                                class="flex items-center justify-between p-1.5 rounded bg-surface border border-default cursor-pointer hover:border-amber-500/40">
+                                                class="flex items-center justify-between p-1.5 rounded bg-surface border border-default cursor-pointer">
                                                 <div class="flex items-center gap-2">
                                                     <input type="checkbox" :value="dbItem.name" v-model="restoreForm.selected_databases" class="accent-amber-500">
                                                     <span class="font-mono text-amber-300 font-medium">{{ dbItem.name }}</span>
                                                 </div>
-                                                <span class="text-[10.5px] text-slate-500 font-mono">{{ ((dbItem.size_bytes || 0) / 1024).toFixed(1) }} KB (gz)</span>
+                                                <span class="text-[10.5px] text-slate-500 font-mono">{{ ((dbItem.size_bytes || 0) / 1024).toFixed(1) }} KB</span>
                                             </label>
                                         </div>
                                     </div>
 
-                                    <!-- 4.1. Người dùng CSDL (Database Users) -->
                                     <div class="p-3 rounded-lg bg-surface border border-default space-y-2">
                                         <label class="flex items-start gap-3 cursor-pointer">
                                             <input type="checkbox" v-model="restoreForm.db_users" :disabled="(restoreManifest?.components?.db_users || []).length === 0" class="mt-0.5 rounded accent-blue-500">
                                             <div class="flex-1">
-                                                <div class="font-bold text-slate-100">👤 Người dùng CSDL (Database Users &amp; Password cũ)</div>
-                                                <div class="text-[11px] text-slate-400 mt-0.5">
-                                                    <span v-if="(restoreManifest?.components?.db_users || []).length > 0">
-                                                        Tìm thấy {{ restoreManifest.components.db_users.length }} DB User — khôi phục đúng mật khẩu &amp; quyền cũ:
-                                                    </span>
-                                                    <span v-else class="text-slate-500">Không có DB User trong bản sao lưu này.</span>
-                                                </div>
+                                                <div class="font-bold text-slate-100">👤 Người dùng CSDL (Database Users)</div>
                                             </div>
                                         </label>
-
                                         <div v-if="restoreForm.db_users && (restoreManifest?.components?.db_users || []).length > 0" class="pl-6 space-y-1.5 border-t border-default pt-2">
                                             <label v-for="uItem in restoreManifest.components.db_users" :key="uItem.username"
-                                                class="flex items-center justify-between p-1.5 rounded bg-surface border border-default cursor-pointer hover:border-sky-500/40">
+                                                class="flex items-center justify-between p-1.5 rounded bg-surface border border-default cursor-pointer">
                                                 <div class="flex items-center gap-2">
                                                     <input type="checkbox" :value="uItem.username" v-model="restoreForm.selected_db_users" class="accent-sky-500">
                                                     <span class="font-mono text-sky-300 font-medium">{{ uItem.username }}@{{ uItem.host || 'localhost' }}</span>
                                                 </div>
-                                                <span class="text-[10.5px] text-slate-400 font-mono truncate max-w-[200px]">{{ (uItem.databases || []).join(', ') }}</span>
+                                                <span class="text-[10.5px] text-slate-400 font-mono">{{ (uItem.databases || []).join(', ') }}</span>
                                             </label>
                                         </div>
                                     </div>
 
-                                    <!-- 4.2. Chứng chỉ SSL (Chỉ Admin) -->
-                                    <label v-if="currentUser.role === 'admin'" class="flex items-start gap-3 p-3 rounded-lg bg-surface border border-default hover:border-blue-500/40 cursor-pointer">
+                                    <label v-if="currentUser.role === 'admin'" class="flex items-start gap-3 p-3 rounded-lg bg-surface border border-default cursor-pointer">
                                         <input type="checkbox" v-model="restoreForm.certificates" :disabled="!restoreManifest?.components?.certificates?.available" class="mt-0.5 rounded accent-blue-500">
                                         <div class="flex-1">
-                                            <div class="font-bold text-slate-100">🔒 Chứng chỉ SSL (SSL Certificate)</div>
-                                            <div class="text-[11px] text-slate-400 mt-0.5">
-                                                {{ restoreManifest?.components?.certificates?.available ? ('Khôi phục ' + (restoreManifest.components.certificates.provider || 'SSL') + ' cho ' + (restoreManifest.components.certificates.domain || '')) : 'Không có chứng chỉ SSL trong bản sao lưu.' }}
-                                            </div>
+                                            <div class="font-bold text-slate-100">🔒 Chứng chỉ SSL</div>
                                         </div>
                                     </label>
 
-                                    <!-- 5. Cronjobs -->
-                                    <label class="flex items-start gap-3 p-3 rounded-lg bg-surface border border-default hover:border-blue-500/40 cursor-pointer">
+                                    <label class="flex items-start gap-3 p-3 rounded-lg bg-surface border border-default cursor-pointer">
                                         <input type="checkbox" v-model="restoreForm.crons" :disabled="!restoreManifest?.components?.crons?.available" class="mt-0.5 rounded accent-blue-500">
                                         <div class="flex-1">
-                                            <div class="font-bold text-slate-100">⏰ Tác vụ định kỳ (Cronjobs)</div>
-                                            <div class="text-[11px] text-slate-400 mt-0.5">
-                                                {{ restoreManifest?.components?.crons?.available ? (restoreManifest.components.crons.count + ' cronjob sẽ được khôi phục.') : 'Không có cronjob trong bản sao lưu.' }}
-                                            </div>
+                                            <div class="font-bold text-slate-100">⏰ Cronjobs ({{ restoreManifest?.components?.crons?.count || 0 }})</div>
                                         </div>
                                     </label>
                                 </template>
                             </div>
 
                             <div class="flex items-center justify-end gap-2 p-4 border-t border-default">
-                                <button type="button" @click="showRestoreModal = false" class="px-3.5 py-1.5 rounded-lg bg-surface text-slate-300 hover:bg-surface transition font-medium">Hủy</button>
+                                <button type="button" @click="showRestoreModal = false" class="px-3.5 py-1.5 rounded-lg bg-surface text-slate-300 font-medium">Hủy</button>
                                 <button type="button" @click="submitGranularRestore" :disabled="restoringBackup || loadingRestoreManifest"
-                                    class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold transition shadow-sm disabled:opacity-60">
-                                    <span>{{ restoringBackup ? 'Đang Khôi Phục...' : 'Bắt Đầu Khôi Phục' }}</span>
+                                    class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold shadow-sm disabled:opacity-60">
+                                    {{ restoringBackup ? 'Đang Đưa Vào Queue...' : 'Bắt Đầu Khôi Phục' }}
                                 </button>
                             </div>
                         </div>
                     </div>
 
                     <!-- ========================================== -->
-                    <!-- MODAL 3: THÊM DESTINATION (GOOGLE DRIVE)   -->
+                    <!-- MODAL 3: THÊM / SỬA DESTINATION (ĐA ĐÍCH)  -->
                     <!-- ========================================== -->
                     <div v-if="showAddDestModal" class="fixed inset-0 z-modal flex items-center justify-center bg-black/65 backdrop-blur-xs p-4">
                         <div class="bg-surface rounded-xl border border-default w-full max-w-lg max-h-[90vh] flex flex-col shadow-2xl text-xs">
                             <div class="flex items-center justify-between border-b border-default p-4">
-                                <h3 class="text-sm font-bold text-white flex items-center gap-2">
-                                    <span>☁️ Kết Nối Kho Lưu Trữ Google Drive</span>
-                                </h3>
+                                <h3 class="text-sm font-bold text-white">☁️ {{ destEditId ? 'Cập Nhật Destination' : 'Thêm Điểm Lưu Trữ (Destination)' }}</h3>
                                 <button @click="showAddDestModal = false" class="text-slate-400 hover:text-white text-base">✕</button>
                             </div>
                             <div class="p-4 overflow-y-auto space-y-3 flex-1">
                                 <div class="grid grid-cols-2 gap-3">
                                     <div>
                                         <label class="text-slate-300 font-medium block mb-1">Tên Điểm Lưu Trữ:</label>
-                                        <input type="text" v-model="destForm.name" placeholder="VD: Google Drive Công Ty"
-                                            class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs focus:outline-none focus:border-blue-500">
+                                        <input type="text" v-model="destForm.name" placeholder="VD: Cloudflare R2 / SFTP Offsite"
+                                            class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs">
                                     </div>
                                     <div>
                                         <label class="text-slate-300 font-medium block mb-1">Loại Destination:</label>
-                                        <select v-model="destForm.storage_type" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs focus:outline-none focus:border-blue-500">
-                                            <option value="gdrive">Google Drive (Hỗ trợ đầy đủ)</option>
-                                            <option value="s3" disabled>AWS S3 / Cloudflare R2 (Sắp hỗ trợ)</option>
-                                            <option value="ftp" disabled>FTP / SFTP Server (Sắp hỗ trợ)</option>
+                                        <select v-model="destForm.storage_type" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs">
+                                            <option value="gdrive">Google Drive</option>
+                                            <option value="local">Local (Custom Path / Ổ gắn ngoài)</option>
+                                            <option value="s3">AWS S3 / S3 Compatible</option>
+                                            <option value="r2">Cloudflare R2</option>
+                                            <option value="wasabi">Wasabi</option>
+                                            <option value="minio">MinIO</option>
+                                            <option value="b2">Backblaze B2</option>
+                                            <option value="sftp">SFTP / SSH</option>
+                                            <option value="ftp">FTP</option>
+                                            <option value="ftps">FTPS (Explicit TLS)</option>
+                                            <option value="webdav">WebDAV</option>
+                                            <option value="onedrive">Microsoft OneDrive</option>
+                                            <option value="dropbox">Dropbox</option>
                                         </select>
                                     </div>
                                 </div>
 
-                                <div>
-                                    <label class="text-slate-300 font-medium block mb-1">Phương Thức Xác Thực Google Drive:</label>
+                                <!-- Local -->
+                                <div v-if="destForm.storage_type === 'local'">
+                                    <label class="text-slate-300 font-medium block mb-1">Đường dẫn thư mục cục bộ:</label>
+                                    <input type="text" v-model="destForm.local_path" placeholder="/mnt/backup_drive"
+                                        class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
+                                </div>
+
+                                <!-- Google Drive -->
+                                <template v-else-if="destForm.storage_type === 'gdrive'">
                                     <div class="grid grid-cols-2 gap-2">
                                         <button type="button" @click="destForm.auth_mode = 'oauth2'"
                                             :class="destForm.auth_mode === 'oauth2' ? 'p-2 rounded-lg bg-sky-600/20 border border-sky-500 text-sky-300 font-semibold' : 'p-2 rounded-lg bg-canvas border border-default text-slate-400'">
-                                            OAuth2 Refresh Token (Cá nhân / Workspace)
+                                            OAuth2 Refresh Token
                                         </button>
                                         <button type="button" @click="destForm.auth_mode = 'service_account'"
                                             :class="destForm.auth_mode === 'service_account' ? 'p-2 rounded-lg bg-sky-600/20 border border-sky-500 text-sky-300 font-semibold' : 'p-2 rounded-lg bg-canvas border border-default text-slate-400'">
-                                            Service Account JSON (Shared Drive)
+                                            Service Account JSON
                                         </button>
                                     </div>
-                                </div>
-
-                                <template v-if="destForm.auth_mode === 'oauth2'">
-                                    <div>
-                                        <label class="text-slate-300 font-medium block mb-1">OAuth2 Client ID:</label>
-                                        <input type="text" v-model="destForm.client_id" placeholder="xxxx.apps.googleusercontent.com"
-                                            class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs font-mono focus:outline-none focus:border-blue-500">
-                                    </div>
-                                    <div>
-                                        <label class="text-slate-300 font-medium block mb-1">OAuth2 Client Secret:</label>
-                                        <input type="password" v-model="destForm.client_secret" placeholder="GOCSPX-..."
-                                            class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs font-mono focus:outline-none focus:border-blue-500">
-                                    </div>
-
-                                    <!-- Lấy nhanh Refresh Token kiểu aaPanel -->
-                                    <div class="p-3 rounded-lg bg-sky-950/25 border border-sky-500/30 space-y-2.5">
-                                        <div class="flex items-center justify-between gap-2">
-                                            <span class="font-bold text-sky-300">⚡ Lấy nhanh Refresh Token (kiểu aaPanel)</span>
-                                            <button type="button" @click="generateGdriveAuthUrl"
-                                                class="px-2.5 py-1 rounded-md bg-sky-600 hover:bg-sky-500 text-white font-semibold transition">
-                                                🔗 Mở Link Đăng Nhập Google
-                                            </button>
+                                    <template v-if="destForm.auth_mode === 'oauth2'">
+                                        <input type="text" v-model="destForm.client_id" placeholder="OAuth2 Client ID" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
+                                        <input type="password" v-model="destForm.client_secret" placeholder="OAuth2 Client Secret" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
+                                        <div class="p-3 rounded-lg bg-sky-950/25 border border-sky-500/30 space-y-2">
+                                            <div class="flex items-center justify-between">
+                                                <span class="font-bold text-sky-300">⚡ Lấy nhanh Refresh Token</span>
+                                                <button type="button" @click="generateGdriveAuthUrl" class="px-2.5 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white font-semibold">🔗 Mở Link Google</button>
+                                            </div>
+                                            <div class="flex gap-2">
+                                                <input type="text" v-model="gdriveAuthCodeInput" placeholder="Dán URL http://localhost/?code=... hoặc mã code" class="flex-1 px-2.5 py-1.5 rounded-lg bg-canvas border border-default text-slate-200 font-mono text-[11px]">
+                                                <button type="button" @click="exchangeGdriveAuthCode" :disabled="exchangingGdriveCode" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold">Lấy Token</button>
+                                            </div>
                                         </div>
-                                        <div v-if="gdriveAuthUrl" class="text-[10.5px] text-slate-300 space-y-1">
-                                            <div class="text-slate-400">Nếu trình duyệt không tự mở, hãy copy link sau:</div>
-                                            <input type="text" :value="gdriveAuthUrl" readonly @click="$event.target.select()"
-                                                class="w-full px-2 py-1 rounded bg-surface border border-default text-sky-300 font-mono text-[10px]">
-                                        </div>
-                                        <div class="text-[10.5px] text-slate-400 leading-relaxed">
-                                            1. Tạo OAuth Client loại <b>Desktop app</b> trên Google Cloud Console (bật Google Drive API).<br>
-                                            2. Nhập Client ID &amp; Secret ở trên rồi bấm <b>Mở Link Đăng Nhập Google</b> → bấm <b>Allow</b>.<br>
-                                            3. Trình duyệt chuyển về <code>http://localhost/?code=...</code> → copy <b>toàn bộ URL trên thanh địa chỉ</b> dán vào ô dưới đây:
-                                        </div>
-                                        <div class="flex gap-2">
-                                            <input type="text" v-model="gdriveAuthCodeInput" placeholder="Dán URL http://localhost/?code=4/0A... hoặc mã code"
-                                                class="flex-1 px-2.5 py-1.5 rounded-lg bg-canvas border border-default text-slate-200 text-[11px] font-mono focus:outline-none focus:border-sky-500">
-                                            <button type="button" @click="exchangeGdriveAuthCode" :disabled="exchangingGdriveCode"
-                                                class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold whitespace-nowrap transition disabled:opacity-60">
-                                                {{ exchangingGdriveCode ? 'Đang đổi...' : 'Lấy Token' }}
-                                            </button>
-                                        </div>
-                                    </div>
-
-                                    <div>
-                                        <label class="text-slate-300 font-medium block mb-1">OAuth2 Refresh Token:</label>
-                                        <input type="password" v-model="destForm.refresh_token" placeholder="1//0g... (tự điền sau khi bấm Lấy Token)"
-                                            class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs font-mono focus:outline-none focus:border-blue-500">
-                                    </div>
+                                        <input type="password" v-model="destForm.refresh_token" placeholder="OAuth2 Refresh Token" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
+                                    </template>
+                                    <template v-else>
+                                        <textarea v-model="destForm.service_account_json" rows="4" placeholder='{"type": "service_account", ...}' class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono text-[11px]"></textarea>
+                                    </template>
+                                    <input type="text" v-model="destForm.folder_id" placeholder="Google Drive Folder ID (tùy chọn)" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
                                 </template>
 
+                                <!-- S3 / R2 / Wasabi / MinIO / B2 -->
+                                <template v-else-if="['s3','r2','wasabi','minio','b2'].includes(destForm.storage_type)">
+                                    <div class="grid grid-cols-2 gap-3">
+                                        <div>
+                                            <label class="text-slate-300 block mb-1">Bucket Name:</label>
+                                            <input type="text" v-model="destForm.bucket" placeholder="my-backups" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
+                                        </div>
+                                        <div>
+                                            <label class="text-slate-300 block mb-1">Region:</label>
+                                            <input type="text" v-model="destForm.region" placeholder="auto / us-east-1" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <label class="text-slate-300 block mb-1">Endpoint URL (Bắt buộc với R2/MinIO/Wasabi):</label>
+                                        <input type="text" v-model="destForm.endpoint" placeholder="https://xxxx.r2.cloudflarestorage.com" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
+                                    </div>
+                                    <div class="grid grid-cols-2 gap-3">
+                                        <input type="text" v-model="destForm.access_key" placeholder="Access Key ID / B2 Account" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
+                                        <input type="password" v-model="destForm.secret_key" placeholder="Secret Access Key" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
+                                    </div>
+                                    <input type="text" v-model="destForm.base_path" placeholder="Thư mục gốc trên Bucket (VD: PressPanel)" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
+                                </template>
+
+                                <!-- FTP / FTPS / SFTP / SSH -->
+                                <template v-else-if="['ftp','ftps','sftp','ssh'].includes(destForm.storage_type)">
+                                    <div class="grid grid-cols-3 gap-2">
+                                        <div class="col-span-2">
+                                            <label class="text-slate-300 block mb-1">Host / IP:</label>
+                                            <input type="text" v-model="destForm.host" placeholder="backup.example.com" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
+                                        </div>
+                                        <div>
+                                            <label class="text-slate-300 block mb-1">Port:</label>
+                                            <input type="number" v-model.number="destForm.port" :placeholder="destForm.storage_type.startsWith('ftp') ? '21' : '22'" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
+                                        </div>
+                                    </div>
+                                    <div class="grid grid-cols-2 gap-3">
+                                        <input type="text" v-model="destForm.user" placeholder="Username" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
+                                        <input type="password" v-model="destForm.password" placeholder="Password (bỏ trống nếu dùng Key)" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
+                                    </div>
+                                    <div v-if="['sftp','ssh'].includes(destForm.storage_type)">
+                                        <label class="text-slate-300 block mb-1">SSH Private Key (tùy chọn):</label>
+                                        <textarea v-model="destForm.private_key" rows="3" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono text-[11px]"></textarea>
+                                    </div>
+                                    <input type="text" v-model="destForm.base_path" placeholder="Thư mục lưu trữ từ xa (VD: /backups/presspanel)" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
+                                </template>
+
+                                <!-- WebDAV / OneDrive / Dropbox -->
                                 <template v-else>
-                                    <div>
-                                        <label class="text-slate-300 font-medium block mb-1">Service Account JSON Key:</label>
-                                        <textarea v-model="destForm.service_account_json" rows="5" placeholder='{"type": "service_account", "client_email": "...", "private_key": "..."}'
-                                            class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-[11px] font-mono focus:outline-none focus:border-blue-500"></textarea>
-                                        <p class="text-[10.5px] text-slate-500 mt-1">Nhớ chia sẻ quyền Editor thư mục đích trên Google Drive cho <code>client_email</code> của Service Account.</p>
+                                    <div v-if="destForm.storage_type === 'webdav'" class="space-y-2">
+                                        <input type="text" v-model="destForm.endpoint" placeholder="WebDAV URL (https://...)" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
+                                        <div class="grid grid-cols-2 gap-3">
+                                            <input type="text" v-model="destForm.user" placeholder="Username" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
+                                            <input type="password" v-model="destForm.password" placeholder="Password" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
+                                        </div>
                                     </div>
+                                    <div v-else>
+                                        <label class="text-slate-300 block mb-1">Rclone OAuth Token JSON (từ <code>rclone authorize {{ destForm.storage_type }}</code>):</label>
+                                        <textarea v-model="destForm.rclone_token_json" rows="3" placeholder='{"access_token":"...","refresh_token":"..."}' class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono text-[11px]"></textarea>
+                                    </div>
+                                    <input type="text" v-model="destForm.base_path" placeholder="Thư mục lưu trữ (VD: PressPanel)" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
                                 </template>
 
-                                <div>
-                                    <label class="text-slate-300 font-medium block mb-1">Google Drive Folder ID (Để trống sẽ tự tạo thư mục PressPanel_Backups):</label>
-                                    <input type="text" v-model="destForm.folder_id" placeholder="VD: 1AbCDeFgHiJkLmNoPqRsTuVwXyZ"
-                                        class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs font-mono focus:outline-none focus:border-blue-500">
-                                </div>
-
-                                <label class="flex items-center gap-2 text-slate-300 cursor-pointer pt-1">
+                                <label v-if="destForm.storage_type !== 'local'" class="flex items-center gap-2 text-slate-300 cursor-pointer pt-1">
                                     <input type="checkbox" v-model="destForm.keep_local" class="accent-blue-500">
-                                    <span>Giữ lại bản sao cục bộ trên máy chủ sau khi tải lên Google Drive</span>
+                                    <span>Giữ lại bản sao cục bộ trên máy chủ sau khi tải lên Destination</span>
                                 </label>
 
                                 <div v-if="destTestResult" :class="destTestResult.ok ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300' : 'bg-rose-950/40 border-rose-500/40 text-rose-300'"
@@ -734,14 +1115,14 @@
                             </div>
                             <div class="flex items-center justify-between gap-2 p-4 border-t border-default">
                                 <button type="button" @click="testRawDestination" :disabled="testingDest"
-                                    class="px-3.5 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/35 text-sky-300 border border-sky-500/30 font-medium transition">
+                                    class="px-3.5 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/35 text-sky-300 border border-sky-500/30 font-medium">
                                     {{ testingDest ? 'Đang kiểm tra...' : '🔌 Kiểm Tra Kết Nối' }}
                                 </button>
                                 <div class="flex items-center gap-2">
-                                    <button type="button" @click="showAddDestModal = false" class="px-3.5 py-1.5 rounded-lg bg-surface text-slate-300 hover:bg-surface transition font-medium">Hủy</button>
+                                    <button type="button" @click="showAddDestModal = false" class="px-3.5 py-1.5 rounded-lg bg-surface text-slate-300 font-medium">Hủy</button>
                                     <button type="button" @click="submitAddDestination" :disabled="savingDest"
-                                        class="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition shadow-sm">
-                                        <span>{{ savingDest ? 'Đang Lưu...' : 'Lưu Google Drive' }}</span>
+                                        class="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium shadow-sm">
+                                        {{ savingDest ? 'Đang Lưu...' : (destEditId ? 'Cập Nhật' : 'Lưu Destination') }}
                                     </button>
                                 </div>
                             </div>
@@ -749,98 +1130,226 @@
                     </div>
 
                     <!-- ========================================== -->
-                    <!-- MODAL 4: TẠO LỊCH SAO LƯU TỰ ĐỘNG          -->
+                    <!-- MODAL 3B: XUẤT / NHẬP DESTINATION JSON     -->
+                    <!-- ========================================== -->
+                    <div v-if="showExportDestModal" class="fixed inset-0 z-modal flex items-center justify-center bg-black/65 backdrop-blur-xs p-4">
+                        <div class="bg-surface rounded-xl border border-default w-full max-w-md p-5 shadow-2xl text-xs space-y-3.5">
+                            <div class="flex items-center justify-between border-b border-default pb-2">
+                                <h3 class="text-sm font-bold text-white">📤 Xuất Cấu Hình Destination (JSON)</h3>
+                                <button @click="showExportDestModal = false" class="text-slate-400 hover:text-white">✕</button>
+                            </div>
+                            <div class="space-y-2">
+                                <label class="text-slate-300 font-medium block">Chọn các Destination muốn xuất:</label>
+                                <div class="max-h-40 overflow-y-auto bg-canvas p-2.5 rounded-lg border border-default space-y-1.5">
+                                    <label v-for="d in backupDestinations" :key="d.id" class="flex items-center gap-2 text-slate-200 cursor-pointer">
+                                        <input type="checkbox" :value="d.id" v-model="exportDestForm.destination_ids" class="accent-blue-500">
+                                        <span>{{ d.name }} ({{ d.storage_type.toUpperCase() }})</span>
+                                    </label>
+                                </div>
+                                <div>
+                                    <label class="text-slate-300 font-medium block mb-1">Mật khẩu mã hóa AES-256 (Bỏ trống = JSON thuần):</label>
+                                    <input type="password" v-model="exportDestForm.passphrase" placeholder="Nhập mật khẩu bảo vệ file JSON..."
+                                        class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200">
+                                </div>
+                            </div>
+                            <div class="flex justify-end gap-2 pt-2 border-t border-default">
+                                <button @click="showExportDestModal = false" class="px-3.5 py-1.5 rounded-lg bg-surface text-slate-300">Hủy</button>
+                                <button @click="submitExportDestinations" class="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold">Tải File JSON</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div v-if="showImportDestModal" class="fixed inset-0 z-modal flex items-center justify-center bg-black/65 backdrop-blur-xs p-4">
+                        <div class="bg-surface rounded-xl border border-default w-full max-w-md p-5 shadow-2xl text-xs space-y-3.5">
+                            <div class="flex items-center justify-between border-b border-default pb-2">
+                                <h3 class="text-sm font-bold text-white">📥 Nhập Cấu Hình Destination (JSON)</h3>
+                                <button @click="showImportDestModal = false" class="text-slate-400 hover:text-white">✕</button>
+                            </div>
+                            <div class="space-y-2.5">
+                                <div>
+                                    <label class="text-slate-300 font-medium block mb-1">Chọn file .json từ máy:</label>
+                                    <input type="file" accept=".json,application/json" @change="onImportDestFileChange" class="w-full text-slate-300 text-[11px]">
+                                </div>
+                                <div>
+                                    <label class="text-slate-300 font-medium block mb-1">Hoặc dán nội dung JSON:</label>
+                                    <textarea v-model="importDestForm.raw_json" rows="4" placeholder='{"format":"presspanel_destinations_v1",...}' class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono text-[11px]"></textarea>
+                                </div>
+                                <div>
+                                    <label class="text-slate-300 font-medium block mb-1">Mật khẩu giải mã (nếu file có mã hóa):</label>
+                                    <input type="password" v-model="importDestForm.passphrase" placeholder="Bỏ trống nếu file JSON thuần" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200">
+                                </div>
+                                <label class="flex items-center gap-2 text-slate-300 cursor-pointer">
+                                    <input type="checkbox" v-model="importDestForm.overwrite_existing" class="accent-blue-500">
+                                    <span>Ghi đè nếu trùng tên Destination đã có</span>
+                                </label>
+                            </div>
+                            <div class="flex justify-end gap-2 pt-2 border-t border-default">
+                                <button @click="showImportDestModal = false" class="px-3.5 py-1.5 rounded-lg bg-surface text-slate-300">Hủy</button>
+                                <button @click="submitImportDestinations" class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">Nhập Vào Hệ Thống</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ========================================== -->
+                    <!-- MODAL 4: TẠO / SỬA BACKUP JOB (ĐA ĐÍCH)    -->
                     <!-- ========================================== -->
                     <div v-if="showAddScheduleModal" class="fixed inset-0 z-modal flex items-center justify-center bg-black/65 backdrop-blur-xs p-4">
-                        <div class="bg-surface rounded-xl border border-default w-full max-w-md p-5 shadow-2xl text-xs space-y-3.5">
-                            <div class="flex items-center justify-between border-b border-default pb-3">
-                                <h3 class="text-sm font-bold text-white flex items-center gap-2">
-                                    <span>⏰ Thiết Lập Lịch Sao Lưu Tự Động</span>
-                                </h3>
+                        <div class="bg-surface rounded-xl border border-default w-full max-w-lg max-h-[90vh] flex flex-col shadow-2xl text-xs">
+                            <div class="flex items-center justify-between border-b border-default p-4">
+                                <h3 class="text-sm font-bold text-white">⏰ {{ scheduleEditId ? 'Cập Nhật Backup Job' : 'Tạo Backup Job Tự Động' }}</h3>
                                 <button @click="showAddScheduleModal = false" class="text-slate-400 hover:text-white text-base">✕</button>
                             </div>
-                            <div class="space-y-3">
+                            <div class="p-4 overflow-y-auto space-y-3 flex-1">
                                 <div>
-                                    <label class="text-slate-300 font-medium block mb-1">Tên Lịch Sao Lưu:</label>
-                                    <input type="text" v-model="scheduleForm.name" placeholder="VD: Backup lũy tiến hàng ngày lên Google Drive"
-                                        class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs focus:outline-none focus:border-blue-500">
+                                    <label class="text-slate-300 font-medium block mb-1">Tên Backup Job:</label>
+                                    <input type="text" v-model="scheduleForm.name" placeholder="VD: Daily Incremental Multi-Cloud" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200">
                                 </div>
                                 <div class="grid grid-cols-2 gap-3">
                                     <div>
-                                        <label class="text-slate-300 font-medium block mb-1">Phạm Vi:</label>
-                                        <select v-model="scheduleForm.target_type" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs focus:outline-none focus:border-blue-500">
+                                        <label class="text-slate-300 font-medium block mb-1">Phạm Vi Đối Tượng:</label>
+                                        <select v-model="scheduleForm.target_type" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200">
                                             <option value="all">Tất cả Websites</option>
-                                            <option value="website">1 Website cụ thể</option>
+                                            <option value="hosting_user">Theo Hosting User</option>
+                                            <option value="selected_domains">Chọn từng Website</option>
+                                            <option value="exclude_domains">Tất cả trừ Website loại trừ</option>
                                         </select>
                                     </div>
-                                    <div v-if="scheduleForm.target_type === 'website'">
-                                        <label class="text-slate-300 font-medium block mb-1">Chọn Website:</label>
-                                        <select v-model="scheduleForm.target_id" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs focus:outline-none focus:border-blue-500">
-                                            <option v-for="d in domains" :key="d.id" :value="d.id">{{ d.domain_name }}</option>
-                                        </select>
-                                    </div>
-                                    <div v-else>
+                                    <div>
                                         <label class="text-slate-300 font-medium block mb-1">Chế Độ Sao Lưu:</label>
-                                        <select v-model="scheduleForm.backup_mode" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs focus:outline-none focus:border-blue-500">
+                                        <select v-model="scheduleForm.backup_mode" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200">
                                             <option value="incremental">Lũy tiến (Incremental)</option>
                                             <option value="full">Toàn bộ mỗi lần (Full)</option>
                                         </select>
                                     </div>
                                 </div>
-                                <div v-if="scheduleForm.target_type === 'website'">
-                                    <label class="text-slate-300 font-medium block mb-1">Chế Độ Sao Lưu:</label>
-                                    <select v-model="scheduleForm.backup_mode" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs focus:outline-none focus:border-blue-500">
-                                        <option value="incremental">Lũy tiến (Incremental)</option>
-                                        <option value="full">Toàn bộ mỗi lần (Full)</option>
-                                    </select>
+
+                                <div v-if="scheduleForm.target_type === 'hosting_user'" class="bg-canvas p-2.5 rounded-lg border border-default max-h-32 overflow-y-auto space-y-1">
+                                    <div class="text-[11px] text-slate-400 mb-1">Chọn Hosting User:</div>
+                                    <label v-for="hu in backupHostingUsers" :key="hu.id" class="flex items-center gap-2 text-slate-200 cursor-pointer">
+                                        <input type="checkbox" :value="hu.id" v-model="scheduleForm.target_ids" class="accent-blue-500">
+                                        <span>{{ hu.username }} ({{ hu.role }})</span>
+                                    </label>
                                 </div>
+                                <div v-else-if="scheduleForm.target_type === 'selected_domains'" class="bg-canvas p-2.5 rounded-lg border border-default max-h-32 overflow-y-auto space-y-1">
+                                    <div class="text-[11px] text-slate-400 mb-1">Chọn Websites:</div>
+                                    <label v-for="d in domains" :key="d.id" class="flex items-center gap-2 text-slate-200 cursor-pointer">
+                                        <input type="checkbox" :value="d.id" v-model="scheduleForm.target_ids" class="accent-blue-500">
+                                        <span>{{ d.domain_name }}</span>
+                                    </label>
+                                </div>
+                                <div v-else-if="scheduleForm.target_type === 'exclude_domains'" class="bg-canvas p-2.5 rounded-lg border border-default max-h-32 overflow-y-auto space-y-1">
+                                    <div class="text-[11px] text-amber-300 mb-1">Chọn Website muốn LOẠI TRỪ:</div>
+                                    <label v-for="d in domains" :key="d.id" class="flex items-center gap-2 text-slate-200 cursor-pointer">
+                                        <input type="checkbox" :value="d.id" v-model="scheduleForm.exclude_ids" class="accent-amber-500">
+                                        <span>{{ d.domain_name }}</span>
+                                    </label>
+                                </div>
+
                                 <div v-if="scheduleForm.backup_mode === 'incremental'" class="bg-violet-950/25 border border-violet-500/30 rounded-lg p-2.5">
                                     <label class="text-violet-200 font-medium block mb-1">Số phiên bản lũy tiến tối đa (tự tạo Full mới):</label>
-                                    <input type="number" v-model.number="scheduleForm.max_incremental_versions" min="1" max="100"
-                                        class="w-full px-3 py-1.5 rounded-lg bg-canvas border border-violet-500/40 text-slate-100 text-xs font-mono">
+                                    <input type="number" v-model.number="scheduleForm.max_incremental_versions" min="1" max="100" class="w-full px-3 py-1.5 rounded-lg bg-canvas border border-violet-500/40 text-slate-100 font-mono">
                                 </div>
+
                                 <div class="grid grid-cols-3 gap-2">
                                     <div>
                                         <label class="text-slate-300 font-medium block mb-1">Tần Suất:</label>
-                                        <select v-model="scheduleForm.frequency" class="w-full px-2.5 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs">
+                                        <select v-model="scheduleForm.frequency" class="w-full px-2.5 py-2 rounded-lg bg-canvas border border-default text-slate-200">
+                                            <option value="hourly">Hàng giờ</option>
                                             <option value="daily">Hàng ngày</option>
                                             <option value="weekly">Hàng tuần</option>
                                             <option value="monthly">Hàng tháng</option>
-                                            <option value="once_now">1 lần ngay bây giờ</option>
+                                            <option v-if="!scheduleEditId" value="once_now">1 lần ngay</option>
                                         </select>
                                     </div>
                                     <div>
                                         <label class="text-slate-300 font-medium block mb-1">Giờ (0-23):</label>
-                                        <input type="number" v-model.number="scheduleForm.time_hour" min="0" max="23" :disabled="scheduleForm.frequency === 'once_now'"
-                                            class="w-full px-2.5 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs font-mono disabled:opacity-45">
+                                        <input type="number" v-model.number="scheduleForm.time_hour" min="0" max="23" :disabled="scheduleForm.frequency === 'hourly' || scheduleForm.frequency === 'once_now'" class="w-full px-2.5 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono disabled:opacity-45">
                                     </div>
                                     <div>
                                         <label class="text-slate-300 font-medium block mb-1">Phút (0-59):</label>
-                                        <input type="number" v-model.number="scheduleForm.time_min" min="0" max="59" :disabled="scheduleForm.frequency === 'once_now'"
-                                            class="w-full px-2.5 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs font-mono disabled:opacity-45">
+                                        <input type="number" v-model.number="scheduleForm.time_min" min="0" max="59" :disabled="scheduleForm.frequency === 'once_now'" class="w-full px-2.5 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono disabled:opacity-45">
                                     </div>
                                 </div>
+
+                                <div v-if="scheduleForm.frequency === 'weekly'" class="flex flex-wrap gap-1.5">
+                                    <label v-for="(wdName, wdIdx) in ['T2','T3','T4','T5','T6','T7','CN']" :key="wdIdx"
+                                        class="px-2.5 py-1 rounded border cursor-pointer text-[11px]"
+                                        :class="scheduleForm.schedule_days.includes(wdIdx) ? 'bg-blue-600/30 border-blue-500 text-blue-200 font-bold' : 'bg-canvas border-default text-slate-400'">
+                                        <input type="checkbox" :value="wdIdx" v-model="scheduleForm.schedule_days" class="hidden">
+                                        <span>{{ wdName }}</span>
+                                    </label>
+                                </div>
+
+                                <div>
+                                    <label class="text-slate-300 font-medium block mb-1">Destinations (Có thể chọn nhiều đích):</label>
+                                    <div class="bg-canvas p-2.5 rounded-lg border border-default max-h-32 overflow-y-auto space-y-1.5">
+                                        <label class="flex items-center gap-2 text-slate-200 cursor-pointer">
+                                            <input type="checkbox" :value="0" v-model="scheduleForm.destination_ids" class="accent-blue-500">
+                                            <span>💾 Local Server Storage</span>
+                                        </label>
+                                        <label v-for="dest in backupDestinations" :key="dest.id" class="flex items-center gap-2 text-slate-200 cursor-pointer">
+                                            <input type="checkbox" :value="dest.id" v-model="scheduleForm.destination_ids" class="accent-blue-500">
+                                            <span>☁️ {{ dest.name }} ({{ dest.storage_type.toUpperCase() }})</span>
+                                        </label>
+                                    </div>
+                                </div>
+
                                 <div class="grid grid-cols-2 gap-3">
                                     <div>
-                                        <label class="text-slate-300 font-medium block mb-1">Nơi Lưu Trữ:</label>
-                                        <select v-model="scheduleForm.destination_id" class="w-full px-2.5 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs">
-                                            <option :value="0">💾 Local Storage</option>
-                                            <option v-for="dest in backupDestinations" :key="dest.id" :value="dest.id">☁️ {{ dest.name }}</option>
-                                        </select>
+                                        <label class="text-slate-300 font-medium block mb-1">Giữ Lại (Retention):</label>
+                                        <input type="number" v-model.number="scheduleForm.retention_count" min="1" max="365" class="w-full px-2.5 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
                                     </div>
-                                    <div>
-                                        <label class="text-slate-300 font-medium block mb-1">Giữ Lại (Chuỗi Full):</label>
-                                        <input type="number" v-model.number="scheduleForm.retention_count" min="1" max="100"
-                                            class="w-full px-2.5 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs font-mono">
+                                    <div class="flex items-end pb-2">
+                                        <label class="flex items-center gap-2 text-slate-300 cursor-pointer">
+                                            <input type="checkbox" v-model="scheduleForm.keep_local_copy" class="accent-blue-500">
+                                            <span>Giữ thêm bản Local</span>
+                                        </label>
                                     </div>
                                 </div>
                             </div>
-                            <div class="flex items-center justify-end gap-2 pt-2 border-t border-default">
-                                <button type="button" @click="showAddScheduleModal = false" class="px-3.5 py-1.5 rounded-lg bg-surface text-slate-300 hover:bg-surface transition font-medium">Hủy</button>
+                            <div class="flex items-center justify-end gap-2 p-4 border-t border-default">
+                                <button type="button" @click="showAddScheduleModal = false" class="px-3.5 py-1.5 rounded-lg bg-surface text-slate-300 font-medium">Hủy</button>
                                 <button type="button" @click="submitAddSchedule" :disabled="savingSchedule"
-                                    class="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition shadow-sm">
-                                    <span>{{ savingSchedule ? 'Đang Xử Lý...' : (scheduleForm.frequency === 'once_now' ? 'Chạy Sao Lưu Ngay' : 'Lưu Lịch Sao Lưu') }}</span>
+                                    class="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium shadow-sm">
+                                    {{ savingSchedule ? 'Đang Lưu...' : (scheduleEditId ? 'Cập Nhật Job' : 'Lưu Backup Job') }}
                                 </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ========================================== -->
+                    <!-- MODAL 5: XEM LOG CHI TIẾT QUEUE RUN        -->
+                    <!-- ========================================== -->
+                    <div v-if="showBackupLogModal" class="fixed inset-0 z-modal flex items-center justify-center bg-black/75 backdrop-blur-xs p-4">
+                        <div class="bg-surface rounded-xl border border-default w-full max-w-4xl max-h-[88vh] flex flex-col shadow-2xl text-xs">
+                            <div class="flex items-center justify-between border-b border-default p-4">
+                                <div>
+                                    <h3 class="text-sm font-bold text-white">📄 Log Queue #{{ logViewerRunId }} · {{ logViewerTitle }}</h3>
+                                    <span class="text-[11px] text-slate-400">Trạng thái: <b class="text-sky-300 uppercase">{{ logViewerStatus }}</b></span>
+                                </div>
+                                <div class="flex items-center gap-2">
+                                    <button @click="fetchBackupLogContent(logViewerRunId)" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">🔄 Tải lại</button>
+                                    <button @click="downloadBackupLog(logViewerRunId)" class="px-2.5 py-1 rounded bg-blue-600/25 hover:bg-blue-600/40 text-blue-300 border border-blue-500/30">⬇️ Tải .log</button>
+                                    <button @click="showBackupLogModal = false" class="text-slate-400 hover:text-white text-base ml-1">✕</button>
+                                </div>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2 px-4 py-2.5 border-b border-default bg-surface-subtle">
+                                <button v-for="lv in ['ALL','INFO','WARN','ERROR']" :key="lv" @click="logViewerLevel = lv; fetchBackupLogContent(logViewerRunId)"
+                                    :class="logViewerLevel === lv ? 'px-2.5 py-1 rounded bg-blue-600 text-white font-bold' : 'px-2.5 py-1 rounded bg-canvas text-slate-300 border border-default'">
+                                    {{ lv }}
+                                </button>
+                                <input type="text" v-model="logViewerSearch" @keyup.enter="fetchBackupLogContent(logViewerRunId)" placeholder="Lọc theo từ khóa / domain..."
+                                    class="ml-auto px-3 py-1 rounded bg-canvas border border-default text-slate-200 w-56">
+                            </div>
+                            <div class="p-4 overflow-y-auto flex-1 bg-[#0b0e14] font-mono text-[11px] leading-relaxed">
+                                <div v-if="loadingLogContent" class="text-slate-400 py-8 text-center">Đang đọc file log...</div>
+                                <div v-else-if="logViewerLines.length === 0" class="text-slate-500 py-8 text-center">(Không có dòng log nào phù hợp)</div>
+                                <div v-else class="space-y-0.5">
+                                    <div v-for="(ln, idx) in logViewerLines" :key="idx"
+                                        :class="ln.includes('[ERROR]') ? 'text-rose-400' : (ln.includes('[WARN]') ? 'text-amber-300' : 'text-slate-300')">
+                                        {{ ln }}
+                                    </div>
+                                </div>
                             </div>
                         </div>
                     </div>

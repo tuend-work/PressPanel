@@ -37,11 +37,14 @@ from app.api.v1.logs import router as logs_router
 from app.services.metrics_collector import start_metrics_collector
 from app.services.mysql_controller import start_mysql_controller_worker
 from app.services.cloud_backup import run_due_backup_schedules_loop
+from app.services.backup_queue import mark_interrupted_runs_on_startup
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Khởi động: Tạo cấu trúc SQLite nếu chưa có
     await init_database()
+    # Đánh dấu các Backup Queue Runs bị gián đoạn trước đó là 'interrupted'
+    await mark_interrupted_runs_on_startup()
     # Khởi động tiến trình ngầm ghi nhận chỉ số tài nguyên mỗi phút vào SQLite DB
     metrics_task = asyncio.create_task(start_metrics_collector())
     # Khởi động PressPanel MySQL Resource Controller Worker (chu kỳ 10s: Telemetry, Active Sniper, Circuit Breaker)

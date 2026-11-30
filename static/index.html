@@ -1321,7 +1321,7 @@
                         if (taskJustFinished) {
                             console.log('[PressPanel] Tác vụ nền hoàn tất -> Tự động nạp lại danh sách liên quan!');
                             await fetchAppsList();
-                            if (currentTab.value === 'backups') await fetchBackups();
+                            if (currentTab.value === 'backups') { await fetchBackupAccounts(); await fetchBackupQueue(); }
                             if (currentTab.value === 'databases' && typeof fetchDatabases === 'function') await fetchDatabases();
                             fetchSystemStatus();
                             fetchDatabasesList();
@@ -9714,8 +9714,7 @@ if ($host ~* ^www\\.(.*)$) {
                         fetchResourceMonitorData();
                     }
                     if (newTab === 'backups') {
-                        fetchBackups();
-                        fetchBackupDestinations();
+                        switchBackupTab(backupSubTab.value || 'accounts');
                     }
                     if (newTab === 'apps') {
                         fetchAppsList();
@@ -10297,7 +10296,7 @@ if ($host ~* ^www\\.(.*)$) {
                 // ==========================================
                 // BACKUPS & RESTORE (JETBACKUP-STYLE)
                 // ==========================================
-                const backupSubTab = ref('list');
+                const backupSubTab = ref('accounts');
                 const backupsList = ref([]);
                 const loadingBackups = ref(false);
                 const backupDomainFilter = ref('');
@@ -10305,6 +10304,61 @@ if ($host ~* ^www\\.(.*)$) {
                 const loadingDestinations = ref(false);
                 const backupSchedules = ref([]);
                 const loadingSchedules = ref(false);
+
+                // Tab 1: Accounts
+                const backupAccounts = ref([]);
+                const loadingAccounts = ref(false);
+                const accountSearch = ref('');
+                const accountOwnerFilter = ref('');
+                const showDeletedAccounts = ref(true);
+                const expandedAccountKey = ref('');
+                const backupHostingUsers = ref([]);
+
+                const fetchBackupHostingUsers = async () => {
+                    if (currentUser.value?.role !== 'admin') return;
+                    try {
+                        const res = await api('/backups/hosting-users');
+                        if (res && res.status === 'ok') {
+                            backupHostingUsers.value = res.users || [];
+                        }
+                    } catch (e) {}
+                };
+
+                const fetchBackupAccounts = async () => {
+                    loadingAccounts.value = true;
+                    try {
+                        const res = await api('/backups/accounts');
+                        if (res && res.status === 'ok') {
+                            backupAccounts.value = res.accounts || [];
+                        }
+                    } catch (e) {
+                        console.error('Lỗi tải backup accounts:', e);
+                    } finally {
+                        loadingAccounts.value = false;
+                    }
+                };
+
+                const filteredBackupAccounts = computed(() => {
+                    const q = (accountSearch.value || '').trim().toLowerCase();
+                    const ow = (accountOwnerFilter.value || '').trim().toLowerCase();
+                    return (backupAccounts.value || []).filter(acc => {
+                        if (!showDeletedAccounts.value && acc.is_deleted) return false;
+                        if (ow && (acc.owner_username || '').toLowerCase() !== ow) return false;
+                        if (q && !(acc.domain_name || '').toLowerCase().includes(q) &&
+                            !(acc.isolated_user || '').toLowerCase().includes(q) &&
+                            !(acc.owner_username || '').toLowerCase().includes(q)) return false;
+                        return true;
+                    });
+                });
+
+                const totalAccountsSizeMb = computed(() => {
+                    const bytes = (filteredBackupAccounts.value || []).reduce((s, a) => s + (a.total_size_bytes || 0), 0);
+                    return (bytes / (1024 * 1024)).toFixed(2);
+                });
+
+                const toggleAccountExpand = (acc) => {
+                    expandedAccountKey.value = expandedAccountKey.value === acc.account_key ? '' : acc.account_key;
+                };
 
                 const totalBackupSizeMb = computed(() => {
                     if (!backupsList.value || backupsList.value.length === 0) return '0.00';
@@ -10318,7 +10372,8 @@ if ($host ~* ^www\\.(.*)$) {
                     domain_id: '',
                     backup_mode: 'full',
                     max_incremental_versions: 6,
-                    destination_id: 0
+                    destination_id: 0,
+                    destination_ids: [0]
                 });
 
                 const openCreateBackupModal = () => {
@@ -10329,9 +10384,24 @@ if ($host ~* ^www\\.(.*)$) {
                         domain_id: defaultDomId,
                         backup_mode: 'full',
                         max_incremental_versions: 6,
-                        destination_id: 0
+                        destination_id: 0,
+                        destination_ids: [0]
                     };
-                    if (backupDestinations.value.length === 0) {
+                    if (backupDestinations.value.length === 0 && (currentUser.value?.role === 'admin' || isHostingUser.value)) {
+                        fetchBackupDestinations();
+                    }
+                    showCreateBackupModal.value = true;
+                };
+
+                const openCreateBackupForAccount = (acc) => {
+                    newBackupForm.value = {
+                        domain_id: acc.domain_id,
+                        backup_mode: 'full',
+                        max_incremental_versions: 6,
+                        destination_id: 0,
+                        destination_ids: [0]
+                    };
+                    if (backupDestinations.value.length === 0 && (currentUser.value?.role === 'admin' || isHostingUser.value)) {
                         fetchBackupDestinations();
                     }
                     showCreateBackupModal.value = true;
@@ -10588,19 +10658,23 @@ if ($host ~* ^www\\.(.*)$) {
                         showAlert('Vui lòng chọn website cần sao lưu!');
                         return;
                     }
+                    const dids = (newBackupForm.value.destination_ids && newBackupForm.value.destination_ids.length > 0)
+                        ? newBackupForm.value.destination_ids.map(x => parseInt(x))
+                        : [parseInt(newBackupForm.value.destination_id) || 0];
                     creatingBackup.value = true;
                     try {
                         const res = await api('/backups/create', 'POST', {
                             domain_id: parseInt(newBackupForm.value.domain_id),
                             backup_mode: newBackupForm.value.backup_mode || 'full',
                             max_incremental_versions: parseInt(newBackupForm.value.max_incremental_versions) || 6,
-                            destination_id: parseInt(newBackupForm.value.destination_id) || 0
+                            destination_id: dids[0],
+                            destination_ids: dids
                         });
                         if (res && res.status === 'ok') {
                             showAlert(res.message);
                             showCreateBackupModal.value = false;
-                            await fetchTasks();
-                            await fetchBackups();
+                            await fetchBackupQueue();
+                            await fetchBackupAccounts();
                         }
                     } catch (e) {
                         showAlert('Lỗi tạo bản sao lưu: ' + (e.message || e));
@@ -10616,6 +10690,7 @@ if ($host ~* ^www\\.(.*)$) {
                         const res = await api('/backups/' + bid, 'DELETE');
                         if (res && res.status === 'ok') {
                             showAlert(res.message);
+                            await fetchBackupAccounts();
                             await fetchBackups();
                         }
                     } catch (e) {
@@ -10698,7 +10773,8 @@ if ($host ~* ^www\\.(.*)$) {
                     db_users: true,
                     selected_db_users: [],
                     certificates: false,
-                    crons: true
+                    crons: true,
+                    target_user_id: null
                 });
 
                 const openRestoreModal = async (backup) => {
@@ -10707,6 +10783,9 @@ if ($host ~* ^www\\.(.*)$) {
                     restoreChainSteps.value = [];
                     showRestoreModal.value = true;
                     loadingRestoreManifest.value = true;
+                    if (currentUser.value?.role === 'admin' && backupHostingUsers.value.length === 0) {
+                        fetchBackupHostingUsers();
+                    }
                     try {
                         const res = await api('/backups/' + backup.id + '/manifest');
                         if (res && res.status === 'ok') {
@@ -10737,7 +10816,8 @@ if ($host ~* ^www\\.(.*)$) {
                                 db_users: dbUsers.length > 0,
                                 selected_db_users: dbUsers,
                                 certificates: isAdm && hasSsl,
-                                crons: hasCrons
+                                crons: hasCrons,
+                                target_user_id: (res.backup?.owner_user_id || backup.owner_user_id || currentUser.value?.id || 1)
                             };
                         }
                     } catch (e) {
@@ -10793,14 +10873,15 @@ if ($host ~* ^www\\.(.*)$) {
                             selected_databases: restoreForm.value.databases ? restoreForm.value.selected_databases : [],
                             selected_db_users: restoreForm.value.db_users ? restoreForm.value.selected_db_users : [],
                             selected_paths: (restoreForm.value.files && restoreForm.value.files_mode === 'selected') ? restoreForm.value.selected_paths : null,
-                            clean_files: restoreForm.value.files && restoreForm.value.files_mode === 'all' && !!restoreForm.value.clean_files
+                            clean_files: restoreForm.value.files && restoreForm.value.files_mode === 'all' && !!restoreForm.value.clean_files,
+                            target_user_id: isAdm && restoreForm.value.target_user_id ? parseInt(restoreForm.value.target_user_id) : null
                         };
                         const res = await api('/backups/restore/' + restoreTargetBackup.value.id, 'POST', payload);
                         if (res && res.status === 'ok') {
                             showAlert(res.message);
                             showRestoreModal.value = false;
-                            await fetchTasks();
-                            await fetchBackups();
+                            await fetchBackupQueue();
+                            await fetchBackupAccounts();
                         }
                     } catch (e) {
                         showAlert('Lỗi khôi phục: ' + (e.message || e));
@@ -10811,18 +10892,42 @@ if ($host ~* ^www\\.(.*)$) {
 
                 const handleRestoreBackup = (backup) => openRestoreModal(backup);
 
-                // Destinations (Google Drive)
+                // Destinations (Multi-Cloud + Rclone + JSON Export/Import)
+                const rcloneInstalled = ref(false);
+                const rcloneVersion = ref('');
+                const installingRclone = ref(false);
+                const destEditId = ref(null);
+
                 const fetchBackupDestinations = async () => {
                     loadingDestinations.value = true;
                     try {
                         const res = await api('/backups/destinations');
                         if (res && res.status === 'ok') {
                             backupDestinations.value = res.destinations || res.data || [];
+                            rcloneInstalled.value = !!res.rclone_installed;
+                            rcloneVersion.value = res.rclone_version || '';
                         }
                     } catch (e) {
                         console.error('Lỗi tải kho lưu trữ cloud:', e);
                     } finally {
                         loadingDestinations.value = false;
+                    }
+                };
+
+                const installRcloneFromBackupTab = async () => {
+                    if (!await uiConfirm('Cài đặt Rclone Cloud Sync từ Kho Ứng Dụng?')) return;
+                    installingRclone.value = true;
+                    try {
+                        const res = await api('/apps/action', 'POST', { app_id: 'rclone', action: 'install', version: 'latest' });
+                        if (res && res.status === 'ok') {
+                            showAlert(res.message || 'Đã đưa tác vụ cài đặt Rclone vào chạy nền!');
+                            await fetchTasks();
+                            setTimeout(fetchBackupDestinations, 6000);
+                        }
+                    } catch (e) {
+                        showAlert('Lỗi cài Rclone: ' + (e.message || e));
+                    } finally {
+                        installingRclone.value = false;
                     }
                 };
 
@@ -10833,7 +10938,7 @@ if ($host ~* ^www\\.(.*)$) {
                 const gdriveAuthUrl = ref('');
                 const gdriveAuthCodeInput = ref('');
                 const exchangingGdriveCode = ref(false);
-                const destForm = ref({
+                const _defaultDestForm = () => ({
                     name: '',
                     storage_type: 'gdrive',
                     auth_mode: 'oauth2',
@@ -10842,23 +10947,54 @@ if ($host ~* ^www\\.(.*)$) {
                     refresh_token: '',
                     service_account_json: '',
                     folder_id: '',
-                    keep_local: true
+                    keep_local: true,
+                    local_path: '/mnt/backup_drive',
+                    s3_provider: '',
+                    endpoint: '',
+                    bucket: '',
+                    access_key: '',
+                    secret_key: '',
+                    region: 'us-east-1',
+                    host: '',
+                    port: 22,
+                    user: '',
+                    password: '',
+                    private_key: '',
+                    base_path: 'PressPanel',
+                    rclone_token_json: ''
                 });
+                const destForm = ref(_defaultDestForm());
 
                 const openAddDestModal = () => {
+                    destEditId.value = null;
+                    destTestResult.value = null;
+                    gdriveAuthUrl.value = '';
+                    gdriveAuthCodeInput.value = '';
+                    destForm.value = _defaultDestForm();
+                    showAddDestModal.value = true;
+                };
+
+                const openEditDestModal = (d) => {
+                    destEditId.value = d.id;
                     destTestResult.value = null;
                     gdriveAuthUrl.value = '';
                     gdriveAuthCodeInput.value = '';
                     destForm.value = {
-                        name: '',
-                        storage_type: 'gdrive',
-                        auth_mode: 'oauth2',
-                        client_id: '',
-                        client_secret: '',
-                        refresh_token: '',
-                        service_account_json: '',
-                        folder_id: '',
-                        keep_local: true
+                        ..._defaultDestForm(),
+                        name: d.name || '',
+                        storage_type: d.storage_type || 'gdrive',
+                        auth_mode: d.auth_mode || 'oauth2',
+                        folder_id: d.folder_id || '',
+                        keep_local: d.keep_local !== false,
+                        local_path: d.local_path || '/mnt/backup_drive',
+                        s3_provider: d.s3_provider || '',
+                        endpoint: d.endpoint || '',
+                        bucket: d.bucket || '',
+                        region: d.region || 'us-east-1',
+                        host: d.host || '',
+                        port: d.port || 22,
+                        user: d.user || '',
+                        base_path: d.base_path || 'PressPanel'
                     };
                     showAddDestModal.value = true;
                 };
@@ -10913,7 +11049,7 @@ if ($host ~* ^www\\.(.*)$) {
                     try {
                         const res = await api('/backups/destinations/test-raw', 'POST', {
                             ...destForm.value,
-                            name: destForm.value.name || 'Test Google Drive'
+                            name: destForm.value.name || 'Test Destination'
                         });
                         if (res && res.status === 'ok') {
                             const q = res.quota_limit_gb > 0 ? ` — Dung lượng: ${res.quota_used_gb}/${res.quota_limit_gb} GB` : '';
@@ -10930,7 +11066,7 @@ if ($host ~* ^www\\.(.*)$) {
                     try {
                         const res = await api('/backups/destinations/' + dest.id + '/test', 'POST');
                         if (res && res.status === 'ok') {
-                            showAlert(res.message || 'Kết nối Google Drive hoạt động tốt!');
+                            showAlert(res.message || 'Kết nối hoạt động tốt!');
                             await fetchBackupDestinations();
                         }
                     } catch (e) {
@@ -10946,14 +11082,16 @@ if ($host ~* ^www\\.(.*)$) {
                     }
                     savingDest.value = true;
                     try {
-                        const res = await api('/backups/destinations', 'POST', destForm.value);
+                        const url = destEditId.value ? ('/backups/destinations/' + destEditId.value) : '/backups/destinations';
+                        const method = destEditId.value ? 'PUT' : 'POST';
+                        const res = await api(url, method, destForm.value);
                         if (res && res.status === 'ok') {
                             showAlert(res.message);
                             showAddDestModal.value = false;
                             await fetchBackupDestinations();
                         }
                     } catch (e) {
-                        showAlert('Lỗi lưu Google Drive: ' + (e.message || e));
+                        showAlert('Lỗi lưu Destination: ' + (e.message || e));
                     } finally {
                         savingDest.value = false;
                     }
@@ -10961,7 +11099,7 @@ if ($host ~* ^www\\.(.*)$) {
 
                 const handleDeleteDestination = async (dest) => {
                     const did = typeof dest === 'object' ? dest.id : dest;
-                    if (!await uiConfirm('Bạn có chắc muốn xóa điểm lưu trữ Cloud này?')) return;
+                    if (!await uiConfirm('Bạn có chắc muốn xóa điểm lưu trữ này?')) return;
                     try {
                         const res = await api('/backups/destinations/' + did, 'DELETE');
                         if (res && res.status === 'ok') {
@@ -10973,7 +11111,90 @@ if ($host ~* ^www\\.(.*)$) {
                     }
                 };
 
-                // Schedules (Auto Backup + Incremental + Retention)
+                const reindexDestination = async (dest) => {
+                    if (!await uiConfirm('Quét và nạp lại tất cả các bản backup có trên "' + dest.name + '" vào tab Accounts?')) return;
+                    try {
+                        const res = await api('/backups/destinations/' + dest.id + '/reindex', 'POST');
+                        if (res && res.status === 'ok') {
+                            showAlert(res.message);
+                            await fetchBackupQueue();
+                        }
+                    } catch (e) {
+                        showAlert('Lỗi Reindex: ' + (e.message || e));
+                    }
+                };
+
+                const showExportDestModal = ref(false);
+                const exportDestForm = ref({ destination_ids: [], passphrase: '' });
+                const openExportDestModal = (singleDest = null) => {
+                    exportDestForm.value = {
+                        destination_ids: singleDest ? [singleDest.id] : backupDestinations.value.map(d => d.id),
+                        passphrase: ''
+                    };
+                    showExportDestModal.value = true;
+                };
+                const submitExportDestinations = async () => {
+                    if (!exportDestForm.value.destination_ids.length) {
+                        showAlert('Vui lòng chọn ít nhất 1 Destination!');
+                        return;
+                    }
+                    try {
+                        const res = await api('/backups/destinations/export', 'POST', exportDestForm.value);
+                        if (res && res.status === 'ok' && res.bundle) {
+                            const blob = new Blob([JSON.stringify(res.bundle, null, 2)], { type: 'application/json' });
+                            const url = URL.createObjectURL(blob);
+                            const a = document.createElement('a');
+                            a.href = url;
+                            a.download = 'presspanel_destinations_' + new Date().toISOString().slice(0, 10) + '.json';
+                            a.click();
+                            URL.revokeObjectURL(url);
+                            showExportDestModal.value = false;
+                            showAlert('Đã xuất ' + res.count + ' Destination ra file JSON!');
+                        }
+                    } catch (e) {
+                        showAlert('Lỗi xuất JSON: ' + (e.message || e));
+                    }
+                };
+
+                const showImportDestModal = ref(false);
+                const importDestForm = ref({ raw_json: '', passphrase: '', overwrite_existing: false });
+                const openImportDestModal = () => {
+                    importDestForm.value = { raw_json: '', passphrase: '', overwrite_existing: false };
+                    showImportDestModal.value = true;
+                };
+                const onImportDestFileChange = (ev) => {
+                    const f = ev.target?.files?.[0];
+                    if (!f) return;
+                    const reader = new FileReader();
+                    reader.onload = (e) => { importDestForm.value.raw_json = e.target.result || ''; };
+                    reader.readAsText(f);
+                };
+                const submitImportDestinations = async () => {
+                    let parsed;
+                    try {
+                        parsed = JSON.parse(importDestForm.value.raw_json || '{}');
+                    } catch (e) {
+                        showAlert('Nội dung JSON không hợp lệ!');
+                        return;
+                    }
+                    try {
+                        const res = await api('/backups/destinations/import', 'POST', {
+                            data: parsed,
+                            passphrase: importDestForm.value.passphrase || '',
+                            overwrite_existing: !!importDestForm.value.overwrite_existing
+                        });
+                        if (res && res.status === 'ok') {
+                            showAlert(res.message);
+                            showImportDestModal.value = false;
+                            await fetchBackupDestinations();
+                        }
+                    } catch (e) {
+                        showAlert('Lỗi nhập JSON: ' + (e.message || e));
+                    }
+                };
+
+                // Backup Jobs (Schedules)
+                const scheduleEditId = ref(null);
                 const fetchBackupSchedules = async () => {
                     loadingSchedules.value = true;
                     try {
@@ -10990,66 +11211,85 @@ if ($host ~* ^www\\.(.*)$) {
 
                 const showAddScheduleModal = ref(false);
                 const savingSchedule = ref(false);
-                const scheduleForm = ref({
+                const _defaultScheduleForm = () => ({
                     name: '',
                     target_type: 'all',
                     target_id: 0,
+                    target_ids: [],
+                    exclude_ids: [],
                     backup_mode: 'incremental',
                     max_incremental_versions: 6,
                     frequency: 'daily',
                     time_hour: 2,
                     time_min: 0,
+                    schedule_days: [6],
+                    retention_type: 'count',
                     retention_count: 7,
-                    destination_id: 0
+                    destination_id: 0,
+                    destination_ids: [0],
+                    keep_local_copy: false
                 });
+                const scheduleForm = ref(_defaultScheduleForm());
 
                 const openAddScheduleModal = () => {
+                    scheduleEditId.value = null;
+                    scheduleForm.value = _defaultScheduleForm();
+                    if (backupDestinations.value.length === 0) fetchBackupDestinations();
+                    if (backupHostingUsers.value.length === 0) fetchBackupHostingUsers();
+                    showAddScheduleModal.value = true;
+                };
+
+                const openEditScheduleModal = (s) => {
+                    scheduleEditId.value = s.id;
                     scheduleForm.value = {
-                        name: '',
-                        target_type: 'all',
-                        target_id: domains.value.length > 0 ? domains.value[0].id : 0,
-                        backup_mode: 'incremental',
-                        max_incremental_versions: 6,
-                        frequency: 'daily',
-                        time_hour: 2,
-                        time_min: 0,
-                        retention_count: 7,
-                        destination_id: 0
+                        name: s.name || '',
+                        target_type: s.target_type || 'all',
+                        target_id: s.target_id || 0,
+                        target_ids: Array.isArray(s.target_ids) ? [...s.target_ids] : [],
+                        exclude_ids: Array.isArray(s.exclude_ids) ? [...s.exclude_ids] : [],
+                        backup_mode: s.backup_mode || 'incremental',
+                        max_incremental_versions: s.max_incremental_versions || 6,
+                        frequency: s.frequency || 'daily',
+                        time_hour: s.time_hour ?? 2,
+                        time_min: s.time_min ?? 0,
+                        schedule_days: Array.isArray(s.schedule_days) && s.schedule_days.length ? [...s.schedule_days] : [6],
+                        retention_type: s.retention_type || 'count',
+                        retention_count: s.retention_count || 7,
+                        destination_id: s.destination_id || 0,
+                        destination_ids: Array.isArray(s.destination_ids) && s.destination_ids.length ? [...s.destination_ids] : [s.destination_id || 0],
+                        keep_local_copy: !!s.keep_local_copy
                     };
-                    if (backupDestinations.value.length === 0) {
-                        fetchBackupDestinations();
-                    }
+                    if (backupDestinations.value.length === 0) fetchBackupDestinations();
+                    if (backupHostingUsers.value.length === 0) fetchBackupHostingUsers();
                     showAddScheduleModal.value = true;
                 };
 
                 const submitAddSchedule = async () => {
                     if (!scheduleForm.value.name) {
-                        showAlert('Vui lòng nhập tên lịch sao lưu!');
+                        showAlert('Vui lòng nhập tên Backup Job!');
                         return;
                     }
+                    const dids = (scheduleForm.value.destination_ids && scheduleForm.value.destination_ids.length > 0)
+                        ? scheduleForm.value.destination_ids.map(x => parseInt(x))
+                        : [0];
                     savingSchedule.value = true;
                     try {
-                        const res = await api('/backups/schedules', 'POST', {
-                            name: scheduleForm.value.name,
-                            target_type: scheduleForm.value.target_type,
-                            target_id: scheduleForm.value.target_type === 'website' ? (parseInt(scheduleForm.value.target_id) || 0) : 0,
-                            backup_mode: scheduleForm.value.backup_mode || 'full',
-                            max_incremental_versions: parseInt(scheduleForm.value.max_incremental_versions) || 6,
-                            frequency: scheduleForm.value.frequency,
-                            time_hour: parseInt(scheduleForm.value.time_hour) || 0,
-                            time_min: parseInt(scheduleForm.value.time_min) || 0,
-                            retention_count: parseInt(scheduleForm.value.retention_count) || 7,
-                            destination_id: parseInt(scheduleForm.value.destination_id) || 0,
+                        const url = scheduleEditId.value ? ('/backups/schedules/' + scheduleEditId.value) : '/backups/schedules';
+                        const method = scheduleEditId.value ? 'PUT' : 'POST';
+                        const res = await api(url, method, {
+                            ...scheduleForm.value,
+                            destination_id: dids[0],
+                            destination_ids: dids,
                             enabled: true
                         });
                         if (res && res.status === 'ok') {
                             showAlert(res.message);
                             showAddScheduleModal.value = false;
                             await fetchBackupSchedules();
-                            if (res.task_id) await fetchTasks();
+                            if (res.run_id) await fetchBackupQueue();
                         }
                     } catch (e) {
-                        showAlert('Lỗi tạo lịch: ' + (e.message || e));
+                        showAlert('Lỗi lưu Backup Job: ' + (e.message || e));
                     } finally {
                         savingSchedule.value = false;
                     }
@@ -11067,22 +11307,22 @@ if ($host ~* ^www\\.(.*)$) {
                 };
 
                 const handleRunScheduleNow = async (sched) => {
-                    if (!await uiConfirm('Chạy ngay lịch sao lưu "' + sched.name + '" bây giờ?')) return;
+                    if (!await uiConfirm('Đưa Backup Job "' + sched.name + '" vào Queue chạy ngay bây giờ?')) return;
                     try {
                         const res = await api('/backups/schedules/' + sched.id + '/run', 'POST');
                         if (res && res.status === 'ok') {
                             showAlert(res.message);
                             await fetchBackupSchedules();
-                            await fetchBackups();
+                            await fetchBackupQueue();
                         }
                     } catch (e) {
-                        showAlert('Lỗi chạy lịch sao lưu: ' + (e.message || e));
+                        showAlert('Lỗi chạy Backup Job: ' + (e.message || e));
                     }
                 };
 
                 const handleDeleteSchedule = async (sched) => {
                     const sid = typeof sched === 'object' ? sched.id : sched;
-                    if (!await uiConfirm('Bạn có chắc muốn xóa lịch sao lưu tự động này?')) return;
+                    if (!await uiConfirm('Bạn có chắc muốn xóa Backup Job này?')) return;
                     try {
                         const res = await api('/backups/schedules/' + sid, 'DELETE');
                         if (res && res.status === 'ok') {
@@ -11090,19 +11330,251 @@ if ($host ~* ^www\\.(.*)$) {
                             await fetchBackupSchedules();
                         }
                     } catch (e) {
-                        showAlert('Lỗi xóa lịch: ' + (e.message || e));
+                        showAlert('Lỗi xóa Backup Job: ' + (e.message || e));
+                    }
+                };
+
+                // Tab 4: Queue (2-level + Retry Failed Items + Completion Notification)
+                const backupQueueRuns = ref([]);
+                const queueStatusFilter = ref('all');
+                const loadingQueue = ref(false);
+                const expandedQueueRunId = ref(null);
+                const _prevRunningQueueIds = new Set();
+                let queuePollTimer = null;
+
+                const activeQueueCount = computed(() => {
+                    return (backupQueueRuns.value || []).filter(r => r.status === 'running' || r.status === 'queued').length;
+                });
+
+                const fetchBackupQueue = async (silent = false) => {
+                    if (!silent) loadingQueue.value = true;
+                    try {
+                        const q = queueStatusFilter.value && queueStatusFilter.value !== 'all' ? ('?status=' + encodeURIComponent(queueStatusFilter.value)) : '';
+                        const res = await api('/backups/queue' + q);
+                        if (res && res.status === 'ok') {
+                            const runs = res.runs || [];
+                            // Kiểm tra run vừa hoàn tất để thông báo cho user
+                            for (const r of runs) {
+                                if (_prevRunningQueueIds.has(r.id) && r.status !== 'running' && r.status !== 'queued') {
+                                    _prevRunningQueueIds.delete(r.id);
+                                    showAlert(`[Queue #${r.id}] ${r.title} — ${r.summary_msg || r.status}`);
+                                    fetchBackupAccounts();
+                                }
+                                if (r.status === 'running' || r.status === 'queued') {
+                                    _prevRunningQueueIds.add(r.id);
+                                }
+                            }
+                            backupQueueRuns.value = runs;
+                        }
+                    } catch (e) {
+                        console.error('Lỗi tải backup queue:', e);
+                    } finally {
+                        if (!silent) loadingQueue.value = false;
+                    }
+                };
+
+                const toggleQueueExpand = (r) => {
+                    expandedQueueRunId.value = expandedQueueRunId.value === r.id ? null : r.id;
+                };
+
+                const retryQueueRunFailed = async (r) => {
+                    if (!await uiConfirm(`Chạy lại các mục bị lỗi / chưa hoàn tất trong Queue #${r.id}?`)) return;
+                    try {
+                        const res = await api('/backups/queue/' + r.id + '/retry-failed', 'POST');
+                        if (res && res.status === 'ok') {
+                            showAlert(res.message);
+                            await fetchBackupQueue();
+                        }
+                    } catch (e) {
+                        showAlert('Lỗi Retry: ' + (e.message || e));
+                    }
+                };
+
+                const cancelQueueRun = async (r) => {
+                    if (!await uiConfirm(`Hủy tiến trình Queue #${r.id}?`)) return;
+                    try {
+                        const res = await api('/backups/queue/' + r.id + '/cancel', 'POST');
+                        if (res && res.status === 'ok') {
+                            showAlert(res.message);
+                            await fetchBackupQueue();
+                        }
+                    } catch (e) {
+                        showAlert('Lỗi hủy tiến trình: ' + (e.message || e));
+                    }
+                };
+
+                const deleteQueueRun = async (r) => {
+                    if (!await uiConfirm(`Xóa lịch sử Queue #${r.id}?`)) return;
+                    try {
+                        const res = await api('/backups/queue/' + r.id, 'DELETE');
+                        if (res && res.status === 'ok') {
+                            await fetchBackupQueue();
+                        }
+                    } catch (e) {
+                        showAlert('Lỗi xóa Queue: ' + (e.message || e));
+                    }
+                };
+
+                // Tab 5: Logs
+                const backupLogs = ref([]);
+                const loadingBackupLogs = ref(false);
+                const showBackupLogModal = ref(false);
+                const logViewerRunId = ref(null);
+                const logViewerTitle = ref('');
+                const logViewerStatus = ref('');
+                const logViewerLevel = ref('ALL');
+                const logViewerSearch = ref('');
+                const logViewerLines = ref([]);
+                const loadingLogContent = ref(false);
+
+                const fetchBackupLogs = async () => {
+                    loadingBackupLogs.value = true;
+                    try {
+                        const res = await api('/backups/logs');
+                        if (res && res.status === 'ok') {
+                            backupLogs.value = res.logs || [];
+                        }
+                    } catch (e) {
+                        console.error('Lỗi tải backup logs:', e);
+                    } finally {
+                        loadingBackupLogs.value = false;
+                    }
+                };
+
+                const fetchBackupLogContent = async (runId) => {
+                    if (!runId) return;
+                    loadingLogContent.value = true;
+                    try {
+                        const qs = `?level=${encodeURIComponent(logViewerLevel.value)}&search=${encodeURIComponent(logViewerSearch.value || '')}`;
+                        const res = await api('/backups/logs/' + runId + qs);
+                        if (res && res.status === 'ok') {
+                            logViewerTitle.value = res.title || '';
+                            logViewerStatus.value = res.run_status || '';
+                            logViewerLines.value = res.lines || [];
+                        }
+                    } catch (e) {
+                        showAlert('Không thể đọc log: ' + (e.message || e));
+                    } finally {
+                        loadingLogContent.value = false;
+                    }
+                };
+
+                const openLogViewer = async (runId) => {
+                    logViewerRunId.value = runId;
+                    logViewerLevel.value = 'ALL';
+                    logViewerSearch.value = '';
+                    showBackupLogModal.value = true;
+                    await fetchBackupLogContent(runId);
+                };
+
+                const downloadBackupLog = async (runId) => {
+                    try {
+                        const resp = await fetch(API_BASE + '/backups/logs/' + runId + '/download', {
+                            headers: { 'Authorization': 'Bearer ' + token.value }
+                        });
+                        if (!resp.ok) throw new Error('Không tải được file log');
+                        const blob = await resp.blob();
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = 'backup_run_' + runId + '.log';
+                        a.click();
+                        URL.revokeObjectURL(url);
+                    } catch (e) {
+                        showAlert(e.message || 'Lỗi tải log');
+                    }
+                };
+
+                const deleteBackupLog = async (runId) => {
+                    if (!await uiConfirm(`Xóa file log của Queue #${runId}?`)) return;
+                    try {
+                        const res = await api('/backups/logs/' + runId, 'DELETE');
+                        if (res && res.status === 'ok') {
+                            await fetchBackupLogs();
+                        }
+                    } catch (e) {
+                        showAlert('Lỗi xóa log: ' + (e.message || e));
+                    }
+                };
+
+                // Tab 6: Settings (cgroupv2 & Engine)
+                const backupSettings = ref({
+                    cgroup_enabled: true, cpu_quota_pct: 100, memory_max_mb: 1024,
+                    io_read_mbps: 100, io_write_mbps: 100, io_weight: 100, nice_level: 10,
+                    compression: 'gzip', compression_level: 6, concurrency: 1,
+                    rclone_bwlimit: '', rclone_retries: 3, temp_dir: '/tmp',
+                    min_free_disk_gb: 2, min_free_disk_pct: 5, max_load_avg: 0,
+                    exclude_enabled: true, exclude_patterns_text: '',
+                    log_retention_days: 30, log_level: 'INFO', notify_telegram_mode: 'all', notify_on_restore: true
+                });
+                const backupAvailableTools = ref({ gzip: true, pigz: false, zstd: false, rclone: false });
+                const savingBackupSettings = ref(false);
+
+                const fetchBackupSettings = async () => {
+                    if (currentUser.value?.role !== 'admin') return;
+                    try {
+                        const res = await api('/backups/settings');
+                        if (res && res.status === 'ok' && res.settings) {
+                            backupSettings.value = {
+                                ...res.settings,
+                                exclude_patterns_text: (res.settings.exclude_patterns || []).join('\n')
+                            };
+                            backupAvailableTools.value = res.available_tools || {};
+                        }
+                    } catch (e) {}
+                };
+
+                const saveBackupSettings = async () => {
+                    savingBackupSettings.value = true;
+                    try {
+                        const payload = {
+                            ...backupSettings.value,
+                            exclude_patterns: (backupSettings.value.exclude_patterns_text || '').split('\n').map(s => s.trim()).filter(Boolean)
+                        };
+                        const res = await api('/backups/settings', 'PUT', payload);
+                        if (res && res.status === 'ok') {
+                            showAlert(res.message || 'Đã lưu Settings!');
+                        }
+                    } catch (e) {
+                        showAlert('Lỗi lưu Settings: ' + (e.message || e));
+                    } finally {
+                        savingBackupSettings.value = false;
+                    }
+                };
+
+                const switchBackupTab = (tab) => {
+                    backupSubTab.value = tab;
+                    if (tab === 'accounts') {
+                        fetchBackupAccounts();
+                        fetchBackupHostingUsers();
+                    } else if (tab === 'destinations') {
+                        fetchBackupDestinations();
+                    } else if (tab === 'jobs') {
+                        fetchBackupSchedules();
+                        if (backupDestinations.value.length === 0) fetchBackupDestinations();
+                    } else if (tab === 'queue') {
+                        fetchBackupQueue();
+                    } else if (tab === 'logs') {
+                        fetchBackupLogs();
+                    } else if (tab === 'settings') {
+                        fetchBackupSettings();
                     }
                 };
 
                 const refreshCurrentBackupTab = () => {
-                    if (backupSubTab.value === 'list') fetchBackups();
-                    else if (backupSubTab.value === 'destinations') fetchBackupDestinations();
-                    else if (backupSubTab.value === 'schedules') fetchBackupSchedules();
+                    switchBackupTab(backupSubTab.value || 'accounts');
                 };
+
+                queuePollTimer = setInterval(() => {
+                    if (currentTab.value === 'backups' && (backupSubTab.value === 'queue' || activeQueueCount.value > 0)) {
+                        fetchBackupQueue(true);
+                    }
+                }, 3000);
 
                 onUnmounted(() => {
                     window.removeEventListener('hashchange', onHashChange);
                     if (timer) clearInterval(timer);
+                    if (queuePollTimer) clearInterval(queuePollTimer);
                 });
 
                 // ==========================================
@@ -11582,7 +12054,21 @@ if ($host ~* ^www\\.(.*)$) {
                     destForm, openAddDestModal, generateGdriveAuthUrl, exchangeGdriveAuthCode, testRawDestination, testSavedDestination,
                     submitAddDestination, handleDeleteDestination, fetchBackupSchedules, showAddScheduleModal,
                     savingSchedule, scheduleForm, openAddScheduleModal, submitAddSchedule, handleToggleSchedule,
-                    handleRunScheduleNow, handleDeleteSchedule, refreshCurrentBackupTab,
+                    handleRunScheduleNow, handleDeleteSchedule, refreshCurrentBackupTab, switchBackupTab,
+                    // New 6-Tab Backup Refs & Methods
+                    backupAccounts, loadingAccounts, accountSearch, accountOwnerFilter, showDeletedAccounts,
+                    expandedAccountKey, backupHostingUsers, filteredBackupAccounts, totalAccountsSizeMb,
+                    fetchBackupAccounts, fetchBackupHostingUsers, toggleAccountExpand, openCreateBackupForAccount,
+                    rcloneInstalled, rcloneVersion, installingRclone, destEditId, installRcloneFromBackupTab,
+                    openEditDestModal, reindexDestination, showExportDestModal, exportDestForm, openExportDestModal,
+                    submitExportDestinations, showImportDestModal, importDestForm, openImportDestModal,
+                    onImportDestFileChange, submitImportDestinations, scheduleEditId, openEditScheduleModal,
+                    backupQueueRuns, queueStatusFilter, loadingQueue, expandedQueueRunId, activeQueueCount,
+                    fetchBackupQueue, toggleQueueExpand, retryQueueRunFailed, cancelQueueRun, deleteQueueRun,
+                    backupLogs, loadingBackupLogs, showBackupLogModal, logViewerRunId, logViewerTitle, logViewerStatus,
+                    logViewerLevel, logViewerSearch, logViewerLines, loadingLogContent, fetchBackupLogs,
+                    openLogViewer, fetchBackupLogContent, downloadBackupLog, deleteBackupLog,
+                    backupSettings, backupAvailableTools, savingBackupSettings, fetchBackupSettings, saveBackupSettings,
                     // Logs Center
                     logsMainTab, logsLoading, logsSearchKeyword, logsLinesLimit, logsStartDate, logsEndDate,
                     logsWebsites, logsWebsiteSearch, filteredLogsWebsites, logsSelectedDomainId,
