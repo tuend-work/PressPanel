@@ -282,6 +282,7 @@ async def _fetch_backups_internal(current_user: dict, domain_id: Optional[int] =
             SELECT b.id, b.user_id, b.domain_id, b.backup_type, b.chain_id,
                    b.parent_backup_id, b.inc_index, b.storage_type, b.file_path,
                    b.remote_file_id, b.file_size_bytes, b.manifest_json,
+                   COALESCE(b.compression, 'pigz') as compression, b.queue_run_id,
                    COALESCE(b.notes, '') as notes, COALESCE(b.is_locked, 0) as is_locked,
                    COALESCE(b.created_by_role, 'admin') as created_by_role,
                    COALESCE(b.domain_name_snap, '') as domain_name_snap,
@@ -343,6 +344,8 @@ async def _fetch_backups_internal(current_user: dict, domain_id: Optional[int] =
                 "can_delete": is_adm or (by_role != "admin"),
                 "file_size_bytes": size_b,
                 "file_size_mb": round(size_b / (1024 * 1024), 2),
+                "compression": r["compression"] or "pigz",
+                "queue_run_id": r["queue_run_id"],
                 "manifest": manifest,
                 "notes": r["notes"] or "",
                 "is_locked": bool(r["is_locked"]),
@@ -460,6 +463,57 @@ async def list_backup_accounts(
     q_s = (search or "").strip().lower()
     o_f = (owner_filter or "").strip().lower()
     for acc in acc_map.values():
+        # Gộp các bản sao lưu cùng một snapshot (cùng mốc thời gian / queue_run_id / chain_id / inc_index)
+        # thành 1 dòng duy nhất kèm danh sách copies theo từng Destination
+        grouped_map: Dict[tuple, List[Dict[str, Any]]] = {}
+        grouped_order: List[tuple] = []
+        for b in acc["backups"]:
+            if b["status"] == "success":
+                gkey = (
+                    int(b.get("queue_run_id") or 0),
+                    b.get("created_at") or "",
+                    b.get("chain_id") or "",
+                    int(b.get("inc_index") or 0),
+                    b.get("backup_type") or "full",
+                    b.get("created_by_role") or "admin",
+                )
+            else:
+                gkey = ("single", int(b["id"]))
+            if gkey not in grouped_map:
+                grouped_map[gkey] = []
+                grouped_order.append(gkey)
+            grouped_map[gkey].append(b)
+
+        grouped_backups: List[Dict[str, Any]] = []
+        for gkey in grouped_order:
+            items = grouped_map[gkey]
+            items.sort(key=lambda x: (0 if x.get("storage_type") == "local" else 1, int(x["id"])))
+            copies: List[Dict[str, Any]] = []
+            seen_system = False
+            for cp in items:
+                if cp.get("storage_type") == "system":
+                    if seen_system:
+                        continue
+                    seen_system = True
+                copies.append({
+                    "backup_id": cp["id"],
+                    "destination_id": cp.get("destination_id") or 0,
+                    "destination_name": cp.get("destination_name") or "Local Server",
+                    "storage_type": cp.get("storage_type") or "local",
+                    "compression": cp.get("compression") or "pigz",
+                    "file_size_bytes": cp.get("file_size_bytes") or 0,
+                    "file_size_mb": cp.get("file_size_mb") or 0,
+                    "file_name": cp.get("file_name") or "",
+                    "status": cp.get("status") or "success",
+                })
+            rep = dict(items[0])
+            rep["copies"] = copies
+            rep["copy_ids"] = [c["backup_id"] for c in copies]
+            grouped_backups.append(rep)
+
+        acc["backups"] = grouped_backups
+        acc["backup_count"] = len(grouped_backups)
+        acc["success_count"] = sum(1 for x in grouped_backups if x["status"] == "success")
         acc["total_size_mb"] = round(acc["total_size_bytes"] / (1024 * 1024), 2)
         if q_s and q_s not in acc["domain_name"].lower() and q_s not in acc["isolated_user"].lower() and q_s not in acc["owner_username"].lower():
             continue

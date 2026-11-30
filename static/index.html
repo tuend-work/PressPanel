@@ -11771,15 +11771,21 @@ if ($host ~* ^www\\.(.*)$) {
                 };
 
                 const handleDeleteBackup = async (backup) => {
-                    const bid = typeof backup === 'object' ? backup.id : backup;
-                    if (!await uiConfirm('Bạn có chắc chắn muốn xóa vĩnh viễn bản sao lưu này (bao gồm trên Cloud nếu có)?')) return;
+                    const copies = (backup && Array.isArray(backup.copies) && backup.copies.length > 1) ? backup.copies : null;
+                    const msg = copies
+                        ? `Bản sao lưu này đang được lưu trên ${copies.length} Destination (${copies.map(c => c.destination_name).join(', ')}). Xóa vĩnh viễn tất cả bản sao lưu này?`
+                        : 'Bạn có chắc chắn muốn xóa vĩnh viễn bản sao lưu này (bao gồm trên Cloud nếu có)?';
+                    if (!await uiConfirm(msg)) return;
                     try {
-                        const res = await api('/backups/' + bid, 'DELETE');
-                        if (res && res.status === 'ok') {
-                            showAlert(res.message);
-                            await fetchBackupAccounts();
-                            await fetchBackups();
+                        const ids = copies ? copies.map(c => c.backup_id) : [typeof backup === 'object' ? backup.id : backup];
+                        let lastMsg = '';
+                        for (const id of ids) {
+                            const res = await api('/backups/' + id, 'DELETE');
+                            if (res && res.status === 'ok') lastMsg = res.message;
                         }
+                        showAlert(lastMsg || 'Đã xóa bản sao lưu!');
+                        await fetchBackupAccounts();
+                        await fetchBackups();
                     } catch (e) {
                         showAlert('Lỗi xóa bản sao lưu: ' + (e.message || e));
                     }
@@ -11811,11 +11817,34 @@ if ($host ~* ^www\\.(.*)$) {
                     }
                 };
 
+                const getDestIcon = (stype) => {
+                    const s = (stype || '').toLowerCase();
+                    if (s === 'local') return '💾';
+                    if (s === 'gdrive') return '☁️';
+                    if (['s3', 'r2', 'wasabi', 'minio', 'b2'].includes(s)) return '🪣';
+                    if (s === 'rsync_ssh') return '🔄';
+                    if (['sftp', 'ssh', 'ftp', 'ftps'].includes(s)) return '🖥️';
+                    if (['webdav', 'onedrive', 'dropbox'].includes(s)) return '📦';
+                    if (s === 'system') return '🛡️';
+                    return '☁️';
+                };
+
+                const formatCompressionLabel = (comp) => {
+                    const c = (comp || 'pigz').toLowerCase();
+                    if (c === 'uncompressed') return 'Không nén';
+                    if (c === 'zip') return '.zip';
+                    if (c === 'zstd') return '.tar.zst';
+                    if (c === 'none') return '.tar';
+                    return '.tar.gz';
+                };
+
                 // JetBackup Granular Restore Wizard
                 const showRestoreModal = ref(false);
                 const loadingRestoreManifest = ref(false);
                 const restoringBackup = ref(false);
                 const restoreTargetBackup = ref(null);
+                const restoreCopies = ref([]);
+                const selectedRestoreBackupId = ref(null);
                 const restoreManifest = ref(null);
                 const restoreChainSteps = ref([]);
                 const restoreBrowsePath = ref('');
@@ -11867,19 +11896,12 @@ if ($host ~* ^www\\.(.*)$) {
                     target_user_id: null
                 });
 
-                const openRestoreModal = async (backup) => {
-                    restoreTargetBackup.value = backup;
-                    restoreManifest.value = backup.manifest || null;
-                    restoreChainSteps.value = [];
-                    showRestoreModal.value = true;
+                const _loadRestoreManifestForId = async (backupId, fallbackBackup) => {
                     loadingRestoreManifest.value = true;
-                    if (currentUser.value?.role === 'admin' && backupHostingUsers.value.length === 0) {
-                        fetchBackupHostingUsers();
-                    }
                     try {
-                        const res = await api('/backups/' + backup.id + '/manifest');
+                        const res = await api('/backups/' + backupId + '/manifest');
                         if (res && res.status === 'ok') {
-                            restoreTargetBackup.value = res.backup || backup;
+                            restoreTargetBackup.value = res.backup || fallbackBackup;
                             restoreManifest.value = res.manifest || null;
                             restoreChainSteps.value = res.chain_steps || [];
                             const dbs = (res.manifest?.components?.databases || []).map(d => d.name);
@@ -11907,7 +11929,7 @@ if ($host ~* ^www\\.(.*)$) {
                                 selected_db_users: dbUsers,
                                 certificates: isAdm && hasSsl,
                                 crons: hasCrons,
-                                target_user_id: (res.backup?.owner_user_id || backup.owner_user_id || currentUser.value?.id || 1)
+                                target_user_id: (res.backup?.owner_user_id || fallbackBackup?.owner_user_id || currentUser.value?.id || 1)
                             };
                         }
                     } catch (e) {
@@ -11916,6 +11938,36 @@ if ($host ~* ^www\\.(.*)$) {
                     } finally {
                         loadingRestoreManifest.value = false;
                     }
+                };
+
+                const openRestoreModal = async (backup) => {
+                    const copies = (backup && Array.isArray(backup.copies) && backup.copies.length > 0)
+                        ? backup.copies
+                        : [{
+                            backup_id: backup.id,
+                            destination_id: backup.destination_id || 0,
+                            destination_name: backup.destination_name || 'Local Server',
+                            storage_type: backup.storage_type || 'local',
+                            compression: backup.compression || 'pigz',
+                            file_size_mb: backup.file_size_mb || 0
+                        }];
+                    restoreCopies.value = copies;
+                    selectedRestoreBackupId.value = copies[0].backup_id;
+                    restoreTargetBackup.value = backup;
+                    restoreManifest.value = backup.manifest || null;
+                    restoreChainSteps.value = [];
+                    showRestoreModal.value = true;
+                    if (currentUser.value?.role === 'admin' && backupHostingUsers.value.length === 0) {
+                        fetchBackupHostingUsers();
+                    }
+                    await _loadRestoreManifestForId(selectedRestoreBackupId.value, backup);
+                };
+
+                const switchRestoreCopy = async (cp) => {
+                    if (!cp || !cp.backup_id) return;
+                    if (selectedRestoreBackupId.value === cp.backup_id && restoreTargetBackup.value?.id === cp.backup_id) return;
+                    selectedRestoreBackupId.value = cp.backup_id;
+                    await _loadRestoreManifestForId(cp.backup_id, restoreTargetBackup.value);
                 };
 
                 const selectAllRestoreComponents = (checked) => {
@@ -11966,7 +12018,8 @@ if ($host ~* ^www\\.(.*)$) {
                             clean_files: restoreForm.value.files && restoreForm.value.files_mode === 'all' && !!restoreForm.value.clean_files,
                             target_user_id: isAdm && restoreForm.value.target_user_id ? parseInt(restoreForm.value.target_user_id) : null
                         };
-                        const res = await api('/backups/restore/' + restoreTargetBackup.value.id, 'POST', payload);
+                        const restoreId = selectedRestoreBackupId.value || restoreTargetBackup.value.id;
+                        const res = await api('/backups/restore/' + restoreId, 'POST', payload);
                         if (res && res.status === 'ok') {
                             showAlert(res.message);
                             showRestoreModal.value = false;
@@ -13200,6 +13253,7 @@ if ($host ~* ^www\\.(.*)$) {
                     editBackupNote, toggleBackupLock, restoreSelectedBackupItems,
                     newBackupForm, openCreateBackupModal, fetchBackups, submitCreateBackup, handleDeleteBackup,
                     downloadBackupFile, showRestoreModal, loadingRestoreManifest, restoringBackup, restoreTargetBackup,
+                    restoreCopies, selectedRestoreBackupId, switchRestoreCopy, getDestIcon, formatCompressionLabel,
                     restoreManifest, restoreChainSteps, restoreBrowsePath, restoreBrowseEntries, restoreBrowseSegments,
                     loadingRestoreFiles, browseBackupFiles, removeSelectedRestorePath, restoreForm, openRestoreModal, selectAllRestoreComponents,
                     submitGranularRestore, handleRestoreBackup, fetchBackupDestinations, showAddDestModal, savingDest,
