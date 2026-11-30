@@ -1588,7 +1588,9 @@ class ArchiveExtractRequest(BaseModel):
     current_path: str = ""
     name: str
     members: List[str] = []
+    dest_path: str = ""
     dest_subdir: str = ""
+    strip_prefix: str = ""
     target_user: Optional[str] = None
 
 
@@ -1723,7 +1725,17 @@ async def archive_extract_members_endpoint(
         raise HTTPException(status_code=404, detail="Không tìm thấy tệp nén.")
 
     extract_dir = work_dir
-    if req.dest_subdir and req.dest_subdir.strip():
+    if req.dest_path and req.dest_path.strip():
+        dp = req.dest_path.strip().replace("\\", "/")
+        abs_base = os.path.abspath(base_dir)
+        if dp.startswith("/"):
+            if abs_base == "/" or dp == abs_base or dp.startswith(abs_base.rstrip("/") + "/"):
+                extract_dir = os.path.abspath(dp)
+            else:
+                _, extract_dir = await resolve_base_and_target(current_user, req.target_user, dp)
+        else:
+            _, extract_dir = await resolve_base_and_target(current_user, req.target_user, dp)
+    elif req.dest_subdir and req.dest_subdir.strip():
         sub_clean = _validate_single_name(req.dest_subdir.strip(), "Thư mục giải nén")
         extract_dir = resolve_safe_child(work_dir, sub_clean, base_dir)
     _assert_within_base(os.path.abspath(extract_dir), base_dir, follow_symlinks=False)
@@ -1731,7 +1743,7 @@ async def archive_extract_members_endpoint(
     readable_path, tmp_copy = _open_archive_temp_copy(archive_path)
     tmp_extract_dir = tempfile.mkdtemp(prefix="pp_arcext_")
     try:
-        res = extract_archive_members(readable_path, req.members, tmp_extract_dir)
+        res = extract_archive_members(readable_path, req.members, tmp_extract_dir, strip_prefix=req.strip_prefix)
         _copy_extracted_to_dest(tmp_extract_dir, extract_dir)
         return {
             "status": "ok",

@@ -608,16 +608,27 @@ def add_files_to_archive(archive_path: str, inner_path: str, files_data: List[Tu
             os.remove(tmp_arc)
 
 
-def extract_archive_members(archive_path: str, members: Optional[List[str]], tmp_extract_dir: str) -> Dict[str, object]:
+def extract_archive_members(
+    archive_path: str,
+    members: Optional[List[str]],
+    tmp_extract_dir: str,
+    strip_prefix: str = "",
+) -> Dict[str, object]:
     """Safely extract selected members (or all if `members` is empty) into `tmp_extract_dir`."""
     info = detect_archive_type(archive_path)
     atype = info["type"]
     targets = [_normalize_member_path(m) for m in (members or []) if _normalize_member_path(m)]
+    strip_p = _normalize_member_path(strip_prefix)
 
     def _matches(norm_p: str) -> bool:
         if not targets:
             return True
         return any(norm_p == t or norm_p.startswith(t + "/") for t in targets)
+
+    def _dest_rel_path(norm_p: str) -> str:
+        if strip_p and norm_p.startswith(strip_p + "/"):
+            return norm_p[len(strip_p) + 1 :]
+        return norm_p
 
     real_tmp = os.path.realpath(tmp_extract_dir)
     extracted_count = 0
@@ -640,7 +651,10 @@ def extract_archive_members(archive_path: str, members: Optional[List[str]], tmp
                 unix_mode = (zi.external_attr >> 16) & 0o170000
                 if unix_mode == 0o120000:
                     continue
-                target_m = _safe_target(norm)
+                rel_out = _dest_rel_path(norm)
+                if not rel_out:
+                    continue
+                target_m = _safe_target(rel_out)
                 if zi.is_dir():
                     os.makedirs(target_m, exist_ok=True)
                     os.chmod(target_m, 0o755)
@@ -665,7 +679,10 @@ def extract_archive_members(archive_path: str, members: Optional[List[str]], tmp
                     continue
                 if ti.issym() or ti.islnk() or ti.isdev():
                     continue
-                target_m = _safe_target(norm)
+                rel_out = _dest_rel_path(norm)
+                if not rel_out:
+                    continue
+                target_m = _safe_target(rel_out)
                 if ti.isdir():
                     os.makedirs(target_m, exist_ok=True)
                     os.chmod(target_m, 0o755)

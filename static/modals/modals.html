@@ -6788,6 +6788,174 @@
                 </div>
             </div>
 
+            <!-- MODAL: COMPACT ARCHIVE EXTRACT (AAPANEL STYLE) -->
+            <div v-if="showArchiveExtractModal" @click.self="!extractingArchiveMembers && (showArchiveExtractModal = false)"
+                class="fixed inset-0 bg-slate-950/75 z-[60] flex items-center justify-center p-4">
+                <div class="bg-surface border border-default rounded-[7px] max-w-md w-full shadow-2xl overflow-hidden text-xs">
+                    <!-- Header -->
+                    <div class="h-11 px-4 border-b border-default bg-surface-subtle flex items-center justify-between gap-2">
+                        <h3 class="text-[13px] font-semibold text-main truncate font-mono">
+                            {{ archiveExtractMembers.length === 1 ? `Extract file [${archiveExtractTitle}]` : (archiveExtractMembers.length > 1 ? `Extract ${archiveExtractMembers.length} selected items` : `Extract [${archivePreviewFile}]`) }}
+                        </h3>
+                        <button type="button" @click="showArchiveExtractModal = false" :disabled="extractingArchiveMembers"
+                            class="w-7 h-7 rounded-[7px] bg-surface hover:bg-rose-500/15 border border-default hover:border-rose-500/40 text-muted hover:text-rose-400 inline-flex items-center justify-center transition shrink-0 disabled:opacity-40">
+                            <i data-lucide="x" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+
+                    <!-- Body -->
+                    <div class="p-5 space-y-3">
+                        <div class="flex items-center gap-3">
+                            <label class="text-xs text-sub font-medium whitespace-nowrap shrink-0">Extract path</label>
+                            <div class="flex-1 flex items-center min-w-0">
+                                <input type="text" v-model="archiveExtractDestPath"
+                                    @keyup.enter="confirmArchiveExtract"
+                                    placeholder="/path/to/extract"
+                                    class="flex-1 min-w-0 h-8 px-3 rounded-l-[7px] bg-canvas border border-default text-main font-mono text-xs focus:outline-none focus:border-blue-500">
+                                <button type="button" @click="openDirPicker" title="Chọn thư mục đích"
+                                    class="h-8 px-2.5 rounded-r-[7px] bg-surface-subtle hover:bg-surface-hover border border-l-0 border-default text-sub hover:text-main inline-flex items-center justify-center transition shrink-0">
+                                    <i data-lucide="folder" class="w-4 h-4 text-blue-400"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <p class="text-[11px] text-muted leading-relaxed">
+                            Mặc định là thư mục đang chứa tệp nén. Bấm biểu tượng thư mục để duyệt và chọn vị trí giải nén khác.
+                        </p>
+                    </div>
+
+                    <!-- Footer -->
+                    <div class="px-5 py-3 border-t border-default bg-surface-subtle flex items-center justify-end gap-2">
+                        <button type="button" @click="showArchiveExtractModal = false" :disabled="extractingArchiveMembers"
+                            class="h-8 px-3.5 rounded-[7px] bg-surface hover:bg-surface-hover border border-default text-main font-medium transition disabled:opacity-40">
+                            Cancel
+                        </button>
+                        <button type="button" @click="confirmArchiveExtract" :disabled="extractingArchiveMembers"
+                            class="h-8 px-4 rounded-[7px] bg-blue-600 hover:bg-blue-500 text-white font-semibold inline-flex items-center gap-1.5 transition disabled:opacity-60">
+                            <i v-if="extractingArchiveMembers" data-lucide="loader" class="w-3.5 h-3.5"></i>
+                            <span>{{ extractingArchiveMembers ? 'Extracting...' : 'Extract' }}</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- MODAL: SELECT DIRECTORY BROWSER -->
+            <div v-if="showDirPickerModal" @click.self="showDirPickerModal = false"
+                class="fixed inset-0 bg-slate-950/75 z-[70] flex items-center justify-center p-3 sm:p-5">
+                <div class="bg-surface border border-default rounded-[7px] max-w-3xl w-full h-[76vh] shadow-2xl flex flex-col overflow-hidden text-xs">
+                    <!-- Header -->
+                    <div class="h-11 px-4 border-b border-default bg-surface-subtle flex items-center justify-between gap-2 shrink-0">
+                        <div class="flex items-center gap-2">
+                            <i data-lucide="folder-tree" class="w-4 h-4 text-blue-400"></i>
+                            <h3 class="text-[13px] font-semibold text-main">Select directory</h3>
+                        </div>
+                        <button type="button" @click="showDirPickerModal = false"
+                            class="w-7 h-7 rounded-[7px] bg-surface hover:bg-rose-500/15 border border-default hover:border-rose-500/40 text-muted hover:text-rose-400 inline-flex items-center justify-center transition">
+                            <i data-lucide="x" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+
+                    <!-- Top Navigation & Actions -->
+                    <div class="px-4 py-2.5 border-b border-default bg-surface space-y-2 shrink-0">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <button type="button" @click="dirPickerGoUp" :disabled="!dirPickerPath"
+                                class="h-8 w-8 rounded-[7px] bg-canvas hover:bg-surface-hover border border-default text-sub hover:text-main inline-flex items-center justify-center transition disabled:opacity-40 shrink-0"
+                                title="Quay lại thư mục cha">
+                                <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+                            </button>
+                            <div class="flex-1 min-w-0 h-8 px-3 rounded-[7px] bg-canvas border border-default flex items-center gap-1.5 overflow-x-auto font-mono text-[11.5px]">
+                                <button type="button" @click="dirPickerNavBreadcrumb(-1)"
+                                    class="text-blue-400 hover:underline font-semibold shrink-0">
+                                    Root dir
+                                </button>
+                                <template v-for="(seg, idx) in dirPickerBreadcrumbs" :key="'dpb_' + idx">
+                                    <span class="text-muted">&gt;</span>
+                                    <button type="button" @click="dirPickerNavBreadcrumb(idx)"
+                                        :class="['hover:underline shrink-0', idx === dirPickerBreadcrumbs.length - 1 ? 'text-main font-semibold' : 'text-sub']">
+                                        {{ seg }}
+                                    </button>
+                                </template>
+                            </div>
+                            <button type="button" @click="fetchDirPickerList(dirPickerPath)"
+                                class="h-8 w-8 rounded-[7px] bg-canvas hover:bg-surface-hover border border-default text-sub hover:text-main inline-flex items-center justify-center transition shrink-0"
+                                title="Làm mới">
+                                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                            </button>
+                            <input type="text" v-model="dirPickerSearch" placeholder="Search directory..."
+                                class="h-8 px-3 rounded-[7px] bg-canvas border border-default text-main text-xs w-44 focus:outline-none focus:border-blue-500">
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <button type="button" @click="createDirInPicker"
+                                class="h-7 px-3 rounded-[7px] bg-surface-subtle hover:bg-surface-hover border border-default text-main font-medium inline-flex items-center gap-1.5 transition">
+                                <i data-lucide="folder-plus" class="w-3.5 h-3.5 text-amber-400"></i>
+                                <span>New Directory</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Directory Table -->
+                    <div class="flex-1 overflow-y-auto custom-scrollbar bg-surface">
+                        <table class="w-full text-left text-xs border-collapse">
+                            <thead class="bg-canvas text-muted font-semibold border-b border-default text-[11px] sticky top-0 z-10">
+                                <tr>
+                                    <th class="py-2.5 px-4">Name</th>
+                                    <th class="py-2.5 px-3 w-44">Modification time</th>
+                                    <th class="py-2.5 px-4 w-36 text-right">Permissions/Owner</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-800/60">
+                                <tr v-if="loadingDirPicker">
+                                    <td colspan="3" class="py-10 text-center text-muted">
+                                        Đang tải danh sách thư mục...
+                                    </td>
+                                </tr>
+                                <tr v-if="!loadingDirPicker && dirPickerPath" @click="dirPickerGoUp"
+                                    class="hover:bg-surface-hover cursor-pointer transition-colors">
+                                    <td class="py-2 px-4 font-mono text-amber-400 font-semibold" colspan="3">
+                                        📁 .. <span class="text-[10px] text-muted font-sans font-normal">(Thư mục cha)</span>
+                                    </td>
+                                </tr>
+                                <tr v-if="!loadingDirPicker && filteredDirPickerItems.length === 0">
+                                    <td colspan="3" class="py-10 text-center text-muted">
+                                        Thư mục trống.
+                                    </td>
+                                </tr>
+                                <tr v-for="item in filteredDirPickerItems" :key="'dp_' + item.name"
+                                    @click="item.is_dir && dirPickerEnter(item.name)"
+                                    :class="['transition-colors', item.is_dir ? 'hover:bg-surface-hover cursor-pointer' : 'opacity-50 cursor-default']">
+                                    <td class="py-2 px-4">
+                                        <div class="flex items-center gap-2 font-mono">
+                                            <span>{{ item.is_dir ? '📁' : '📄' }}</span>
+                                            <span :class="item.is_dir ? 'text-main font-medium hover:text-blue-400' : 'text-muted'">{{ item.name }}</span>
+                                        </div>
+                                    </td>
+                                    <td class="py-2 px-3 font-mono text-[11px] text-muted whitespace-nowrap">{{ formatTimestamp(item.modified) }}</td>
+                                    <td class="py-2 px-4 font-mono text-[11px] text-sub text-right whitespace-nowrap">{{ item.mode }} / {{ item.owner || 'root' }}</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- Footer -->
+                    <div class="px-4 py-2.5 border-t border-default bg-surface-subtle flex flex-wrap items-center justify-between gap-3 shrink-0">
+                        <div class="flex items-center gap-2 min-w-0 flex-1">
+                            <span class="text-muted whitespace-nowrap">Current selection:</span>
+                            <input type="text" :value="dirPickerAbsPath" readonly
+                                class="flex-1 min-w-0 h-7 px-2.5 rounded-[7px] bg-canvas border border-default text-main font-mono text-[11.5px] truncate">
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <button type="button" @click="showDirPickerModal = false"
+                                class="h-8 px-3.5 rounded-[7px] bg-surface hover:bg-surface-hover border border-default text-main font-medium transition">
+                                Cancel
+                            </button>
+                            <button type="button" @click="confirmDirPicker"
+                                class="h-8 px-4 rounded-[7px] bg-blue-600 hover:bg-blue-500 text-white font-semibold transition">
+                                Confirm
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <!-- MODAL: FILE EDITOR (2-ROW IDE CODE EDITOR) -->
             <div v-if="showEditFileModal"
                 :class="['fixed inset-0 bg-slate-950/85 backdrop-blur-sm z-50 flex items-center justify-center', editorFullscreen ? 'p-0' : 'p-2 sm:p-5']">

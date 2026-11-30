@@ -80,8 +80,8 @@
         }
     </script>
     <!-- Design Tokens & Core Component Styles -->
-    <link rel="stylesheet" href="/static/css/tokens.css?v=0.10.15">
-    <link rel="stylesheet" href="/static/css/components.css?v=0.10.15">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=0.10.16">
+    <link rel="stylesheet" href="/static/css/components.css?v=0.10.16">
     <!-- Vue 3 CDN (Chạy trực tiếp không cần build npm) -->
     <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
     <!-- Lucide Icons -->
@@ -5594,6 +5594,34 @@ if ($host ~* ^www\\.(.*)$) {
                 const loadingArchivePreview = ref(false);
                 const archiveUploading = ref(false);
 
+                // Archive Extract & Directory Picker State
+                const showArchiveExtractModal = ref(false);
+                const archiveExtractMembers = ref([]);
+                const archiveExtractTitle = ref('');
+                const archiveExtractDestPath = ref('');
+                const extractingArchiveMembers = ref(false);
+
+                const showDirPickerModal = ref(false);
+                const dirPickerPath = ref('');
+                const dirPickerAbsPath = ref('');
+                const dirPickerItems = ref([]);
+                const dirPickerSearch = ref('');
+                const loadingDirPicker = ref(false);
+
+                const filteredDirPickerItems = computed(() => {
+                    const q = (dirPickerSearch.value || '').trim().toLowerCase();
+                    const list = q ? dirPickerItems.value.filter(i => (i.name || '').toLowerCase().includes(q)) : dirPickerItems.value;
+                    return [...list].sort((a, b) => {
+                        if (a.is_dir !== b.is_dir) return a.is_dir ? -1 : 1;
+                        return (a.name || '').localeCompare(b.name || '');
+                    });
+                });
+
+                const dirPickerBreadcrumbs = computed(() => {
+                    if (!dirPickerPath.value) return [];
+                    return dirPickerPath.value.split('/').filter(Boolean);
+                });
+
                 const filteredArchiveEntries = computed(() => {
                     const q = (archiveSearchQuery.value || '').trim().toLowerCase();
                     if (!q) return archiveEntries.value;
@@ -7237,21 +7265,19 @@ if ($host ~* ^www\\.(.*)$) {
                     }
                 };
 
-                const extractArchiveMembersAction = async (members = []) => {
-                    let destSubdir = '';
-                    if (typeof Swal !== 'undefined') {
-                        const res = await Swal.fire({
-                            title: members.length > 0 ? `Giải nén ${members.length} mục đã chọn` : `Giải nén toàn bộ ${archivePreviewFile.value}`,
-                            input: 'text',
-                            inputLabel: 'Thư mục con đích (để trống = giải nén vào thư mục hiện tại)',
-                            inputPlaceholder: 'Ví dụ: restored_files',
-                            showCancelButton: true,
-                            confirmButtonText: 'Giải nén',
-                            cancelButtonText: 'Hủy'
-                        });
-                        if (!res.isConfirmed) return;
-                        destSubdir = (res.value || '').trim();
-                    }
+                const extractArchiveMembersAction = (members = []) => {
+                    archiveExtractMembers.value = members || [];
+                    archiveExtractTitle.value = (members && members.length === 1)
+                        ? (members[0].split('/').pop() || archivePreviewFile.value)
+                        : archivePreviewFile.value;
+                    archiveExtractDestPath.value = fileAbsolutePath.value || ('/' + (fileCurrentPath.value || ''));
+                    showArchiveExtractModal.value = true;
+                    nextTick(() => refreshLucideIcons());
+                };
+
+                const confirmArchiveExtract = async () => {
+                    if (extractingArchiveMembers.value) return;
+                    extractingArchiveMembers.value = true;
                     try {
                         const res = await fetch('/api/v1/files/archive/extract', {
                             method: 'POST',
@@ -7262,13 +7288,15 @@ if ($host ~* ^www\\.(.*)$) {
                             body: JSON.stringify({
                                 current_path: fileCurrentPath.value,
                                 name: archivePreviewFile.value,
-                                members: members || [],
-                                dest_subdir: destSubdir,
+                                members: archiveExtractMembers.value || [],
+                                dest_path: (archiveExtractDestPath.value || '').trim(),
+                                strip_prefix: archiveExtractMembers.value.length > 0 ? archiveInnerPath.value : '',
                                 target_user: fileTargetUser.value || undefined
                             })
                         });
                         const data = await res.json();
                         if (res.ok) {
+                            showArchiveExtractModal.value = false;
                             showToast(data.message || 'Giải nén thành công!');
                             fetchFilesList(fileCurrentPath.value);
                         } else {
@@ -7276,7 +7304,106 @@ if ($host ~* ^www\\.(.*)$) {
                         }
                     } catch (e) {
                         showAlert('Lỗi kết nối: ' + e.message);
+                    } finally {
+                        extractingArchiveMembers.value = false;
                     }
+                };
+
+                const fetchDirPickerList = async (subpath = '') => {
+                    loadingDirPicker.value = true;
+                    dirPickerPath.value = subpath;
+                    try {
+                        const targetUserParam = fileTargetUser.value ? `&target_user=${encodeURIComponent(fileTargetUser.value)}` : '';
+                        const res = await fetch(`/api/v1/files/list?path=${encodeURIComponent(subpath)}${targetUserParam}`, {
+                            headers: { 'Authorization': `Bearer ${token.value}` }
+                        });
+                        const data = await res.json();
+                        if (res.ok) {
+                            dirPickerItems.value = data.items || [];
+                            dirPickerAbsPath.value = data.absolute_path || ('/' + subpath);
+                        } else {
+                            dirPickerItems.value = [];
+                            if (data.detail) showAlert(data.detail);
+                        }
+                    } catch (e) {
+                        dirPickerItems.value = [];
+                        showAlert('Lỗi tải thư mục: ' + e.message);
+                    } finally {
+                        loadingDirPicker.value = false;
+                        nextTick(() => refreshLucideIcons());
+                    }
+                };
+
+                const openDirPicker = () => {
+                    dirPickerSearch.value = '';
+                    showDirPickerModal.value = true;
+                    fetchDirPickerList(fileCurrentPath.value || '');
+                };
+
+                const dirPickerEnter = (folderName) => {
+                    const next = dirPickerPath.value ? `${dirPickerPath.value}/${folderName}` : folderName;
+                    fetchDirPickerList(next);
+                };
+
+                const dirPickerGoUp = () => {
+                    if (!dirPickerPath.value) return;
+                    const parts = dirPickerPath.value.split('/').filter(Boolean);
+                    parts.pop();
+                    fetchDirPickerList(parts.join('/'));
+                };
+
+                const dirPickerNavBreadcrumb = (idx) => {
+                    if (idx < 0) {
+                        fetchDirPickerList('');
+                        return;
+                    }
+                    const parts = dirPickerBreadcrumbs.value.slice(0, idx + 1);
+                    fetchDirPickerList(parts.join('/'));
+                };
+
+                const createDirInPicker = async () => {
+                    if (typeof Swal === 'undefined') return;
+                    const res = await Swal.fire({
+                        title: 'Tạo thư mục mới',
+                        input: 'text',
+                        inputPlaceholder: 'Nhập tên thư mục...',
+                        showCancelButton: true,
+                        confirmButtonText: 'Tạo',
+                        cancelButtonText: 'Hủy'
+                    });
+                    if (!res.isConfirmed || !(res.value || '').trim()) return;
+                    const name = res.value.trim();
+                    const fullPath = dirPickerPath.value ? `${dirPickerPath.value}/${name}` : name;
+                    try {
+                        const r = await fetch('/api/v1/files/create', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Authorization': `Bearer ${token.value}`
+                            },
+                            body: JSON.stringify({
+                                type: 'folder',
+                                path: fullPath,
+                                target_user: fileTargetUser.value || undefined
+                            })
+                        });
+                        const data = await r.json();
+                        if (r.ok) {
+                            showToast('Đã tạo thư mục ' + name);
+                            fetchDirPickerList(dirPickerPath.value);
+                        } else {
+                            showAlert(data.detail || 'Không thể tạo thư mục.');
+                        }
+                    } catch (e) {
+                        showAlert('Lỗi kết nối: ' + e.message);
+                    }
+                };
+
+                const confirmDirPicker = () => {
+                    if (dirPickerAbsPath.value) {
+                        archiveExtractDestPath.value = dirPickerAbsPath.value;
+                    }
+                    showDirPickerModal.value = false;
                 };
 
                 const deleteArchiveMembersAction = async (members = []) => {
@@ -10645,6 +10772,14 @@ if ($host ~* ^www\\.(.*)$) {
                     nextTick(() => refreshLucideIcons());
                 });
 
+                watch(showArchiveExtractModal, () => {
+                    nextTick(() => refreshLucideIcons());
+                });
+
+                watch(showDirPickerModal, () => {
+                    nextTick(() => refreshLucideIcons());
+                });
+
                 watch(showCreateItemModal, () => {
                     refreshLucideIcons();
                 });
@@ -12895,7 +13030,10 @@ if ($host ~* ^www\\.(.*)$) {
                     archiveInnerPath, archiveEntries, archiveTotalEntries, archiveSelectedPaths, archiveBatchAction, archiveSearchQuery,
                     loadingArchivePreview, archiveUploading, filteredArchiveEntries, archiveDisplayLimit, paginatedArchiveEntries, loadMoreArchiveEntries, archiveBreadcrumbs, isAllArchiveSelected, toggleSelectAllArchive,
                     openArchivePreview, closeArchivePreview, fetchArchiveEntries, enterArchiveDir, goUpArchiveDir, navigateArchiveBreadcrumb,
-                    openEditArchiveMember, extractArchiveMembersAction, deleteArchiveMembersAction, handleAddFilesToArchive, executeArchiveBatchAction,
+                    openEditArchiveMember, extractArchiveMembersAction, confirmArchiveExtract, deleteArchiveMembersAction, handleAddFilesToArchive, executeArchiveBatchAction,
+                    showArchiveExtractModal, archiveExtractMembers, archiveExtractTitle, archiveExtractDestPath, extractingArchiveMembers,
+                    showDirPickerModal, dirPickerPath, dirPickerAbsPath, dirPickerItems, dirPickerSearch, loadingDirPicker,
+                    filteredDirPickerItems, dirPickerBreadcrumbs, fetchDirPickerList, openDirPicker, dirPickerEnter, dirPickerGoUp, dirPickerNavBreadcrumb, createDirInPicker, confirmDirPicker,
                     showSearchContentModal, searchContentQuery, searchContentCaseSensitive, searchContentResults, searchingContent, handleSearchContentSubmit, openFileFromSearchResult,
                     clipboardAction, clipboardSrcPath, clipboardItems, downloadSingleFile,
                     showCompressModal, compressArchiveName, compressFormat, compressingFiles,
