@@ -169,6 +169,8 @@ class DestinationCreateReq(BaseModel):
     vendor: Optional[str] = "other"
     rclone_extra_config: Optional[str] = ""
     bwlimit: Optional[str] = ""
+    compression: Optional[str] = "gzip"
+    compression_level: Optional[int] = 6
 
 
 class DestinationExportReq(BaseModel):
@@ -637,6 +639,64 @@ async def browse_backup_files(
             except Exception:
                 pass
 
+        # Nếu là bản sao lưu KHÔNG NÉN -> duyệt trực tiếp thư mục trên Local hoặc Remote
+        if (b_dict.get("compression") or "").lower() == "uncompressed":
+            fp_dir = b_dict.get("file_path") or ""
+            entries: List[Dict[str, Any]] = []
+            if fp_dir and os.path.isdir(fp_dir):
+                target_dir = os.path.join(fp_dir, "files", subpath) if subpath else os.path.join(fp_dir, "files")
+                if os.path.isdir(target_dir):
+                    try:
+                        with os.scandir(target_dir) as it:
+                            for entry in it:
+                                if entry.name in (".", ".."):
+                                    continue
+                                rel_p = f"{subpath}/{entry.name}" if subpath else entry.name
+                                is_d = entry.is_dir(follow_symlinks=False)
+                                sz = 0
+                                if not is_d:
+                                    try:
+                                        sz = entry.stat(follow_symlinks=False).st_size
+                                    except Exception:
+                                        sz = 0
+                                entries.append({
+                                    "name": entry.name,
+                                    "path": rel_p,
+                                    "is_dir": is_d,
+                                    "size_bytes": sz,
+                                })
+                    except Exception:
+                        pass
+                entries.sort(key=lambda x: (not x["is_dir"], x["name"].lower()))
+                return {"status": "ok", "path": subpath, "entries": entries}
+
+            dest_id = int(b_dict.get("destination_id") or 0)
+            remote_root = b_dict.get("remote_file_id") or ""
+            if dest_id > 0 and remote_root:
+                from app.services.cloud_backup import _get_destination_row
+                from app.services.backup_providers import get_provider
+                dest_info = await _get_destination_row(db, dest_id)
+                if dest_info:
+                    provider = get_provider(dest_info["storage_type"], dest_info["config"])
+                    rel_dir = f"{remote_root}/files/{subpath}" if subpath else f"{remote_root}/files"
+                    loop = asyncio.get_event_loop()
+                    raw_items = await loop.run_in_executor(None, lambda p=provider, rd=rel_dir: p.list_directory(rd))
+                    for item in (raw_items or []):
+                        nm = item.get("name") or ""
+                        if not nm:
+                            continue
+                        rel_p = f"{subpath}/{nm}" if subpath else nm
+                        entries.append({
+                            "name": nm,
+                            "path": rel_p,
+                            "is_dir": bool(item.get("is_dir")),
+                            "size_bytes": int(item.get("size_bytes") or 0),
+                        })
+                    entries.sort(key=lambda x: (not x["is_dir"], x["name"].lower()))
+                    return {"status": "ok", "path": subpath, "entries": entries}
+
+            return {"status": "ok", "path": subpath, "entries": []}
+
         # Cache tạm files.tar.gz cho mục đích duyệt để tránh giải nén lại nhiều lần
         cache_dir = os.path.join(tempfile.gettempdir(), f"pp_browse_{backup_id}")
         os.makedirs(cache_dir, exist_ok=True)
@@ -899,9 +959,32 @@ async def download_backup(backup_id: int, current_user: dict = Depends(get_curre
                 ]
                 with tarfile.open(bundle_path, "w") as tf:
                     for step_bk in chain_rows:
-                        step_local = await _ensure_archive_available(db, step_bk, tmp_dir)
+                        if (step_bk.get("compression") or "").lower() == "uncompressed":
+                            step_fp = step_bk.get("file_path") or ""
+                            step_dir_src = step_fp if (step_fp and os.path.isdir(step_fp)) else None
+                            if not step_dir_src:
+                                d_id = int(step_bk.get("destination_id") or 0)
+                                from app.services.cloud_backup import _get_destination_row
+                                from app.services.backup_providers import get_provider
+                                d_info = await _get_destination_row(db, d_id) if d_id > 0 else None
+                                if d_info:
+                                    prov = get_provider(d_info["storage_type"], d_info["config"])
+                                    sr = step_bk.get("remote_file_id") or step_fp
+                                    step_dir_src = os.path.join(tmp_dir, f"uncomp_{step_bk['id']}")
+                                    loop = asyncio.get_event_loop()
+                                    await loop.run_in_executor(None, lambda p=prov, s=sr, d=step_dir_src: p.download_directory(s, d))
+                            if step_dir_src and os.path.isdir(step_dir_src):
+                                snap_tar = os.path.join(tmp_dir, f"snap_{step_bk['id']}.tar")
+                                subprocess.run(["tar", "-cf", snap_tar, "-C", step_dir_src, "."], check=False)
+                                step_local = snap_tar
+                            else:
+                                continue
+                        else:
+                            step_local = await _ensure_archive_available(db, step_bk, tmp_dir)
                         orig_fp = step_bk.get("file_path") or ""
                         orig_name = os.path.basename(orig_fp) if orig_fp else f"backup_{b_dict['domain_name']}_inc{step_bk.get('inc_index', 0)}_{step_bk['id']}.tar.gz"
+                        if (step_bk.get("compression") or "").lower() == "uncompressed" and not orig_name.endswith(".tar"):
+                            orig_name = f"{orig_name}.tar"
                         arc_member = f"{folder_inside}/{int(step_bk.get('inc_index') or 0):02d}_{orig_name}"
                         tf.add(step_local, arcname=arc_member)
                         order_lines.append(f"{int(step_bk.get('inc_index') or 0):02d}. {os.path.basename(arc_member)} ({step_bk.get('created_at', '')})")
@@ -919,6 +1002,31 @@ async def download_backup(backup_id: int, current_user: dict = Depends(get_curre
                     media_type="application/x-tar",
                     background=BackgroundTask(_cleanup_chain),
                 )
+
+        if (b_dict.get("compression") or "").lower() == "uncompressed":
+            import shutil
+            tmp_dir = tempfile.mkdtemp(prefix="pp_dl_uncomp_")
+            dl_tar_name = f"backup_{b_dict['domain_name']}_{backup_id}.tar"
+            dl_tar_path = os.path.join(tmp_dir, dl_tar_name)
+            src_dir = fp if (fp and os.path.isdir(fp)) else None
+            if not src_dir:
+                dest_id = int(b_dict.get("destination_id") or 0)
+                from app.services.cloud_backup import _get_destination_row
+                from app.services.backup_providers import get_provider
+                dest_info = await _get_destination_row(db, dest_id) if dest_id > 0 else None
+                if not dest_info:
+                    raise HTTPException(status_code=404, detail="Không tìm thấy Destination để tải bản sao lưu!")
+                provider = get_provider(dest_info["storage_type"], dest_info["config"])
+                src_rel = b_dict.get("remote_file_id") or fp
+                src_dir = os.path.join(tmp_dir, "snapshot")
+                loop = asyncio.get_event_loop()
+                await loop.run_in_executor(None, lambda p=provider, s=src_rel, d=src_dir: p.download_directory(s, d))
+            subprocess.run(["tar", "-cf", dl_tar_path, "-C", src_dir, "."], check=True)
+
+            def _cleanup_uncomp():
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+
+            return FileResponse(dl_tar_path, filename=dl_tar_name, media_type="application/x-tar", background=BackgroundTask(_cleanup_uncomp))
 
         if fp and os.path.exists(fp):
             return FileResponse(fp, filename=fname, media_type="application/gzip")
@@ -1124,6 +1232,8 @@ async def list_destinations(current_user: dict = Depends(get_current_user)):
                 "base_path": cfg.get("base_path", "PressPanel"),
                 "explicit_tls": cfg.get("explicit_tls", False),
                 "bwlimit": cfg.get("bwlimit", ""),
+                "compression": cfg.get("compression", "gzip"),
+                "compression_level": int(cfg.get("compression_level") or 6),
                 "drive_id": cfg.get("drive_id", ""),
                 "is_default": bool(r["is_default"]),
                 "has_secret": bool(cfg.get("secret_key") or cfg.get("password") or cfg.get("private_key") or cfg.get("refresh_token") or cfg.get("service_account_json")),
@@ -1252,6 +1362,15 @@ def _build_dest_config(req: DestinationCreateReq, existing_cfg: Optional[Dict[st
     if cfg_out is None:
         raise HTTPException(status_code=400, detail=f"Destination '{stype}' chưa được hỗ trợ!")
     cfg_out["bwlimit"] = bw
+    comp = str((req.compression if req.compression is not None else ex.get("compression", "gzip")) or "gzip").strip().lower()
+    if comp not in ("gzip", "pigz", "zstd", "none", "uncompressed"):
+        comp = "gzip"
+    try:
+        comp_lvl = max(1, min(9, int(req.compression_level if req.compression_level is not None else ex.get("compression_level", 6))))
+    except Exception:
+        comp_lvl = 6
+    cfg_out["compression"] = comp
+    cfg_out["compression_level"] = comp_lvl
     return cfg_out
 
 

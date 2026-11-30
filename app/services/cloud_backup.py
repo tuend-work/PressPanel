@@ -652,13 +652,23 @@ async def create_website_backup(
         chain_folder_name = f"full_{chain_ts}"
         rel_subfolder = f"{host_ip_dir}/{domain_name}/{chain_folder_name}"
 
-        # Xác định thuật toán nén
-        comp_algo = (cfg.get("compression") or "gzip").lower()
-        comp_lvl = int(cfg.get("compression_level") or 6)
-        if comp_algo == "pigz" and not shutil.which("pigz"):
-            comp_algo = "gzip"
-        elif comp_algo == "zstd" and not shutil.which("zstd"):
-            comp_algo = "gzip"
+        # Chuẩn bị cấu hình thuật toán nén mặc định (từng Destination có thể ghi đè)
+        default_comp_algo = (cfg.get("compression") or "gzip").lower()
+        default_comp_lvl = int(cfg.get("compression_level") or 6)
+
+        def _resolve_comp(algo_raw: Any, lvl_raw: Any) -> tuple[str, int]:
+            algo = str(algo_raw or default_comp_algo or "gzip").strip().lower()
+            if algo not in ("gzip", "pigz", "zstd", "none", "uncompressed"):
+                algo = "gzip"
+            if algo == "pigz" and not shutil.which("pigz"):
+                algo = "gzip"
+            elif algo == "zstd" and not shutil.which("zstd"):
+                algo = "gzip"
+            try:
+                lvl = max(1, min(9, int(lvl_raw or default_comp_lvl or 6)))
+            except Exception:
+                lvl = 6
+            return algo, lvl
 
         tag = "full" if actual_type == "full" else f"inc{inc_index}"
         backup_filename = f"backup_{domain_name}_{tag}_{timestamp}.tar.gz"
@@ -898,47 +908,40 @@ async def create_website_backup(
             with open(os.path.join(meta_dir, "db_users.json"), "w", encoding="utf-8") as f:
                 json.dump(db_users_manifest, f, ensure_ascii=False, indent=2)
 
-            # 5. Files (GNU tar --listed-incremental + cgroupv2 + Exclude Patterns + Compression)
-            await _notify_step(step_cb, "Nén mã nguồn (Files)", 45)
-            files_ext = "tar.zst" if comp_algo == "zstd" else ("tar" if comp_algo == "none" else "tar.gz")
-            files_tar_name = f"files.{files_ext}"
-            files_tar = os.path.join(stage_dir, files_tar_name)
-            top_entries = _list_top_entries(doc_root) if ("files" in comp_set and doc_root and os.path.exists(doc_root)) else []
-            files_available = False
-            files_size_bytes = 0
-            if "files" in comp_set and doc_root and os.path.exists(doc_root):
-                if cancel_event and cancel_event.is_set():
-                    raise Exception("Tác vụ đã bị hủy bởi người dùng.")
-                exclude_args: List[str] = []
-                if cfg.get("exclude_enabled", True):
-                    for pat in (cfg.get("exclude_patterns") or []):
-                        p_clean = str(pat).strip()
-                        if p_clean:
-                            exclude_args.append(f"--exclude={p_clean}")
+            # 5. Chuẩn bị danh sách Destination & thuật toán nén từng Destination
+            dest_entries: List[Dict[str, Any]] = []
+            for did in dest_list:
+                if did == 0:
+                    c_algo, c_lvl = _resolve_comp(default_comp_algo, default_comp_lvl)
+                    dest_entries.append({
+                        "did": 0,
+                        "dest_info": None,
+                        "comp_algo": c_algo,
+                        "comp_lvl": c_lvl,
+                    })
+                else:
+                    d_info = await _get_destination_row(db, did)
+                    if not d_info:
+                        raise Exception(f"Không tìm thấy Destination #{did}!")
+                    d_cfg = d_info.get("config") or {}
+                    c_algo, c_lvl = _resolve_comp(d_cfg.get("compression"), d_cfg.get("compression_level"))
+                    dest_entries.append({
+                        "did": did,
+                        "dest_info": d_info,
+                        "comp_algo": c_algo,
+                        "comp_lvl": c_lvl,
+                    })
 
-                tar_base = [
-                    "sudo", "tar",
-                    f"--listed-incremental={snar_tmp_path}",
-                    *exclude_args,
-                ]
-                if comp_algo == "pigz":
-                    tar_base.extend(["-I", f"pigz -{comp_lvl}"])
-                elif comp_algo == "zstd":
-                    tar_base.extend(["-I", f"zstd -{comp_lvl} -T0"])
-                elif comp_algo == "gzip":
-                    tar_base.append("-z")
+            has_files_dir = ("files" in comp_set and bool(doc_root) and os.path.exists(doc_root))
+            top_entries = _list_top_entries(doc_root) if has_files_dir else []
+            excl_patterns: List[str] = []
+            if cfg.get("exclude_enabled", True):
+                for pat in (cfg.get("exclude_patterns") or []):
+                    p_clean = str(pat).strip()
+                    if p_clean:
+                        excl_patterns.append(p_clean)
 
-                tar_cmd = build_cgroup_cmd(tar_base + ["-cf", files_tar, "-C", doc_root, "."], cfg)
-                res_tar = subprocess.run(tar_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=1800)
-                if res_tar.returncode not in (0, 1):  # 1 = file changed as we read it (acceptable warning)
-                    raise Exception(f"Lỗi nén mã nguồn: {res_tar.stderr.decode(errors='ignore')[:300]}")
-                subprocess.run(["sudo", "chmod", "644", files_tar], check=False)
-                files_available = os.path.exists(files_tar)
-                files_size_bytes = os.path.getsize(files_tar) if files_available else 0
-                if run_logger:
-                    run_logger.info(f"[{domain_name}] Nén Files ({comp_algo}): {round(files_size_bytes / (1024*1024), 2)} MB")
-
-            # 6. Ghi Manifest JSON
+            # 6. Ghi Manifest JSON cơ sở
             manifest = {
                 "version": 2,
                 "domain_id": domain_id,
@@ -964,9 +967,9 @@ async def create_website_backup(
                         "has_ssl": has_ssl,
                     },
                     "files": {
-                        "available": files_available,
+                        "available": has_files_dir,
                         "document_root": doc_root,
-                        "archive_size_bytes": files_size_bytes,
+                        "archive_size_bytes": 0,
                         "top_entries": top_entries,
                     },
                     "databases": db_manifest,
@@ -984,73 +987,224 @@ async def create_website_backup(
                     },
                 },
             }
+            manifest_str = json.dumps(manifest, ensure_ascii=False)
             with open(os.path.join(stage_dir, "manifest.json"), "w", encoding="utf-8") as f:
                 json.dump(manifest, f, ensure_ascii=False, indent=2)
 
-            # 7. Đóng gói snapshot hoàn chỉnh
-            await _notify_step(step_cb, "Đóng gói Snapshot", 65)
-            pack_items = ["manifest.json", "meta", "databases"]
-            if files_available:
-                pack_items.append(files_tar_name)
-            pack_cmd = build_cgroup_cmd(
-                ["sudo", "tar", "-cf", local_archive, "-C", stage_dir] + pack_items,
-                cfg,
-            )
-            res_pack = subprocess.run(
-                pack_cmd,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                timeout=900,
-            )
-            if res_pack.returncode != 0:
-                raise Exception(f"Lỗi đóng gói snapshot: {res_pack.stderr.decode(errors='ignore')[:300]}")
-            if created_by_role != "admin":
-                subprocess.run(["sudo", "chown", f"{isolated_user}:{isolated_user}", local_archive], check=False)
-                subprocess.run(["sudo", "chmod", "640", local_archive], check=False)
+            # Helper build & cache gói nén theo cặp (comp_algo, comp_lvl) - bỏ qua hoàn toàn nếu tất cả đều 'uncompressed'
+            archive_cache: Dict[tuple, Dict[str, Any]] = {}
 
-            file_size = os.path.getsize(local_archive) if os.path.exists(local_archive) else 0
+            async def _get_or_build_archive(c_algo: str, c_lvl: int) -> Dict[str, Any]:
+                cache_key = (c_algo, c_lvl)
+                if cache_key in archive_cache:
+                    return archive_cache[cache_key]
 
-            # Lưu file .snar mới sau khi nén thành công
-            if os.path.exists(snar_tmp_path):
-                subprocess.run(["sudo", "cp", "-f", snar_tmp_path, snar_final_path], check=False)
-                subprocess.run(["sudo", "chown", "presspanel:presspanel", snar_final_path], check=False)
+                await _notify_step(step_cb, f"Nén mã nguồn ({c_algo})", 45)
+                files_ext = "tar.zst" if c_algo == "zstd" else ("tar" if c_algo == "none" else "tar.gz")
+                files_tar_name = f"files.{files_ext}"
+                files_tar = os.path.join(stage_dir, files_tar_name)
+                files_available = False
+                files_size_bytes = 0
 
-            # Tạo file .meta.json sidecar phục vụ Quét / Reindex trên server khác
-            sidecar_path = local_archive + ".meta.json"
-            sidecar_payload = {
-                "format": "presspanel_backup_meta_v1",
-                "domain_name": domain_name,
-                "isolated_user": isolated_user,
-                "owner_username": owner_username,
-                "backup_type": actual_type,
-                "chain_id": chain_id,
-                "inc_index": inc_index,
-                "compression": comp_algo,
-                "archive_filename": backup_filename,
-                "file_size_bytes": file_size,
-                "created_at": now_dt.strftime("%Y-%m-%d %H:%M:%S"),
-                "manifest": manifest,
-            }
-            try:
-                with open(sidecar_path, "w", encoding="utf-8") as sf:
-                    json.dump(sidecar_payload, sf, ensure_ascii=False, indent=2)
-            except Exception:
-                sidecar_path = ""
+                if has_files_dir:
+                    if cancel_event and cancel_event.is_set():
+                        raise Exception("Tác vụ đã bị hủy bởi người dùng.")
+                    exclude_args = [f"--exclude={p}" for p in excl_patterns]
+                    tar_base = [
+                        "sudo", "tar",
+                        f"--listed-incremental={snar_tmp_path}",
+                        *exclude_args,
+                    ]
+                    if c_algo == "pigz":
+                        tar_base.extend(["-I", f"pigz -{c_lvl}"])
+                    elif c_algo == "zstd":
+                        tar_base.extend(["-I", f"zstd -{c_lvl} -T0"])
+                    elif c_algo == "gzip":
+                        tar_base.append("-z")
+
+                    tar_cmd = build_cgroup_cmd(tar_base + ["-cf", files_tar, "-C", doc_root, "."], cfg)
+                    res_tar = subprocess.run(tar_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=1800)
+                    if res_tar.returncode not in (0, 1):
+                        raise Exception(f"Lỗi nén mã nguồn: {res_tar.stderr.decode(errors='ignore')[:300]}")
+                    subprocess.run(["sudo", "chmod", "644", files_tar], check=False)
+                    files_available = os.path.exists(files_tar)
+                    files_size_bytes = os.path.getsize(files_tar) if files_available else 0
+                    if run_logger:
+                        run_logger.info(f"[{domain_name}] Nén Files ({c_algo}): {round(files_size_bytes / (1024*1024), 2)} MB")
+
+                # Cập nhật manifest với kích thước files archive
+                manifest["components"]["files"]["available"] = files_available
+                manifest["components"]["files"]["archive_size_bytes"] = files_size_bytes
+                with open(os.path.join(stage_dir, "manifest.json"), "w", encoding="utf-8") as mf:
+                    json.dump(manifest, mf, ensure_ascii=False, indent=2)
+
+                await _notify_step(step_cb, "Đóng gói Snapshot", 65)
+                pack_items = ["manifest.json", "meta", "databases"]
+                if files_available:
+                    pack_items.append(files_tar_name)
+                arch_name = f"backup_{domain_name}_{tag}_{timestamp}.tar.gz"
+                arch_path = os.path.join(tmp_work, f"{c_algo}_{c_lvl}_{arch_name}")
+                pack_cmd = build_cgroup_cmd(
+                    ["sudo", "tar", "-cf", arch_path, "-C", stage_dir] + pack_items,
+                    cfg,
+                )
+                res_pack = subprocess.run(pack_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=900)
+                if res_pack.returncode != 0:
+                    raise Exception(f"Lỗi đóng gói snapshot: {res_pack.stderr.decode(errors='ignore')[:300]}")
+                if created_by_role != "admin":
+                    subprocess.run(["sudo", "chown", f"{isolated_user}:{isolated_user}", arch_path], check=False)
+                    subprocess.run(["sudo", "chmod", "640", arch_path], check=False)
+
+                f_size = os.path.getsize(arch_path) if os.path.exists(arch_path) else 0
+                if os.path.exists(snar_tmp_path):
+                    subprocess.run(["sudo", "cp", "-f", snar_tmp_path, snar_final_path], check=False)
+                    subprocess.run(["sudo", "chown", "presspanel:presspanel", snar_final_path], check=False)
+
+                sc_path = arch_path + ".meta.json"
+                sc_payload = {
+                    "format": "presspanel_backup_meta_v1",
+                    "domain_name": domain_name,
+                    "isolated_user": isolated_user,
+                    "owner_username": owner_username,
+                    "backup_type": actual_type,
+                    "chain_id": chain_id,
+                    "inc_index": inc_index,
+                    "compression": c_algo,
+                    "archive_filename": arch_name,
+                    "file_size_bytes": f_size,
+                    "created_at": now_dt.strftime("%Y-%m-%d %H:%M:%S"),
+                    "manifest": manifest,
+                }
+                try:
+                    with open(sc_path, "w", encoding="utf-8") as sf:
+                        json.dump(sc_payload, sf, ensure_ascii=False, indent=2)
+                except Exception:
+                    sc_path = ""
+
+                # Dọn file files.tar.* tạm trong stage_dir sau khi đã pack
+                if files_tar and os.path.exists(files_tar):
+                    try:
+                        os.remove(files_tar)
+                    except Exception:
+                        subprocess.run(["sudo", "rm", "-f", files_tar], check=False)
+
+                built = {
+                    "local_archive": arch_path,
+                    "backup_filename": arch_name,
+                    "sidecar_path": sc_path,
+                    "file_size": f_size,
+                    "manifest_str": json.dumps(manifest, ensure_ascii=False),
+                    "comp_algo": c_algo,
+                }
+                archive_cache[cache_key] = built
+                return built
 
             # 8. Upload / Lưu lên 1 hoặc nhiều Destinations
             await _notify_step(step_cb, "Tải lên Destination", 75)
             loop = asyncio.get_event_loop()
-            manifest_str = json.dumps(manifest, ensure_ascii=False)
             uploaded_results: List[Dict[str, Any]] = []
 
-            for idx_d, did in enumerate(dest_list):
+            for idx_d, entry in enumerate(dest_entries):
+                did = entry["did"]
+                dest_info = entry["dest_info"]
+                d_comp = entry["comp_algo"]
+                d_lvl = entry["comp_lvl"]
+
+                if d_comp == "uncompressed":
+                    # Chế độ KHÔNG NÉN: đẩy trực tiếp thư mục meta/databases/files sang Destination (không tạo .tar/.tar.gz tạm)
+                    snap_folder = f"snap_{tag}_{timestamp}"
+                    snap_rel = f"{rel_subfolder}/{snap_folder}"
+                    d_name = dest_info["name"] if dest_info else "Local Storage"
+                    d_stype = dest_info["storage_type"] if dest_info else "local"
+                    await _notify_step(step_cb, f"Đồng bộ trực tiếp lên {d_name} ({idx_d+1}/{len(dest_entries)})", 78 + min(18, idx_d * 5))
+                    if run_logger:
+                        run_logger.info(f"[{domain_name}] Đang đồng bộ KHÔNG NÉN tới '{d_name}' ({d_stype})...")
+
+                    # Ghi sidecar backup.meta.json vào stage_dir
+                    sc_payload = {
+                        "format": "presspanel_backup_meta_v1",
+                        "archive_format": "uncompressed",
+                        "domain_name": domain_name,
+                        "isolated_user": isolated_user,
+                        "owner_username": owner_username,
+                        "backup_type": actual_type,
+                        "chain_id": chain_id,
+                        "inc_index": inc_index,
+                        "compression": "uncompressed",
+                        "archive_filename": snap_folder,
+                        "created_at": now_dt.strftime("%Y-%m-%d %H:%M:%S"),
+                        "manifest": manifest,
+                    }
+                    with open(os.path.join(stage_dir, "backup.meta.json"), "w", encoding="utf-8") as sf:
+                        json.dump(sc_payload, sf, ensure_ascii=False, indent=2)
+
+                    if did == 0:
+                        base_local = f"/home/{isolated_user}/backups" if created_by_role != "admin" else BACKUP_LOCAL_DIR
+                        provider = get_provider("local", {"local_path": base_local})
+                    else:
+                        provider = get_provider(dest_info["storage_type"], dest_info["config"])
+
+                    up_meta = await loop.run_in_executor(
+                        None,
+                        lambda p=provider, sr=snap_rel: p.upload_directory(stage_dir, sr, cgroup_cfg=cfg),
+                    )
+                    up_files = {"bytes_transferred": 0}
+                    if has_files_dir:
+                        up_files = await loop.run_in_executor(
+                            None,
+                            lambda p=provider, sr=f"{snap_rel}/files": p.upload_directory(
+                                doc_root, sr, exclude_patterns=excl_patterns, cgroup_cfg=cfg
+                            ),
+                        )
+
+                    if did == 0 and created_by_role != "admin":
+                        subprocess.run(["sudo", "chown", "-R", f"{isolated_user}:{isolated_user}", f"/home/{isolated_user}/backups"], check=False)
+
+                    est_size = int(up_meta.get("bytes_transferred", 0)) + int(up_files.get("bytes_transferred", 0))
+                    if d_stype == "local":
+                        snap_local_path = up_meta.get("file_id") or ""
+                        if est_size <= 0 and snap_local_path and os.path.isdir(snap_local_path):
+                            try:
+                                r_du = subprocess.run(["sudo", "du", "-sb", snap_local_path], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=30)
+                                if r_du.returncode == 0 and r_du.stdout.strip():
+                                    est_size = int(r_du.stdout.strip().split()[0])
+                            except Exception:
+                                pass
+                        uploaded_results.append({
+                            "destination_id": did,
+                            "storage_type": "local",
+                            "file_path": snap_local_path,
+                            "remote_file_id": None,
+                            "file_size": est_size,
+                            "manifest_str": manifest_str,
+                            "compression": "uncompressed",
+                        })
+                    else:
+                        uploaded_results.append({
+                            "destination_id": did,
+                            "storage_type": d_stype,
+                            "file_path": "",
+                            "remote_file_id": snap_rel,
+                            "file_size": est_size,
+                            "manifest_str": manifest_str,
+                            "compression": "uncompressed",
+                        })
+                    continue
+
+                # Chế độ NÉN (gzip / pigz / zstd / none)
+                arch_info = await _get_or_build_archive(d_comp, d_lvl)
+                local_archive = arch_info["local_archive"]
+                b_filename = arch_info["backup_filename"]
+                sidecar_path = arch_info["sidecar_path"]
+                d_file_size = arch_info["file_size"]
+                d_manifest_str = arch_info["manifest_str"]
+
                 if did == 0:
-                    # User cá nhân hoặc fallback lưu trực tiếp theo thư mục cục bộ
                     if created_by_role != "admin":
                         user_bk_root = f"/home/{isolated_user}/backups"
                         dst_dir = os.path.join(user_bk_root, rel_subfolder)
                         subprocess.run(["sudo", "mkdir", "-p", dst_dir], check=False)
-                        dst_file = os.path.join(dst_dir, backup_filename)
+                        dst_file = os.path.join(dst_dir, b_filename)
                         subprocess.run(["sudo", "cp", "-f", local_archive, dst_file], check=False)
                         if sidecar_path and os.path.exists(sidecar_path):
                             subprocess.run(["sudo", "cp", "-f", sidecar_path, dst_file + ".meta.json"], check=False)
@@ -1059,7 +1213,7 @@ async def create_website_backup(
                     else:
                         dst_dir = os.path.join(BACKUP_LOCAL_DIR, rel_subfolder)
                         os.makedirs(dst_dir, exist_ok=True)
-                        dst_file = os.path.join(dst_dir, backup_filename)
+                        dst_file = os.path.join(dst_dir, b_filename)
                         shutil.copy2(local_archive, dst_file)
                         if sidecar_path and os.path.exists(sidecar_path):
                             shutil.copy2(sidecar_path, dst_file + ".meta.json")
@@ -1068,27 +1222,26 @@ async def create_website_backup(
                         "storage_type": "local",
                         "file_path": dst_file,
                         "remote_file_id": None,
+                        "file_size": d_file_size,
+                        "manifest_str": d_manifest_str,
+                        "compression": d_comp,
                     })
                     continue
 
-                dest_info = await _get_destination_row(db, did)
-                if not dest_info:
-                    raise Exception(f"Không tìm thấy Destination #{did}!")
-
-                await _notify_step(step_cb, f"Đang tải lên {dest_info['name']} ({idx_d+1}/{len(dest_list)})", 78 + min(18, idx_d * 5))
+                await _notify_step(step_cb, f"Đang tải lên {dest_info['name']} ({idx_d+1}/{len(dest_entries)})", 78 + min(18, idx_d * 5))
                 if run_logger:
                     run_logger.info(f"[{domain_name}] Đang lưu tới Destination '{dest_info['name']}' ({dest_info['storage_type']})...")
 
                 provider = get_provider(dest_info["storage_type"], dest_info["config"])
                 up_res = await loop.run_in_executor(
                     None,
-                    lambda p=provider: p.upload_file(local_archive, backup_filename, rel_subfolder, cgroup_cfg=cfg),
+                    lambda p=provider, la=local_archive, fn=b_filename: p.upload_file(la, fn, rel_subfolder, cgroup_cfg=cfg),
                 )
                 if sidecar_path and os.path.exists(sidecar_path):
                     try:
                         await loop.run_in_executor(
                             None,
-                            lambda p=provider: p.upload_file(sidecar_path, backup_filename + ".meta.json", rel_subfolder, cgroup_cfg=cfg),
+                            lambda p=provider, sp=sidecar_path, fn=b_filename + ".meta.json": p.upload_file(sp, fn, rel_subfolder, cgroup_cfg=cfg),
                         )
                     except Exception as me:
                         if run_logger:
@@ -1100,6 +1253,9 @@ async def create_website_backup(
                         "storage_type": "local",
                         "file_path": up_res.get("file_id") or "",
                         "remote_file_id": None,
+                        "file_size": d_file_size,
+                        "manifest_str": d_manifest_str,
+                        "compression": d_comp,
                     })
                 else:
                     uploaded_results.append({
@@ -1107,17 +1263,21 @@ async def create_website_backup(
                         "storage_type": dest_info["storage_type"],
                         "file_path": "",
                         "remote_file_id": up_res.get("file_id") or "",
+                        "file_size": d_file_size,
+                        "manifest_str": d_manifest_str,
+                        "compression": d_comp,
                     })
 
             # 9. Cập nhật bản ghi chính & thêm bản ghi phụ (nếu multi-destination)
             first_res = uploaded_results[0]
+            file_size = first_res["file_size"]
             primary_storage_type = first_res["storage_type"]
             primary_remote_id = first_res["remote_file_id"]
             await db.execute(
                 """
                 UPDATE backups
                 SET status = 'success', file_size_bytes = ?, storage_type = ?, file_path = ?,
-                    remote_file_id = ?, manifest_json = ?, destination_id = ?
+                    remote_file_id = ?, manifest_json = ?, destination_id = ?, compression = ?
                 WHERE id = ?
                 """,
                 (
@@ -1125,8 +1285,9 @@ async def create_website_backup(
                     primary_storage_type,
                     first_res["file_path"],
                     primary_remote_id,
-                    manifest_str,
+                    first_res["manifest_str"],
                     first_res["destination_id"],
+                    first_res["compression"],
                     backup_id,
                 ),
             )
@@ -1146,9 +1307,9 @@ async def create_website_backup(
                     (
                         owner_uid, domain_id, actual_type, chain_id, parent_backup_id, inc_index,
                         extra_res["storage_type"], extra_res["file_path"], extra_res["remote_file_id"],
-                        file_size, manifest_str, extra_res["destination_id"], created_by_role,
+                        extra_res["file_size"], extra_res["manifest_str"], extra_res["destination_id"], created_by_role,
                         domain_name, isolated_user, owner_uid, owner_username,
-                        queue_run_id, comp_algo, now_str,
+                        queue_run_id, extra_res["compression"], now_str,
                     ),
                 )
             await db.commit()
@@ -1281,10 +1442,42 @@ async def restore_website_backup(
             comps = {"package_config", "domain_config", "files", "databases", "db_users", "certificates", "crons"}
 
         await _notify_step(step_cb, "Tải & giải nén gói sao lưu", 15)
-        target_archive = await _ensure_archive_available(db, bk_dict, tmp_work)
         extract_target = os.path.join(tmp_work, "target")
         os.makedirs(extract_target, exist_ok=True)
-        _safe_extract_tar(target_archive, extract_target)
+        is_uncompressed = (bk_dict.get("compression") or "").lower() == "uncompressed"
+        if is_uncompressed:
+            fp_dir = bk_dict.get("file_path") or ""
+            if fp_dir and os.path.isdir(fp_dir):
+                for sub_name in ("manifest.json", "meta", "databases"):
+                    src_p = os.path.join(fp_dir, sub_name)
+                    dst_p = os.path.join(extract_target, sub_name)
+                    if os.path.isdir(src_p):
+                        shutil.copytree(src_p, dst_p, dirs_exist_ok=True)
+                    elif os.path.isfile(src_p):
+                        shutil.copy2(src_p, dst_p)
+            else:
+                dest_id = int(bk_dict.get("destination_id") or 0)
+                dest_info = await _get_destination_row(db, dest_id) if dest_id > 0 else None
+                if not dest_info:
+                    raise Exception(f"Không tìm thấy Destination #{dest_id} để khôi phục bản sao lưu không nén!")
+                provider = get_provider(dest_info["storage_type"], dest_info["config"])
+                src_rel = bk_dict.get("remote_file_id") or fp_dir
+                loop = asyncio.get_event_loop()
+                for sub_dir in ("meta", "databases"):
+                    await loop.run_in_executor(
+                        None,
+                        lambda p=provider, sr=f"{src_rel}/{sub_dir}", dst=os.path.join(extract_target, sub_dir): p.download_directory(sr, dst, cgroup_cfg=cfg),
+                    )
+                try:
+                    await loop.run_in_executor(
+                        None,
+                        lambda p=provider, sr=f"{src_rel}/manifest.json", dst=os.path.join(extract_target, "manifest.json"): p.download_file(sr, dst, cgroup_cfg=cfg),
+                    )
+                except Exception:
+                    pass
+        else:
+            target_archive = await _ensure_archive_available(db, bk_dict, tmp_work)
+            _safe_extract_tar(target_archive, extract_target)
 
         is_v2 = os.path.exists(os.path.join(extract_target, "manifest.json"))
         restored_summary = []
@@ -1528,6 +1721,51 @@ async def restore_website_backup(
                     subprocess.run(["sudo", "find", doc_root, "-mindepth", "1", "-maxdepth", "1", "-exec", "rm", "-rf", "{}", "+"], check=False)
 
                 for idx, step_bk in enumerate(chain_rows):
+                    if (step_bk.get("compression") or "").lower() == "uncompressed":
+                        fp_dir = step_bk.get("file_path") or ""
+                        if fp_dir and os.path.isdir(os.path.join(fp_dir, "files")):
+                            src_files = os.path.join(fp_dir, "files")
+                            if clean_paths:
+                                for cp_rel in clean_paths:
+                                    sp = os.path.join(src_files, cp_rel.lstrip("/"))
+                                    dp = os.path.join(doc_root, cp_rel.lstrip("/"))
+                                    if os.path.isdir(sp):
+                                        subprocess.run(["sudo", "mkdir", "-p", dp], check=False)
+                                        subprocess.run(["sudo", "rsync", "-a", f"{sp}/", f"{dp}/"], check=False)
+                                    elif os.path.isfile(sp):
+                                        subprocess.run(["sudo", "mkdir", "-p", os.path.dirname(dp)], check=False)
+                                        subprocess.run(["sudo", "cp", "-a", sp, dp], check=False)
+                            else:
+                                subprocess.run(["sudo", "rsync", "-a", f"{src_files}/", f"{doc_root}/"], check=False)
+                        else:
+                            d_id = int(step_bk.get("destination_id") or 0)
+                            d_info = await _get_destination_row(db, d_id) if d_id > 0 else None
+                            if d_info:
+                                prov = get_provider(d_info["storage_type"], d_info["config"])
+                                sr_root = step_bk.get("remote_file_id") or fp_dir
+                                loop = asyncio.get_event_loop()
+                                if clean_paths:
+                                    step_dl = os.path.join(tmp_work, f"uncomp_step_{idx}")
+                                    await loop.run_in_executor(
+                                        None,
+                                        lambda p=prov, sr=f"{sr_root}/files", dst=step_dl: p.download_directory(sr, dst, cgroup_cfg=cfg),
+                                    )
+                                    for cp_rel in clean_paths:
+                                        sp = os.path.join(step_dl, cp_rel.lstrip("/"))
+                                        dp = os.path.join(doc_root, cp_rel.lstrip("/"))
+                                        if os.path.isdir(sp):
+                                            subprocess.run(["sudo", "mkdir", "-p", dp], check=False)
+                                            subprocess.run(["sudo", "rsync", "-a", f"{sp}/", f"{dp}/"], check=False)
+                                        elif os.path.isfile(sp):
+                                            subprocess.run(["sudo", "mkdir", "-p", os.path.dirname(dp)], check=False)
+                                            subprocess.run(["sudo", "cp", "-a", sp, dp], check=False)
+                                else:
+                                    await loop.run_in_executor(
+                                        None,
+                                        lambda p=prov, sr=f"{sr_root}/files", dst=doc_root: p.download_directory(sr, dst, cgroup_cfg=cfg),
+                                    )
+                        continue
+
                     step_files_tar = None
                     step_algo = "gzip"
                     if step_bk["id"] == bk_dict["id"]:
@@ -1758,23 +1996,32 @@ async def restore_website_backup(
 
 
 async def delete_backup_record(db, backup_id: int) -> bool:
-    """Xóa 1 bản backup cả ở Local, Cloud (Google Drive) và SQLite DB."""
+    """Xóa 1 bản backup cả ở Local, Cloud (Google Drive / Rclone) và SQLite DB."""
     cur = await db.execute(
-        "SELECT id, file_path, remote_file_id, destination_id, chain_id, inc_index FROM backups WHERE id = ?",
+        "SELECT id, file_path, remote_file_id, destination_id, chain_id, inc_index, compression FROM backups WHERE id = ?",
         (backup_id,),
     )
     row = await cur.fetchone()
     if not row:
         return False
 
+    is_uncompressed = (row["compression"] or "").lower() == "uncompressed"
     fp = row["file_path"]
     if fp and os.path.exists(fp):
-        for p_rm in (fp, fp + ".meta.json"):
-            if os.path.exists(p_rm):
-                try:
-                    os.remove(p_rm)
-                except Exception:
-                    subprocess.run(["sudo", "rm", "-f", p_rm], check=False)
+        if os.path.isdir(fp):
+            try:
+                shutil.rmtree(fp, ignore_errors=True)
+            except Exception:
+                pass
+            if os.path.exists(fp):
+                subprocess.run(["sudo", "rm", "-rf", fp], check=False)
+        else:
+            for p_rm in (fp, fp + ".meta.json"):
+                if os.path.exists(p_rm):
+                    try:
+                        os.remove(p_rm)
+                    except Exception:
+                        subprocess.run(["sudo", "rm", "-f", p_rm], check=False)
 
     remote_id = row["remote_file_id"]
     dest_id = int(row["destination_id"] or 0)
@@ -1784,9 +2031,12 @@ async def delete_backup_record(db, backup_id: int) -> bool:
             if dest_info:
                 provider = get_provider(dest_info["storage_type"], dest_info["config"])
                 loop = asyncio.get_event_loop()
-                await loop.run_in_executor(None, provider.delete_file, remote_id)
+                if is_uncompressed:
+                    await loop.run_in_executor(None, provider.delete_directory, remote_id)
+                else:
+                    await loop.run_in_executor(None, provider.delete_file, remote_id)
         except Exception as e:
-            logger.warning(f"Không thể xóa file trên cloud cho backup #{backup_id}: {e}")
+            logger.warning(f"Không thể xóa {'thư mục' if is_uncompressed else 'file'} trên cloud cho backup #{backup_id}: {e}")
 
     await db.execute("DELETE FROM backups WHERE id = ?", (backup_id,))
     await db.commit()

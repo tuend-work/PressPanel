@@ -76,6 +76,18 @@ class BaseBackupProvider:
     def read_remote_text(self, remote_ref: str) -> str:
         return ""
 
+    def upload_directory(self, local_dir: str, remote_rel_dir: str, exclude_patterns: Optional[List[str]] = None, **kwargs) -> Dict[str, Any]:
+        raise BackupProviderError(f"Provider '{self.provider_type}' chưa hỗ trợ chế độ Không nén (đẩy thư mục trực tiếp). Hãy dùng chế độ Rclone hoặc chọn thuật toán nén!")
+
+    def download_directory(self, remote_rel_dir: str, local_dir: str, selected_paths: Optional[List[str]] = None, **kwargs) -> bool:
+        raise BackupProviderError(f"Provider '{self.provider_type}' chưa hỗ trợ tải thư mục không nén!")
+
+    def list_directory(self, remote_rel_dir: str, subpath: str = "") -> List[Dict[str, Any]]:
+        return []
+
+    def delete_directory(self, remote_rel_dir: str) -> bool:
+        return False
+
 
 class GoogleDriveProvider(BaseBackupProvider):
     """
@@ -569,6 +581,107 @@ class LocalProvider(BaseBackupProvider):
             proc = subprocess.run(["sudo", "cat", remote_ref], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             return proc.stdout if proc.returncode == 0 else ""
 
+    def upload_directory(self, local_dir: str, remote_rel_dir: str, exclude_patterns: Optional[List[str]] = None, **kwargs) -> Dict[str, Any]:
+        if not os.path.isdir(local_dir):
+            raise BackupProviderError(f"Không tìm thấy thư mục cục bộ: {local_dir}")
+        bdir = self._base_dir()
+        dest_dir = os.path.join(bdir, remote_rel_dir.strip("/")) if remote_rel_dir else bdir
+        self._ensure_dir(dest_dir)
+        cgroup_cfg = kwargs.get("cgroup_cfg")
+        bwlimit = _normalize_bwlimit(kwargs.get("bwlimit") or self.config.get("bwlimit") or "")
+
+        cmd = ["sudo", "rsync", "-a"]
+        if bwlimit:
+            cmd.append(f"--bwlimit={bwlimit}")
+        for pat in (exclude_patterns or []):
+            p_clean = str(pat).strip()
+            if p_clean:
+                cmd.append(f"--exclude={p_clean}")
+        cmd.extend([local_dir.rstrip("/") + "/", dest_dir.rstrip("/") + "/"])
+        if cgroup_cfg:
+            cmd = build_cgroup_cmd(cmd, cgroup_cfg)
+        r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=7200)
+        if r.returncode not in (0, 23, 24):
+            raise BackupProviderError(f"Rsync thư mục thất bại: {(r.stderr or r.stdout).strip()}")
+
+        owner = self._home_owner(dest_dir)
+        if owner:
+            subprocess.run(["sudo", "chown", "-R", f"{owner}:{owner}", dest_dir], check=False)
+
+        total_sz = 0
+        try:
+            p_du = subprocess.run(["sudo", "du", "-sb", dest_dir], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=60)
+            if p_du.returncode == 0 and p_du.stdout.strip():
+                total_sz = int(p_du.stdout.strip().split()[0])
+        except Exception:
+            pass
+        return {"file_id": dest_dir, "size": total_sz}
+
+    def download_directory(self, remote_rel_dir: str, local_dir: str, selected_paths: Optional[List[str]] = None, **kwargs) -> bool:
+        src_dir = remote_rel_dir if os.path.isabs(remote_rel_dir) else os.path.join(self._base_dir(), remote_rel_dir.strip("/"))
+        if not os.path.exists(src_dir):
+            raise BackupProviderError(f"Không tìm thấy thư mục sao lưu tại: {src_dir}")
+        os.makedirs(local_dir, exist_ok=True)
+        if selected_paths:
+            for sp in selected_paths:
+                sp_clean = str(sp).strip().lstrip("/").lstrip("./")
+                if not sp_clean or ".." in sp_clean:
+                    continue
+                src_sub = os.path.join(src_dir, sp_clean)
+                dst_sub = os.path.join(local_dir, sp_clean)
+                if not os.path.exists(src_sub):
+                    continue
+                os.makedirs(os.path.dirname(dst_sub), exist_ok=True)
+                subprocess.run(["sudo", "cp", "-af", src_sub, dst_sub], check=False)
+        else:
+            subprocess.run(["sudo", "rsync", "-a", src_dir.rstrip("/") + "/", local_dir.rstrip("/") + "/"], check=True)
+        return True
+
+    def list_directory(self, remote_rel_dir: str, subpath: str = "") -> List[Dict[str, Any]]:
+        base = remote_rel_dir if os.path.isabs(remote_rel_dir) else os.path.join(self._base_dir(), remote_rel_dir.strip("/"))
+        clean_sub = (subpath or "").strip().lstrip("/").lstrip("./")
+        if ".." in clean_sub:
+            return []
+        target = os.path.join(base, clean_sub) if clean_sub else base
+        if not os.path.isdir(target):
+            return []
+        entries: List[Dict[str, Any]] = []
+        try:
+            with os.scandir(target) as it:
+                for e in it:
+                    rel_p = f"{clean_sub}/{e.name}" if clean_sub else e.name
+                    entries.append({
+                        "name": e.name,
+                        "path": rel_p,
+                        "is_dir": e.is_dir(follow_symlinks=False),
+                        "size_bytes": 0 if e.is_dir(follow_symlinks=False) else (e.stat().st_size if e.is_file() else 0),
+                    })
+        except PermissionError:
+            p_ls = subprocess.run(["sudo", "ls", "-1ap", target], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=15)
+            if p_ls.returncode == 0:
+                for raw_n in p_ls.stdout.splitlines():
+                    if raw_n in ("./", "../", ".", ".."):
+                        continue
+                    is_d = raw_n.endswith("/")
+                    nm = raw_n.rstrip("/")
+                    rel_p = f"{clean_sub}/{nm}" if clean_sub else nm
+                    entries.append({"name": nm, "path": rel_p, "is_dir": is_d, "size_bytes": 0})
+        entries.sort(key=lambda x: (not x["is_dir"], x["name"].lower()))
+        return entries
+
+    def delete_directory(self, remote_rel_dir: str) -> bool:
+        target = remote_rel_dir if os.path.isabs(remote_rel_dir) else os.path.join(self._base_dir(), remote_rel_dir.strip("/"))
+        if target and os.path.exists(target):
+            try:
+                shutil.rmtree(target)
+                return True
+            except PermissionError:
+                subprocess.run(["sudo", "rm", "-rf", target], check=False)
+                return not os.path.exists(target)
+            except Exception:
+                return False
+        return True
+
 
 def _find_rclone_bin() -> Optional[str]:
     return shutil.which("rclone") or (
@@ -868,6 +981,129 @@ class RcloneProvider(BaseBackupProvider):
                 if rel and rel.endswith(".meta.json"):
                     out.append({"file_id": rel, "name": os.path.basename(rel), "size": 0})
             return out
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    def _remote_join(self, base_target: str, rel: str) -> str:
+        clean_rel = (rel or "").strip("/")
+        if not clean_rel:
+            return base_target
+        return f"{base_target}/{clean_rel}" if not base_target.endswith(":") else f"{base_target}{clean_rel}"
+
+    def upload_directory(self, local_dir: str, remote_rel_dir: str, exclude_patterns: Optional[List[str]] = None, **kwargs) -> Dict[str, Any]:
+        if not os.path.isdir(local_dir):
+            raise BackupProviderError(f"Không tìm thấy thư mục cục bộ: {local_dir}")
+        cgroup_cfg = kwargs.get("cgroup_cfg")
+        bwlimit = _normalize_bwlimit(kwargs.get("bwlimit") or self.config.get("bwlimit") or (cgroup_cfg or {}).get("rclone_bwlimit") or "")
+        retries = int(kwargs.get("retries") or (cgroup_cfg or {}).get("rclone_retries") or 3)
+        tmp_dir = tempfile.mkdtemp(prefix="pp_rcupdir_")
+        try:
+            conf_path, base_target = self._build_remote_spec(tmp_dir)
+            remote_full = self._remote_join(base_target, remote_rel_dir)
+            cmd = [self.rclone_bin, "--config", conf_path, "copy", local_dir, remote_full, "--transfers=8", f"--retries={retries}"]
+            if bwlimit:
+                cmd.append(f"--bwlimit={bwlimit}")
+            if exclude_patterns:
+                excl_file = os.path.join(tmp_dir, "exclude.txt")
+                lines = [str(p).strip() for p in exclude_patterns if str(p).strip()]
+                if lines:
+                    with open(excl_file, "w", encoding="utf-8") as ef:
+                        ef.write("\n".join(lines) + "\n")
+                    cmd.extend(["--exclude-from", excl_file])
+            if cgroup_cfg:
+                cmd = build_cgroup_cmd(cmd, cgroup_cfg)
+            r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=7200)
+            if r.returncode != 0:
+                raise BackupProviderError(f"Rclone upload thư mục thất bại: {(r.stderr or r.stdout).strip()}")
+            return {"file_id": remote_rel_dir.strip("/"), "size": 0}
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    def download_directory(self, remote_rel_dir: str, local_dir: str, selected_paths: Optional[List[str]] = None, **kwargs) -> bool:
+        os.makedirs(local_dir, exist_ok=True)
+        cgroup_cfg = kwargs.get("cgroup_cfg")
+        bwlimit = _normalize_bwlimit(kwargs.get("bwlimit") or self.config.get("bwlimit") or (cgroup_cfg or {}).get("rclone_bwlimit") or "")
+        tmp_dir = tempfile.mkdtemp(prefix="pp_rcdldir_")
+        try:
+            conf_path, base_target = self._build_remote_spec(tmp_dir)
+            if selected_paths:
+                for sp in selected_paths:
+                    sp_clean = str(sp).strip().lstrip("/").lstrip("./")
+                    if not sp_clean or ".." in sp_clean:
+                        continue
+                    rem_item = self._remote_join(base_target, f"{remote_rel_dir.strip('/')}/{sp_clean}")
+                    loc_item = os.path.join(local_dir, sp_clean)
+                    os.makedirs(os.path.dirname(loc_item), exist_ok=True)
+                    cmd = [self.rclone_bin, "--config", conf_path, "copy", rem_item, loc_item, "--transfers=8"]
+                    if bwlimit:
+                        cmd.append(f"--bwlimit={bwlimit}")
+                    r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=7200)
+                    if r.returncode != 0:
+                        subprocess.run([self.rclone_bin, "--config", conf_path, "copyto", rem_item, loc_item], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=3600)
+            else:
+                remote_full = self._remote_join(base_target, remote_rel_dir)
+                cmd = [self.rclone_bin, "--config", conf_path, "copy", remote_full, local_dir, "--transfers=8"]
+                if bwlimit:
+                    cmd.append(f"--bwlimit={bwlimit}")
+                if cgroup_cfg:
+                    cmd = build_cgroup_cmd(cmd, cgroup_cfg)
+                r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=7200)
+                if r.returncode != 0:
+                    raise BackupProviderError(f"Rclone tải thư mục thất bại: {(r.stderr or r.stdout).strip()}")
+            return True
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    def list_directory(self, remote_rel_dir: str, subpath: str = "") -> List[Dict[str, Any]]:
+        clean_sub = (subpath or "").strip().lstrip("/").lstrip("./")
+        if ".." in clean_sub:
+            return []
+        rel_target = f"{remote_rel_dir.strip('/')}/{clean_sub}" if clean_sub else remote_rel_dir.strip("/")
+        tmp_dir = tempfile.mkdtemp(prefix="pp_rclsdir_")
+        try:
+            conf_path, base_target = self._build_remote_spec(tmp_dir)
+            remote_full = self._remote_join(base_target, rel_target)
+            r = subprocess.run(
+                [self.rclone_bin, "--config", conf_path, "lsjson", remote_full],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=60
+            )
+            if r.returncode != 0:
+                return []
+            raw_items = json.loads(r.stdout or "[]")
+            entries: List[Dict[str, Any]] = []
+            for it in raw_items:
+                nm = it.get("Name") or ""
+                if not nm:
+                    continue
+                is_d = bool(it.get("IsDir"))
+                rel_p = f"{clean_sub}/{nm}" if clean_sub else nm
+                entries.append({
+                    "name": nm,
+                    "path": rel_p,
+                    "is_dir": is_d,
+                    "size_bytes": 0 if is_d else int(it.get("Size") or 0),
+                })
+            entries.sort(key=lambda x: (not x["is_dir"], x["name"].lower()))
+            return entries
+        except Exception:
+            return []
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    def delete_directory(self, remote_rel_dir: str) -> bool:
+        if not remote_rel_dir:
+            return True
+        tmp_dir = tempfile.mkdtemp(prefix="pp_rcpurge_")
+        try:
+            conf_path, base_target = self._build_remote_spec(tmp_dir)
+            remote_full = self._remote_join(base_target, remote_rel_dir)
+            r = subprocess.run(
+                [self.rclone_bin, "--config", conf_path, "purge", remote_full],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=120
+            )
+            return r.returncode == 0
+        except Exception:
+            return False
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
 

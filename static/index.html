@@ -12035,7 +12035,9 @@ if ($host ~* ^www\\.(.*)$) {
                     base_path: 'PressPanel',
                     rclone_token_json: '',
                     drive_id: '',
-                    bwlimit: ''
+                    bwlimit: '',
+                    compression: 'gzip',
+                    compression_level: 6
                 });
                 const destForm = ref(_defaultDestForm());
 
@@ -12072,7 +12074,9 @@ if ($host ~* ^www\\.(.*)$) {
                         user: d.user || '',
                         base_path: d.base_path || 'PressPanel',
                         drive_id: d.drive_id || '',
-                        bwlimit: d.bwlimit || ''
+                        bwlimit: d.bwlimit || '',
+                        compression: d.compression || 'gzip',
+                        compression_level: d.compression_level || 6
                     };
                     showAddDestModal.value = true;
                 };
