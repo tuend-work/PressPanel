@@ -168,6 +168,7 @@ class DestinationCreateReq(BaseModel):
     drive_type: Optional[str] = "personal"
     vendor: Optional[str] = "other"
     rclone_extra_config: Optional[str] = ""
+    bwlimit: Optional[str] = ""
 
 
 class DestinationExportReq(BaseModel):
@@ -1039,6 +1040,8 @@ async def list_destinations(current_user: dict = Depends(get_current_user)):
                 "user": cfg.get("user", ""),
                 "base_path": cfg.get("base_path", "PressPanel"),
                 "explicit_tls": cfg.get("explicit_tls", False),
+                "bwlimit": cfg.get("bwlimit", ""),
+                "drive_id": cfg.get("drive_id", ""),
                 "is_default": bool(r["is_default"]),
                 "has_secret": bool(cfg.get("secret_key") or cfg.get("password") or cfg.get("private_key") or cfg.get("refresh_token") or cfg.get("service_account_json")),
             })
@@ -1056,12 +1059,14 @@ async def list_destinations(current_user: dict = Depends(get_current_user)):
 def _build_dest_config(req: DestinationCreateReq, existing_cfg: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     stype = (req.storage_type or "gdrive").lower().strip()
     ex = existing_cfg or {}
+    bw = (req.bwlimit if req.bwlimit is not None else ex.get("bwlimit", "")).strip()
+    cfg_out: Optional[Dict[str, Any]] = None
 
     if stype == "local":
-        lpath = (req.local_path or ex.get("local_path") or "/opt/presspanel/data/backups").strip()
-        return {"local_path": lpath, "keep_local": True}
+        lpath = (req.local_path or ex.get("local_path") or "/backup").strip()
+        cfg_out = {"local_path": lpath, "keep_local": True}
 
-    if stype == "gdrive":
+    elif stype == "gdrive":
         auth_mode = (req.auth_mode or ex.get("auth_mode") or "oauth2").lower().strip()
         if auth_mode == "service_account":
             sa_raw = (req.service_account_json or ex.get("service_account_json") or "").strip()
@@ -1071,10 +1076,26 @@ def _build_dest_config(req: DestinationCreateReq, existing_cfg: Optional[Dict[st
                 json.loads(sa_raw)
             except Exception:
                 raise HTTPException(status_code=400, detail="Nội dung Service Account JSON không đúng định dạng JSON!")
-            return {
+            cfg_out = {
                 "auth_mode": "service_account",
                 "service_account_json": sa_raw,
                 "folder_id": (req.folder_id or "").strip(),
+                "keep_local": bool(req.keep_local),
+            }
+        elif auth_mode == "rclone":
+            rt_json = (req.rclone_token_json or ex.get("rclone_token_json") or "").strip()
+            if not rt_json:
+                raise HTTPException(status_code=400, detail="Vui lòng dán Rclone Token JSON (lấy từ lệnh rclone authorize drive)!")
+            try:
+                json.loads(rt_json)
+            except Exception:
+                raise HTTPException(status_code=400, detail="Rclone Token JSON không đúng định dạng JSON!")
+            cfg_out = {
+                "auth_mode": "rclone",
+                "rclone_token_json": rt_json,
+                "folder_id": (req.folder_id or "").strip(),
+                "drive_id": (req.drive_id or "").strip(),
+                "base_path": (req.base_path or "PressPanel").strip(),
                 "keep_local": bool(req.keep_local),
             }
         else:
@@ -1084,7 +1105,7 @@ def _build_dest_config(req: DestinationCreateReq, existing_cfg: Optional[Dict[st
             rt_json = (req.rclone_token_json or ex.get("rclone_token_json") or "").strip()
             if not rt_json and (not cid or not csec or not rtok):
                 raise HTTPException(status_code=400, detail="Vui lòng nhập đầy đủ Client ID, Client Secret và Refresh Token!")
-            return {
+            cfg_out = {
                 "auth_mode": "oauth2",
                 "client_id": cid,
                 "client_secret": csec,
@@ -1094,13 +1115,13 @@ def _build_dest_config(req: DestinationCreateReq, existing_cfg: Optional[Dict[st
                 "keep_local": bool(req.keep_local),
             }
 
-    if stype in ("s3", "r2", "wasabi", "minio", "b2"):
+    elif stype in ("s3", "r2", "wasabi", "minio", "b2"):
         ak = (req.access_key or ex.get("access_key") or "").strip()
         sk = (req.secret_key or ex.get("secret_key") or "").strip()
         bkt = (req.bucket or ex.get("bucket") or "").strip()
         if not ak or not sk or not bkt:
             raise HTTPException(status_code=400, detail="Vui lòng nhập Access Key, Secret Key và Bucket Name!")
-        return {
+        cfg_out = {
             "s3_provider": (req.s3_provider or ex.get("s3_provider") or "").strip(),
             "endpoint": (req.endpoint or ex.get("endpoint") or "").strip(),
             "bucket": bkt,
@@ -1112,7 +1133,7 @@ def _build_dest_config(req: DestinationCreateReq, existing_cfg: Optional[Dict[st
             "keep_local": bool(req.keep_local),
         }
 
-    if stype in ("ftp", "ftps", "sftp", "ssh"):
+    elif stype in ("ftp", "ftps", "sftp", "ssh"):
         host = (req.host or ex.get("host") or "").strip()
         user = (req.user or ex.get("user") or "").strip()
         pw = req.password if req.password else ex.get("password", "")
@@ -1120,7 +1141,7 @@ def _build_dest_config(req: DestinationCreateReq, existing_cfg: Optional[Dict[st
         if not host or not user:
             raise HTTPException(status_code=400, detail="Vui lòng nhập Host/IP và Username!")
         default_port = 21 if stype in ("ftp", "ftps") else 22
-        return {
+        cfg_out = {
             "host": host,
             "port": int(req.port or ex.get("port") or default_port),
             "user": user,
@@ -1131,8 +1152,8 @@ def _build_dest_config(req: DestinationCreateReq, existing_cfg: Optional[Dict[st
             "keep_local": bool(req.keep_local),
         }
 
-    if stype in ("onedrive", "dropbox", "webdav"):
-        return {
+    elif stype in ("onedrive", "dropbox", "webdav"):
+        cfg_out = {
             "endpoint": (req.endpoint or ex.get("endpoint") or "").strip(),
             "user": (req.user or ex.get("user") or "").strip(),
             "password": req.password if req.password else ex.get("password", ""),
@@ -1145,7 +1166,10 @@ def _build_dest_config(req: DestinationCreateReq, existing_cfg: Optional[Dict[st
             "keep_local": bool(req.keep_local),
         }
 
-    raise HTTPException(status_code=400, detail=f"Destination '{stype}' chưa được hỗ trợ!")
+    if cfg_out is None:
+        raise HTTPException(status_code=400, detail=f"Destination '{stype}' chưa được hỗ trợ!")
+    cfg_out["bwlimit"] = bw
+    return cfg_out
 
 
 @router.post("/destinations/gdrive/auth-url")

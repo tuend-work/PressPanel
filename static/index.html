@@ -10367,13 +10367,26 @@ if ($host ~* ^www\\.(.*)$) {
                 });
 
                 const showCreateBackupModal = ref(false);
+                const BACKUP_COMPONENT_OPTIONS = [
+                    { key: 'files', label: '📁 Data (Mã nguồn / Files)' },
+                    { key: 'databases', label: '🗄️ SQL (Databases)' },
+                    { key: 'db_users', label: '👤 DB Users' },
+                    { key: 'domain_config', label: '🌐 Config (VHost / PHP)' },
+                    { key: 'package_config', label: '⚙️ Config (Gói & Limits)' },
+                    { key: 'certificates', label: '🔒 SSL Certificates' },
+                    { key: 'crons', label: '⏰ Cronjobs' }
+                ];
+                const ALL_BACKUP_COMPONENT_KEYS = BACKUP_COMPONENT_OPTIONS.map(o => o.key);
+
                 const creatingBackup = ref(false);
                 const newBackupForm = ref({
                     domain_id: '',
                     backup_mode: 'full',
-                    max_incremental_versions: 6,
+                    max_incremental_versions: 0,
                     destination_id: 0,
-                    destination_ids: [0]
+                    destination_ids: [0],
+                    components_all: true,
+                    components: [...ALL_BACKUP_COMPONENT_KEYS]
                 });
 
                 const _getDefaultBackupDestIds = () => {
@@ -10395,7 +10408,9 @@ if ($host ~* ^www\\.(.*)$) {
                         backup_mode: 'full',
                         max_incremental_versions: 0,
                         destination_id: defIds[0],
-                        destination_ids: defIds
+                        destination_ids: defIds,
+                        components_all: true,
+                        components: [...ALL_BACKUP_COMPONENT_KEYS]
                     };
                     showCreateBackupModal.value = true;
                 };
@@ -10410,7 +10425,9 @@ if ($host ~* ^www\\.(.*)$) {
                         backup_mode: 'full',
                         max_incremental_versions: 0,
                         destination_id: defIds[0],
-                        destination_ids: defIds
+                        destination_ids: defIds,
+                        components_all: true,
+                        components: [...ALL_BACKUP_COMPONENT_KEYS]
                     };
                     showCreateBackupModal.value = true;
                 };
@@ -10666,6 +10683,10 @@ if ($host ~* ^www\\.(.*)$) {
                         showAlert('Vui lòng chọn website cần sao lưu!');
                         return;
                     }
+                    if (!newBackupForm.value.components_all && (!newBackupForm.value.components || newBackupForm.value.components.length === 0)) {
+                        showAlert('Vui lòng chọn ít nhất 1 loại dữ liệu để sao lưu!');
+                        return;
+                    }
                     const dids = (newBackupForm.value.destination_ids && newBackupForm.value.destination_ids.length > 0)
                         ? newBackupForm.value.destination_ids.map(x => parseInt(x))
                         : [parseInt(newBackupForm.value.destination_id) || 0];
@@ -10676,7 +10697,8 @@ if ($host ~* ^www\\.(.*)$) {
                             backup_mode: newBackupForm.value.backup_mode || 'full',
                             max_incremental_versions: 0,
                             destination_id: dids[0],
-                            destination_ids: dids
+                            destination_ids: dids,
+                            components: newBackupForm.value.components_all ? ['all'] : newBackupForm.value.components
                         });
                         if (res && res.status === 'ok') {
                             showAlert(res.message);
@@ -10973,7 +10995,9 @@ if ($host ~* ^www\\.(.*)$) {
                     password: '',
                     private_key: '',
                     base_path: 'PressPanel',
-                    rclone_token_json: ''
+                    rclone_token_json: '',
+                    drive_id: '',
+                    bwlimit: ''
                 });
                 const destForm = ref(_defaultDestForm());
 
@@ -11008,7 +11032,9 @@ if ($host ~* ^www\\.(.*)$) {
                         host: d.host || '',
                         port: d.port || 22,
                         user: d.user || '',
-                        base_path: d.base_path || 'PressPanel'
+                        base_path: d.base_path || 'PressPanel',
+                        drive_id: d.drive_id || '',
+                        bwlimit: d.bwlimit || ''
                     };
                     showAddDestModal.value = true;
                 };
@@ -11242,7 +11268,9 @@ if ($host ~* ^www\\.(.*)$) {
                     retention_count: 7,
                     destination_id: 0,
                     destination_ids: [0],
-                    keep_local_copy: false
+                    keep_local_copy: false,
+                    components_all: true,
+                    components: [...ALL_BACKUP_COMPONENT_KEYS]
                 });
                 const scheduleForm = ref(_defaultScheduleForm());
 
@@ -11277,7 +11305,9 @@ if ($host ~* ^www\\.(.*)$) {
                         retention_count: s.retention_count || 7,
                         destination_id: s.destination_id || 0,
                         destination_ids: Array.isArray(s.destination_ids) && s.destination_ids.length ? [...s.destination_ids] : [s.destination_id || 0],
-                        keep_local_copy: !!s.keep_local_copy
+                        keep_local_copy: !!s.keep_local_copy,
+                        components_all: !Array.isArray(s.components) || s.components.length === 0 || s.components.includes('all'),
+                        components: (Array.isArray(s.components) && !s.components.includes('all') && s.components.length > 0) ? [...s.components] : [...ALL_BACKUP_COMPONENT_KEYS]
                     };
                     if (backupDestinations.value.length === 0) fetchBackupDestinations();
                     if (backupHostingUsers.value.length === 0) fetchBackupHostingUsers();
@@ -11289,6 +11319,10 @@ if ($host ~* ^www\\.(.*)$) {
                         showAlert('Vui lòng nhập tên Backup Job!');
                         return;
                     }
+                    if (!scheduleForm.value.components_all && (!scheduleForm.value.components || scheduleForm.value.components.length === 0)) {
+                        showAlert('Vui lòng chọn ít nhất 1 loại dữ liệu để sao lưu!');
+                        return;
+                    }
                     const dids = (scheduleForm.value.destination_ids && scheduleForm.value.destination_ids.length > 0)
                         ? scheduleForm.value.destination_ids.map(x => parseInt(x))
                         : [0];
@@ -11298,6 +11332,7 @@ if ($host ~* ^www\\.(.*)$) {
                         const method = scheduleEditId.value ? 'PUT' : 'POST';
                         const res = await api(url, method, {
                             ...scheduleForm.value,
+                            components: scheduleForm.value.components_all ? ['all'] : scheduleForm.value.components,
                             destination_id: dids[0],
                             destination_ids: dids,
                             enabled: true
@@ -12080,6 +12115,7 @@ if ($host ~* ^www\\.(.*)$) {
                     expandedAccountKey, backupHostingUsers, filteredBackupAccounts, totalAccountsSizeMb,
                     fetchBackupAccounts, fetchBackupHostingUsers, toggleAccountExpand, openCreateBackupForAccount,
                     rcloneInstalled, rcloneVersion, installingRclone, destEditId, destEditIsDefault, installRcloneFromBackupTab,
+                    BACKUP_COMPONENT_OPTIONS,
                     openEditDestModal, reindexDestination, showExportDestModal, exportDestForm, openExportDestModal,
                     submitExportDestinations, showImportDestModal, importDestForm, openImportDestModal,
                     onImportDestFileChange, submitImportDestinations, scheduleEditId, openEditScheduleModal,

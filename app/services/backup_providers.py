@@ -26,6 +26,31 @@ class BackupProviderError(Exception):
     pass
 
 
+def _normalize_bwlimit(val: Any) -> str:
+    s = str(val or "").strip()
+    if not s or s in ("0", "0M", "0m", "0K", "0k"):
+        return ""
+    if s.isdigit():
+        return f"{s}M"
+    return s
+
+
+def _parse_bwlimit_bytes_per_sec(val: Any) -> float:
+    s = _normalize_bwlimit(val).upper()
+    if not s:
+        return 0.0
+    try:
+        if s.endswith("G"):
+            return float(s[:-1]) * 1024 * 1024 * 1024
+        if s.endswith("M"):
+            return float(s[:-1]) * 1024 * 1024
+        if s.endswith("K"):
+            return float(s[:-1]) * 1024
+        return float(s)
+    except Exception:
+        return 0.0
+
+
 class BaseBackupProvider:
     """Base interface cho mọi Backup Destination."""
     provider_type: str = "base"
@@ -301,9 +326,11 @@ class GoogleDriveProvider(BaseBackupProvider):
                 return {"file_id": result.get("id", ""), "name": remote_name, "size": 0}
 
         result_data: Dict[str, Any] = {}
+        bw_bps = _parse_bwlimit_bytes_per_sec(kwargs.get("bwlimit") or self.config.get("bwlimit") or (kwargs.get("cgroup_cfg") or {}).get("rclone_bwlimit") or "")
         with open(local_path, "rb") as f:
             offset = 0
             while offset < file_size:
+                t_chunk = time.monotonic()
                 chunk = f.read(self.CHUNK_SIZE)
                 if not chunk:
                     break
@@ -325,6 +352,11 @@ class GoogleDriveProvider(BaseBackupProvider):
                         err_txt = e.read().decode("utf-8", errors="ignore")
                         raise BackupProviderError(f"Lỗi upload chunk ({e.code}): {err_txt}")
                 offset += len(chunk)
+                if bw_bps > 0:
+                    expected_dt = len(chunk) / bw_bps
+                    elapsed = time.monotonic() - t_chunk
+                    if expected_dt > elapsed:
+                        time.sleep(min(30.0, expected_dt - elapsed))
 
         return {
             "file_id": result_data.get("id", ""),
@@ -617,6 +649,8 @@ class RcloneProvider(BaseBackupProvider):
                     lines.append(f"token = {tok_json if isinstance(tok_json, str) else json.dumps(tok_json)}")
             if c.get("folder_id"):
                 lines.append(f"root_folder_id = {str(c['folder_id']).strip()}")
+            if c.get("drive_id"):
+                lines.append(f"team_drive = {str(c['drive_id']).strip()}")
             target = f"ppdest:{base_path}" if base_path else "ppdest:"
 
         elif st == "b2":
@@ -702,7 +736,7 @@ class RcloneProvider(BaseBackupProvider):
             raise BackupProviderError(f"Không tìm thấy tệp cục bộ: {local_path}")
         file_size = os.path.getsize(local_path)
         cgroup_cfg = kwargs.get("cgroup_cfg")
-        bwlimit = kwargs.get("bwlimit") or (cgroup_cfg or {}).get("rclone_bwlimit") or ""
+        bwlimit = _normalize_bwlimit(kwargs.get("bwlimit") or self.config.get("bwlimit") or (cgroup_cfg or {}).get("rclone_bwlimit") or "")
         retries = int(kwargs.get("retries") or (cgroup_cfg or {}).get("rclone_retries") or 3)
 
         tmp_dir = tempfile.mkdtemp(prefix="pp_rcup_")
@@ -732,7 +766,7 @@ class RcloneProvider(BaseBackupProvider):
             raise BackupProviderError("Thiếu đường dẫn tệp từ xa để tải về!")
         os.makedirs(os.path.dirname(local_path), exist_ok=True)
         cgroup_cfg = kwargs.get("cgroup_cfg")
-        bwlimit = kwargs.get("bwlimit") or (cgroup_cfg or {}).get("rclone_bwlimit") or ""
+        bwlimit = _normalize_bwlimit(kwargs.get("bwlimit") or self.config.get("bwlimit") or (cgroup_cfg or {}).get("rclone_bwlimit") or "")
         tmp_dir = tempfile.mkdtemp(prefix="pp_rcdl_")
         try:
             conf_path, base_target = self._build_remote_spec(tmp_dir)
@@ -822,8 +856,10 @@ def get_provider(storage_type: str, config: Dict[str, Any]) -> BaseBackupProvide
         return LocalProvider(config)
     if st == "gdrive":
         # Tương thích ngược 100%: dùng GoogleDriveProvider sẵn có (không cần rclone),
-        # chỉ dùng RcloneProvider khi cấu hình có rclone_token_json mà không có refresh_token
-        if config.get("rclone_token_json") and not config.get("refresh_token") and _find_rclone_bin():
+        # chuyển sang RcloneProvider nếu auth_mode == 'rclone' hoặc chỉ có rclone_token_json
+        if (config.get("auth_mode") or "").strip().lower() == "rclone" or (
+            config.get("rclone_token_json") and not config.get("refresh_token")
+        ):
             return RcloneProvider("gdrive", config)
         return GoogleDriveProvider(config)
     if st in RCLONE_SUPPORTED_TYPES:

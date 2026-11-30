@@ -696,15 +696,9 @@ async def create_website_backup(
 
         try:
             # 1. Cấu hình gói (Package & Resource Limits)
-            pkg_name = ""
-            if dom_dict.get("package_id"):
-                c_pkg = await db.execute("SELECT name FROM packages WHERE id = ?", (dom_dict["package_id"],))
-                pr = await c_pkg.fetchone()
-                if pr:
-                    pkg_name = pr[0]
             package_cfg = {
                 "package_id": dom_dict.get("package_id"),
-                "package_name": pkg_name or "Custom / Default",
+                "package_name": "Custom / Default",
                 "cpu_pct": dom_dict.get("cpu_pct"),
                 "mem_mb": dom_dict.get("mem_mb"),
                 "disk_mb": dom_dict.get("disk_mb"),
@@ -715,8 +709,16 @@ async def create_website_backup(
                 "inode_limit": dom_dict.get("inode_limit"),
                 "max_databases": dom_dict.get("max_databases"),
             }
-            with open(os.path.join(meta_dir, "package_config.json"), "w", encoding="utf-8") as f:
-                json.dump(package_cfg, f, ensure_ascii=False, indent=2)
+            if "package_config" in comp_set:
+                pkg_name = ""
+                if dom_dict.get("package_id"):
+                    c_pkg = await db.execute("SELECT name FROM packages WHERE id = ?", (dom_dict["package_id"],))
+                    pr = await c_pkg.fetchone()
+                    if pr:
+                        pkg_name = pr[0]
+                package_cfg["package_name"] = pkg_name or "Custom / Default"
+                with open(os.path.join(meta_dir, "package_config.json"), "w", encoding="utf-8") as f:
+                    json.dump(package_cfg, f, ensure_ascii=False, indent=2)
 
             # 2. Cấu hình tên miền (Domain Config + VHost + SSL)
             domain_cfg = {
@@ -724,69 +726,75 @@ async def create_website_backup(
                 "document_root": doc_root,
                 "webserver": webserver,
                 "php_version": dom_dict.get("php_version"),
-                "php_extensions": dom_dict.get("php_extensions"),
-                "php_disable_functions": dom_dict.get("php_disable_functions"),
-                "php_ini_json": dom_dict.get("php_ini_json"),
-                "runtime_config_json": dom_dict.get("runtime_config_json"),
-                "ssl_enabled": dom_dict.get("ssl_enabled"),
-                "rate_limit": dom_dict.get("rate_limit"),
-                "allow_ssh": dom_dict.get("allow_ssh"),
             }
+            if "domain_config" in comp_set:
+                domain_cfg.update({
+                    "php_extensions": dom_dict.get("php_extensions"),
+                    "php_disable_functions": dom_dict.get("php_disable_functions"),
+                    "php_ini_json": dom_dict.get("php_ini_json"),
+                    "runtime_config_json": dom_dict.get("runtime_config_json"),
+                    "ssl_enabled": dom_dict.get("ssl_enabled"),
+                    "rate_limit": dom_dict.get("rate_limit"),
+                    "allow_ssh": dom_dict.get("allow_ssh"),
+                })
             with open(os.path.join(meta_dir, "domain_config.json"), "w", encoding="utf-8") as f:
                 json.dump(domain_cfg, f, ensure_ascii=False, indent=2)
 
             has_vhost = False
-            vhost_candidates = []
-            if webserver == "ols":
-                vhost_candidates.append((f"/usr/local/lsws/conf/vhosts/{domain_name}/vhconf.conf", "ols_vhconf.conf"))
-                ols_user_dir = f"/usr/local/lsws/{isolated_user}"
-                if os.path.isdir(ols_user_dir):
-                    dst_ols_cluster = os.path.join(meta_dir, "ols_user_conf")
-                    subprocess.run(["sudo", "cp", "-a", ols_user_dir, dst_ols_cluster], check=False)
-                    has_vhost = True
-            else:
-                vhost_candidates.append((f"/etc/nginx/conf.d/{isolated_user}/{domain_name}.conf", "nginx_vhost.conf"))
-                vhost_candidates.append((f"/etc/nginx/sites-available/{domain_name}.conf", "nginx_vhost.conf"))
-                pver = str(dom_dict.get("php_version") or "8.2")
-                vhost_candidates.append((f"/etc/php/{pver}/fpm/users/{isolated_user}.conf", "php_fpm_pool.conf"))
-                ngx_user_dir = f"/etc/nginx/conf.d/{isolated_user}"
-                if os.path.isdir(ngx_user_dir):
-                    dst_ngx_cluster = os.path.join(meta_dir, "nginx_user_conf")
-                    subprocess.run(["sudo", "cp", "-a", ngx_user_dir, dst_ngx_cluster], check=False)
-                    has_vhost = True
-            for src_path, dst_name in vhost_candidates:
-                raw = _read_file_sudo(src_path)
-                if raw:
-                    with open(os.path.join(vhost_dir, dst_name), "wb") as f:
-                        f.write(raw)
-                    has_vhost = True
+            if "domain_config" in comp_set:
+                vhost_candidates = []
+                if webserver == "ols":
+                    vhost_candidates.append((f"/usr/local/lsws/conf/vhosts/{domain_name}/vhconf.conf", "ols_vhconf.conf"))
+                    ols_user_dir = f"/usr/local/lsws/{isolated_user}"
+                    if os.path.isdir(ols_user_dir):
+                        dst_ols_cluster = os.path.join(meta_dir, "ols_user_conf")
+                        subprocess.run(["sudo", "cp", "-a", ols_user_dir, dst_ols_cluster], check=False)
+                        has_vhost = True
+                else:
+                    vhost_candidates.append((f"/etc/nginx/conf.d/{isolated_user}/{domain_name}.conf", "nginx_vhost.conf"))
+                    vhost_candidates.append((f"/etc/nginx/sites-available/{domain_name}.conf", "nginx_vhost.conf"))
+                    pver = str(dom_dict.get("php_version") or "8.2")
+                    vhost_candidates.append((f"/etc/php/{pver}/fpm/users/{isolated_user}.conf", "php_fpm_pool.conf"))
+                    ngx_user_dir = f"/etc/nginx/conf.d/{isolated_user}"
+                    if os.path.isdir(ngx_user_dir):
+                        dst_ngx_cluster = os.path.join(meta_dir, "nginx_user_conf")
+                        subprocess.run(["sudo", "cp", "-a", ngx_user_dir, dst_ngx_cluster], check=False)
+                        has_vhost = True
+                for src_path, dst_name in vhost_candidates:
+                    raw = _read_file_sudo(src_path)
+                    if raw:
+                        with open(os.path.join(vhost_dir, dst_name), "wb") as f:
+                            f.write(raw)
+                        has_vhost = True
 
             has_ssl = False
             ssl_bytes = 0
-            for ssl_src, ssl_dst in [
-                (f"/etc/letsencrypt/live/{domain_name}/fullchain.pem", "fullchain.pem"),
-                (f"/etc/letsencrypt/live/{domain_name}/privkey.pem", "privkey.pem"),
-            ]:
-                raw = _read_file_sudo(ssl_src)
-                if raw:
-                    with open(os.path.join(ssl_dir, ssl_dst), "wb") as f:
-                        f.write(raw)
-                    ssl_bytes += len(raw)
-                    has_ssl = True
+            if "certificates" in comp_set:
+                for ssl_src, ssl_dst in [
+                    (f"/etc/letsencrypt/live/{domain_name}/fullchain.pem", "fullchain.pem"),
+                    (f"/etc/letsencrypt/live/{domain_name}/privkey.pem", "privkey.pem"),
+                ]:
+                    raw = _read_file_sudo(ssl_src)
+                    if raw:
+                        with open(os.path.join(ssl_dir, ssl_dst), "wb") as f:
+                            f.write(raw)
+                        ssl_bytes += len(raw)
+                        has_ssl = True
 
             # 3. Cronjobs
             crons_list = []
-            try:
-                c_cr = await db.execute(
-                    "SELECT schedule, command, status FROM cron_jobs WHERE user_id = ?",
-                    (owner_uid,),
-                )
-                for r in await c_cr.fetchall():
-                    crons_list.append({"schedule": r[0], "command": r[1], "status": r[2]})
-            except Exception:
-                pass
-            with open(os.path.join(meta_dir, "crons.json"), "w", encoding="utf-8") as f:
-                json.dump(crons_list, f, ensure_ascii=False, indent=2)
+            if "crons" in comp_set:
+                try:
+                    c_cr = await db.execute(
+                        "SELECT schedule, command, status FROM cron_jobs WHERE user_id = ?",
+                        (owner_uid,),
+                    )
+                    for r in await c_cr.fetchall():
+                        crons_list.append({"schedule": r[0], "command": r[1], "status": r[2]})
+                except Exception:
+                    pass
+                with open(os.path.join(meta_dir, "crons.json"), "w", encoding="utf-8") as f:
+                    json.dump(crons_list, f, ensure_ascii=False, indent=2)
 
             # 4. Databases
             await _notify_step(step_cb, "Sao lưu Cơ sở dữ liệu", 25)
@@ -935,14 +943,14 @@ async def create_website_backup(
                 "created_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                 "components": {
                     "package_config": {
-                        "available": True,
+                        "available": ("package_config" in comp_set),
                         "package_name": package_cfg["package_name"],
                         "cpu_pct": package_cfg["cpu_pct"],
                         "mem_mb": package_cfg["mem_mb"],
                         "disk_mb": package_cfg["disk_mb"],
                     },
                     "domain_config": {
-                        "available": True,
+                        "available": ("domain_config" in comp_set),
                         "webserver": webserver,
                         "php_version": dom_dict.get("php_version"),
                         "has_vhost": has_vhost,

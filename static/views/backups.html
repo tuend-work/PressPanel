@@ -261,9 +261,9 @@
                                     <div class="space-y-1 text-[11px] text-slate-400">
                                         <div v-if="d.storage_type === 'local'" class="truncate font-mono">Path: <span class="text-slate-200">{{ d.local_path }}</span></div>
                                         <template v-else-if="d.storage_type === 'gdrive'">
-                                            <div>Auth: <b class="text-slate-200">{{ d.auth_mode === 'service_account' ? 'Service Account' : 'OAuth2' }}</b></div>
+                                            <div>Auth: <b class="text-slate-200">{{ d.auth_mode === 'rclone' ? 'Rclone Token' : (d.auth_mode === 'service_account' ? 'Service Account' : 'OAuth2') }}</b></div>
                                             <div v-if="d.account_email" class="truncate">Email: <b class="text-sky-400">{{ d.account_email }}</b></div>
-                                            <div class="truncate font-mono">Folder: <span class="text-slate-300">{{ d.folder_id || 'Auto' }}</span></div>
+                                            <div class="truncate font-mono">Folder: <span class="text-slate-300">{{ d.folder_id || d.base_path || 'Auto' }}</span></div>
                                         </template>
                                         <template v-else-if="['s3','r2','wasabi','minio','b2'].includes(d.storage_type)">
                                             <div class="truncate font-mono">Bucket: <b class="text-sky-400">{{ d.bucket }}</b></div>
@@ -274,6 +274,7 @@
                                             <div v-if="d.host" class="truncate font-mono">Host: <b class="text-slate-200">{{ d.host }}:{{ d.port }}</b> ({{ d.user }})</div>
                                             <div class="truncate font-mono">Path: <span class="text-slate-300">{{ d.base_path || '/' }}</span></div>
                                         </template>
+                                        <div v-if="d.bwlimit">Bandwidth Limit: <b class="text-sky-300 font-mono">{{ d.bwlimit }}</b></div>
                                     </div>
                                     <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-default">
                                         <span :class="d.status === 'error' ? 'text-rose-400' : 'text-sky-400'" class="text-[10.5px] font-semibold">
@@ -735,6 +736,21 @@
                                     Tạo mốc lũy tiến kế tiếp dựa trên bản Full gần nhất (nếu chưa có bản Full sẽ tự tạo bản Full đầu tiên).
                                 </div>
                                 <div>
+                                    <div class="flex items-center justify-between mb-1">
+                                        <label class="text-slate-300 font-medium">Loại Dữ Liệu Sao Lưu:</label>
+                                        <label class="flex items-center gap-1.5 text-sky-300 cursor-pointer text-[11px] font-semibold">
+                                            <input type="checkbox" v-model="newBackupForm.components_all" class="accent-blue-500">
+                                            <span>Tất cả (All)</span>
+                                        </label>
+                                    </div>
+                                    <div v-if="!newBackupForm.components_all" class="grid grid-cols-2 gap-1.5 bg-canvas p-2.5 rounded-lg border border-default text-[11px]">
+                                        <label v-for="opt in BACKUP_COMPONENT_OPTIONS" :key="opt.key" class="flex items-center gap-1.5 text-slate-200 cursor-pointer">
+                                            <input type="checkbox" :value="opt.key" v-model="newBackupForm.components" class="accent-blue-500">
+                                            <span>{{ opt.label }}</span>
+                                        </label>
+                                    </div>
+                                </div>
+                                <div>
                                     <label class="text-slate-300 font-medium block mb-1">Chọn Nơi Lưu Trữ (Có thể chọn nhiều):</label>
                                     <div class="space-y-1.5 max-h-36 overflow-y-auto bg-canvas p-2.5 rounded-lg border border-default">
                                         <label v-if="currentUser.role !== 'admin'" class="flex items-center gap-2 text-slate-200 cursor-pointer">
@@ -1010,7 +1026,7 @@
 
                                 <!-- Google Drive -->
                                 <template v-else-if="destForm.storage_type === 'gdrive'">
-                                    <div class="grid grid-cols-2 gap-2">
+                                    <div class="grid grid-cols-3 gap-2">
                                         <button type="button" @click="destForm.auth_mode = 'oauth2'"
                                             :class="destForm.auth_mode === 'oauth2' ? 'p-2 rounded-lg bg-sky-600/20 border border-sky-500 text-sky-300 font-semibold' : 'p-2 rounded-lg bg-canvas border border-default text-slate-400'">
                                             OAuth2 Refresh Token
@@ -1018,6 +1034,10 @@
                                         <button type="button" @click="destForm.auth_mode = 'service_account'"
                                             :class="destForm.auth_mode === 'service_account' ? 'p-2 rounded-lg bg-sky-600/20 border border-sky-500 text-sky-300 font-semibold' : 'p-2 rounded-lg bg-canvas border border-default text-slate-400'">
                                             Service Account JSON
+                                        </button>
+                                        <button type="button" @click="destForm.auth_mode = 'rclone'"
+                                            :class="destForm.auth_mode === 'rclone' ? 'p-2 rounded-lg bg-sky-600/20 border border-sky-500 text-sky-300 font-semibold' : 'p-2 rounded-lg bg-canvas border border-default text-slate-400'">
+                                            Rclone Token
                                         </button>
                                     </div>
                                     <template v-if="destForm.auth_mode === 'oauth2'">
@@ -1034,11 +1054,23 @@
                                             </div>
                                         </div>
                                         <input type="password" v-model="destForm.refresh_token" placeholder="OAuth2 Refresh Token" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
+                                        <input type="text" v-model="destForm.folder_id" placeholder="Google Drive Folder ID (tùy chọn)" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
+                                    </template>
+                                    <template v-else-if="destForm.auth_mode === 'service_account'">
+                                        <textarea v-model="destForm.service_account_json" rows="4" placeholder='{"type": "service_account", ...}' class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono text-[11px]"></textarea>
+                                        <input type="text" v-model="destForm.folder_id" placeholder="Google Drive Folder ID (tùy chọn)" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
                                     </template>
                                     <template v-else>
-                                        <textarea v-model="destForm.service_account_json" rows="4" placeholder='{"type": "service_account", ...}' class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono text-[11px]"></textarea>
+                                        <div class="p-2.5 rounded-lg bg-sky-950/25 border border-sky-500/30 text-[11px] text-slate-300">
+                                            Chạy <code class="text-sky-300">rclone authorize "drive"</code> trên máy tính có trình duyệt, sau đó dán đoạn JSON token trả về vào ô dưới đây (không cần tự tạo Google Cloud Client ID).
+                                        </div>
+                                        <textarea v-model="destForm.rclone_token_json" rows="3" placeholder='{"access_token":"...","token_type":"Bearer","refresh_token":"...","expiry":"..."}' class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono text-[11px]"></textarea>
+                                        <div class="grid grid-cols-2 gap-3">
+                                            <input type="text" v-model="destForm.base_path" placeholder="Thư mục gốc (VD: PressPanel)" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
+                                            <input type="text" v-model="destForm.drive_id" placeholder="Shared Drive ID (tùy chọn)" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
+                                        </div>
+                                        <input type="text" v-model="destForm.folder_id" placeholder="Root Folder ID (tùy chọn)" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
                                     </template>
-                                    <input type="text" v-model="destForm.folder_id" placeholder="Google Drive Folder ID (tùy chọn)" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
                                 </template>
 
                                 <!-- S3 / R2 / Wasabi / MinIO / B2 -->
@@ -1103,7 +1135,13 @@
                                     <input type="text" v-model="destForm.base_path" placeholder="Thư mục lưu trữ (VD: PressPanel)" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
                                 </template>
 
-                                <div v-if="destTestResult" :class="destTestResult.ok ? 'bg-emerald-950/40 border-blue-500/40 text-blue-300' : 'bg-rose-950/40 border-rose-500/40 text-rose-300'"
+                                <div>
+                                    <label class="text-slate-300 font-medium block mb-1">Rsync / Transfer Bandwidth Limit (VD: 50M, 500K hoặc 0 = Không giới hạn):</label>
+                                    <input type="text" v-model="destForm.bwlimit" placeholder="VD: 50M (Bỏ trống = Không giới hạn)"
+                                        class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
+                                </div>
+
+                                <div v-if="destTestResult" :class="destTestResult.ok ? 'bg-blue-950/40 border-blue-500/40 text-blue-300' : 'bg-rose-950/40 border-rose-500/40 text-rose-300'"
                                     class="p-2.5 rounded-lg border text-[11px]">
                                     {{ destTestResult.message }}
                                 </div>
@@ -1273,6 +1311,22 @@
                                         <input type="checkbox" :value="wdIdx" v-model="scheduleForm.schedule_days" class="hidden">
                                         <span>{{ wdName }}</span>
                                     </label>
+                                </div>
+
+                                <div>
+                                    <div class="flex items-center justify-between mb-1">
+                                        <label class="text-slate-300 font-medium">Loại Dữ Liệu Sao Lưu:</label>
+                                        <label class="flex items-center gap-1.5 text-sky-300 cursor-pointer text-[11px] font-semibold">
+                                            <input type="checkbox" v-model="scheduleForm.components_all" class="accent-blue-500">
+                                            <span>Tất cả (All)</span>
+                                        </label>
+                                    </div>
+                                    <div v-if="!scheduleForm.components_all" class="grid grid-cols-2 gap-1.5 bg-canvas p-2.5 rounded-lg border border-default text-[11px]">
+                                        <label v-for="opt in BACKUP_COMPONENT_OPTIONS" :key="opt.key" class="flex items-center gap-1.5 text-slate-200 cursor-pointer">
+                                            <input type="checkbox" :value="opt.key" v-model="scheduleForm.components" class="accent-blue-500">
+                                            <span>{{ opt.label }}</span>
+                                        </label>
+                                    </div>
                                 </div>
 
                                 <div>
