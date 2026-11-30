@@ -21,8 +21,18 @@ import tarfile
 import tempfile
 import time
 import zipfile
+from collections import OrderedDict
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
+
+_ARCHIVE_LIST_CACHE: "OrderedDict[Tuple[str, int, int], Tuple[Dict[str, object], List[Dict[str, object]]]]" = OrderedDict()
+_ARCHIVE_CACHE_MAX = 16
+
+
+def _invalidate_archive_cache(archive_path: str) -> None:
+    abs_p = os.path.abspath(archive_path)
+    for k in [key for key in _ARCHIVE_LIST_CACHE if key[0] == abs_p]:
+        _ARCHIVE_LIST_CACHE.pop(k, None)
 
 SUPPORTED_ARCHIVE_EXTS = (
     ".tar.gz",
@@ -158,6 +168,17 @@ def _zip_entry_mtime(zi: zipfile.ZipInfo) -> float:
 
 def _collect_all_entries(archive_path: str) -> Tuple[Dict[str, object], List[Dict[str, object]]]:
     """Return (archive_info, flat_entries) where each entry has full_path, is_dir, size, modified."""
+    abs_p = os.path.abspath(archive_path)
+    cache_key = None
+    try:
+        st = os.stat(abs_p)
+        cache_key = (abs_p, st.st_mtime_ns, st.st_size)
+        if cache_key in _ARCHIVE_LIST_CACHE:
+            _ARCHIVE_LIST_CACHE.move_to_end(cache_key)
+            return _ARCHIVE_LIST_CACHE[cache_key]
+    except OSError:
+        pass
+
     info = detect_archive_type(archive_path)
     atype = info["type"]
     flat: List[Dict[str, object]] = []
@@ -277,6 +298,11 @@ def _collect_all_entries(archive_path: str) -> Tuple[Dict[str, object], List[Dic
                 "size": 0,
                 "modified": "-",
             })
+
+    if cache_key is not None:
+        _ARCHIVE_LIST_CACHE[cache_key] = (info, flat)
+        if len(_ARCHIVE_LIST_CACHE) > _ARCHIVE_CACHE_MAX:
+            _ARCHIVE_LIST_CACHE.popitem(last=False)
 
     return info, flat
 
@@ -415,6 +441,7 @@ def _atomic_replace_file(src_tmp: str, dest_path: str) -> None:
         subprocess.run(["sudo", "chmod", oct(mode)[2:], dest_path], check=False)
         if os.path.exists(src_tmp):
             os.remove(src_tmp)
+    _invalidate_archive_cache(dest_path)
 
 
 def _assert_modifiable(archive_path: str) -> Dict[str, object]:

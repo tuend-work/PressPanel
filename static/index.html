@@ -80,8 +80,8 @@
         }
     </script>
     <!-- Design Tokens & Core Component Styles -->
-    <link rel="stylesheet" href="/static/css/tokens.css?v=0.10.14">
-    <link rel="stylesheet" href="/static/css/components.css?v=0.10.14">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=0.10.15">
+    <link rel="stylesheet" href="/static/css/components.css?v=0.10.15">
     <!-- Vue 3 CDN (Chạy trực tiếp không cần build npm) -->
     <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
     <!-- Lucide Icons -->
@@ -410,7 +410,7 @@
                     <div class="p-3 border-t border-slate-800/60 text-center">
                         <div class="flex items-center justify-between text-[11px] text-slate-400 font-mono px-2">
                             <span class="flex items-center gap-1.5">
-                                <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                                <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
                                 <span>Online</span>
                             </span>
                             <span>v{{ panelVersion }}</span>
@@ -5590,6 +5590,7 @@ if ($host ~* ^www\\.(.*)$) {
                 const archiveSelectedPaths = ref([]);
                 const archiveBatchAction = ref('');
                 const archiveSearchQuery = ref('');
+                const archiveDisplayLimit = ref(100);
                 const loadingArchivePreview = ref(false);
                 const archiveUploading = ref(false);
 
@@ -5597,6 +5598,18 @@ if ($host ~* ^www\\.(.*)$) {
                     const q = (archiveSearchQuery.value || '').trim().toLowerCase();
                     if (!q) return archiveEntries.value;
                     return archiveEntries.value.filter(e => (e.name || '').toLowerCase().includes(q));
+                });
+
+                const paginatedArchiveEntries = computed(() => {
+                    return filteredArchiveEntries.value.slice(0, archiveDisplayLimit.value);
+                });
+
+                const loadMoreArchiveEntries = () => {
+                    archiveDisplayLimit.value += 100;
+                };
+
+                watch(archiveSearchQuery, () => {
+                    archiveDisplayLimit.value = 100;
                 });
 
                 const archiveBreadcrumbs = computed(() => {
@@ -7097,6 +7110,7 @@ if ($host ~* ^www\\.(.*)$) {
                 const fetchArchiveEntries = async (innerPath = '') => {
                     if (!archivePreviewFile.value) return;
                     loadingArchivePreview.value = true;
+                    archiveDisplayLimit.value = 100;
                     archiveSelectedPaths.value = [];
                     archiveBatchAction.value = '';
                     try {
@@ -12879,7 +12893,7 @@ if ($host ~* ^www\\.(.*)$) {
                     editorCursorPos, editorSelectionLen, editorDirty, editorLineCount, editorByteSize, loadingEditorFile, editingArchiveContext,
                     showArchivePreviewModal, archivePreviewFile, archivePreviewType, archivePreviewLabel, archiveCanModify,
                     archiveInnerPath, archiveEntries, archiveTotalEntries, archiveSelectedPaths, archiveBatchAction, archiveSearchQuery,
-                    loadingArchivePreview, archiveUploading, filteredArchiveEntries, archiveBreadcrumbs, isAllArchiveSelected, toggleSelectAllArchive,
+                    loadingArchivePreview, archiveUploading, filteredArchiveEntries, archiveDisplayLimit, paginatedArchiveEntries, loadMoreArchiveEntries, archiveBreadcrumbs, isAllArchiveSelected, toggleSelectAllArchive,
                     openArchivePreview, closeArchivePreview, fetchArchiveEntries, enterArchiveDir, goUpArchiveDir, navigateArchiveBreadcrumb,
                     openEditArchiveMember, extractArchiveMembersAction, deleteArchiveMembersAction, handleAddFilesToArchive, executeArchiveBatchAction,
                     showSearchContentModal, searchContentQuery, searchContentCaseSensitive, searchContentResults, searchingContent, handleSearchContentSubmit, openFileFromSearchResult,

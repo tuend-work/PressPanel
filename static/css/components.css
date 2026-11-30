@@ -561,8 +561,16 @@ html.light main .bg-primary {
     color: #ffffff !important;
 }
 
-.animate-spin {
+.animate-spin,
+.animate-pulse {
     animation: none !important;
+}
+.backdrop-blur-sm,
+.backdrop-blur,
+.backdrop-blur-md,
+.backdrop-blur-lg {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
 }
 
 /* --------------------------------------------------------------------------

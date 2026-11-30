@@ -6726,7 +6726,7 @@
                                     </td>
                                 </tr>
 
-                                <tr v-for="entry in filteredArchiveEntries" :key="entry.full_path"
+                                <tr v-for="entry in paginatedArchiveEntries" :key="entry.full_path"
                                     :class="['transition-colors', archiveSelectedPaths.includes(entry.full_path) ? 'bg-blue-950/25' : 'hover:bg-surface-hover']">
                                     <td class="py-2 px-4 text-center">
                                         <input type="checkbox" :value="entry.full_path" v-model="archiveSelectedPaths"
@@ -6750,6 +6750,14 @@
                                         <button v-if="archiveCanModify && !archivePreviewType.startsWith('single_')" type="button"
                                             @click="deleteArchiveMembersAction([entry.full_path])"
                                             class="text-rose-400 hover:text-rose-300 hover:underline font-medium">Delete</button>
+                                    </td>
+                                </tr>
+                                <tr v-if="!loadingArchivePreview && filteredArchiveEntries.length > archiveDisplayLimit">
+                                    <td colspan="5" class="py-3 text-center bg-canvas">
+                                        <button type="button" @click="loadMoreArchiveEntries"
+                                            class="px-4 py-1.5 rounded-[7px] bg-surface hover:bg-surface-hover border border-default text-blue-400 font-semibold text-xs transition">
+                                            Hiển thị thêm ({{ filteredArchiveEntries.length - archiveDisplayLimit }} mục còn lại)
+                                        </button>
                                     </td>
                                 </tr>
                             </tbody>
