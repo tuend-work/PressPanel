@@ -6617,60 +6617,256 @@
                 </div>
             </div>
 
-            <!-- MODAL: FILE EDITOR (ACE IDE CODE EDITOR) -->
+            <!-- MODAL: ARCHIVE PREVIEW (MULTI-FORMAT BROWSE, EDIT, EXTRACT, ADD, DELETE) -->
+            <div v-if="showArchivePreviewModal" @click.self="closeArchivePreview"
+                class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-2 sm:p-5">
+                <div class="bg-surface border border-default rounded-[7px] max-w-4xl w-full h-[84vh] shadow-2xl flex flex-col overflow-hidden text-xs">
+                    <!-- Header -->
+                    <div class="h-12 px-5 border-b border-default bg-surface-subtle flex items-center justify-between gap-3 shrink-0">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <i data-lucide="archive" class="w-4 h-4 text-blue-400 shrink-0"></i>
+                            <h3 class="text-[13px] font-semibold text-main truncate font-mono">Archive Preview [{{ archivePreviewFile }}]</h3>
+                            <span class="px-2 py-0.5 rounded-[7px] bg-blue-500/15 text-blue-400 border border-blue-500/30 text-[10px] font-bold shrink-0">
+                                {{ archivePreviewLabel }}
+                            </span>
+                            <span v-if="!archiveCanModify"
+                                class="px-2 py-0.5 rounded-[7px] bg-surface text-muted border border-default text-[10px] font-medium shrink-0">
+                                Chỉ đọc
+                            </span>
+                        </div>
+                        <button type="button" @click="closeArchivePreview"
+                            class="w-7 h-7 rounded-[7px] bg-surface hover:bg-rose-500/15 border border-default hover:border-rose-500/40 text-muted hover:text-rose-400 inline-flex items-center justify-center transition shrink-0"
+                            title="Đóng">
+                            <i data-lucide="x" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+
+                    <!-- Action Bar -->
+                    <div class="px-5 py-2.5 border-b border-default bg-surface flex flex-wrap items-center justify-between gap-2 shrink-0">
+                        <div class="flex items-center gap-2">
+                            <button type="button" @click="extractArchiveMembersAction(archiveSelectedPaths)"
+                                class="h-8 px-3.5 rounded-[7px] bg-blue-600 hover:bg-blue-500 text-white font-semibold inline-flex items-center gap-1.5 transition shadow-sm whitespace-nowrap">
+                                <i data-lucide="folder-output" class="w-3.5 h-3.5"></i>
+                                <span>{{ archiveSelectedPaths.length > 0 ? `Extract (${archiveSelectedPaths.length})` : 'Extract' }}</span>
+                            </button>
+                            <label v-if="archiveCanModify && !archivePreviewType.startsWith('single_')"
+                                :class="['h-8 px-3 rounded-[7px] bg-surface-subtle hover:bg-surface-hover border border-default text-main font-medium inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap', archiveUploading ? 'opacity-60 pointer-events-none' : '']">
+                                <i :data-lucide="archiveUploading ? 'loader' : 'file-plus'" :class="['w-3.5 h-3.5 text-blue-400', archiveUploading ? 'animate-spin' : '']"></i>
+                                <span>{{ archiveUploading ? 'Đang thêm...' : 'Add file' }}</span>
+                                <input type="file" multiple @change="handleAddFilesToArchive" class="hidden" :disabled="archiveUploading">
+                            </label>
+                            <button type="button" @click="fetchArchiveEntries(archiveInnerPath)"
+                                class="h-8 w-8 rounded-[7px] bg-surface-subtle hover:bg-surface-hover border border-default text-sub hover:text-main inline-flex items-center justify-center transition"
+                                title="Làm mới">
+                                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                            </button>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <input type="text" v-model="archiveSearchQuery" placeholder="Lọc nhanh tệp..."
+                                class="h-8 px-3 rounded-[7px] bg-canvas border border-default text-main text-xs w-48 focus:outline-none focus:border-blue-500">
+                        </div>
+                    </div>
+
+                    <!-- Breadcrumb Bar -->
+                    <div class="px-5 py-2 border-b border-default bg-canvas flex items-center justify-between gap-2 text-[11.5px] font-mono shrink-0">
+                        <div class="flex items-center gap-1.5 overflow-x-auto min-w-0">
+                            <button type="button" @click="navigateArchiveBreadcrumb(-1)"
+                                class="text-blue-400 hover:underline font-semibold shrink-0">
+                                Current archive
+                            </button>
+                            <template v-for="(seg, idx) in archiveBreadcrumbs" :key="'ab_' + idx">
+                                <span class="text-muted">/</span>
+                                <button type="button" @click="navigateArchiveBreadcrumb(idx)"
+                                    :class="['hover:underline truncate max-w-[160px]', idx === archiveBreadcrumbs.length - 1 ? 'text-main font-semibold' : 'text-sub']">
+                                    {{ seg }}
+                                </button>
+                            </template>
+                        </div>
+                        <span class="text-[10.5px] text-muted shrink-0">Tổng: {{ archiveTotalEntries }} mục</span>
+                    </div>
+
+                    <!-- Archive Entries Table -->
+                    <div class="flex-1 overflow-y-auto custom-scrollbar bg-surface">
+                        <table class="w-full text-left text-xs border-collapse">
+                            <thead class="bg-canvas text-muted font-semibold border-b border-default text-[11px] sticky top-0 z-10">
+                                <tr>
+                                    <th class="py-2.5 px-4 w-10 text-center">
+                                        <input type="checkbox" :checked="isAllArchiveSelected" @change="toggleSelectAllArchive"
+                                            class="w-3.5 h-3.5 rounded accent-blue-500 cursor-pointer">
+                                    </th>
+                                    <th class="py-2.5 px-3">Name</th>
+                                    <th class="py-2.5 px-3 w-28">Size</th>
+                                    <th class="py-2.5 px-3 w-44">Modified time</th>
+                                    <th class="py-2.5 px-4 w-44 text-right">Operation</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-800/60">
+                                <tr v-if="loadingArchivePreview">
+                                    <td colspan="5" class="py-12 text-center text-muted">
+                                        <i data-lucide="loader" class="w-5 h-5 mx-auto animate-spin text-blue-400 mb-2"></i>
+                                        <span>Đang đọc cấu trúc tệp nén...</span>
+                                    </td>
+                                </tr>
+
+                                <tr v-if="!loadingArchivePreview && archiveInnerPath" @click="goUpArchiveDir"
+                                    class="hover:bg-surface-hover cursor-pointer transition-colors">
+                                    <td class="py-2.5 px-4 text-center text-muted">-</td>
+                                    <td class="py-2.5 px-3" colspan="4">
+                                        <div class="flex items-center gap-2 font-mono font-semibold text-amber-400">
+                                            <span>📁</span>
+                                            <span>..</span>
+                                            <span class="text-[10px] text-muted font-sans font-normal">(Lên thư mục trên)</span>
+                                        </div>
+                                    </td>
+                                </tr>
+
+                                <tr v-if="!loadingArchivePreview && filteredArchiveEntries.length === 0">
+                                    <td colspan="5" class="py-12 text-center text-muted">
+                                        Không có tệp hoặc thư mục nào ở cấp này.
+                                    </td>
+                                </tr>
+
+                                <tr v-for="entry in filteredArchiveEntries" :key="entry.full_path"
+                                    :class="['transition-colors', archiveSelectedPaths.includes(entry.full_path) ? 'bg-blue-950/25' : 'hover:bg-surface-hover']">
+                                    <td class="py-2 px-4 text-center">
+                                        <input type="checkbox" :value="entry.full_path" v-model="archiveSelectedPaths"
+                                            class="w-3.5 h-3.5 rounded accent-blue-500 cursor-pointer">
+                                    </td>
+                                    <td class="py-2 px-3">
+                                        <button type="button"
+                                            @click="entry.is_dir ? enterArchiveDir(entry) : (entry.is_text_editable && openEditArchiveMember(entry))"
+                                            :class="['flex items-center gap-2 font-mono text-left min-w-0', (entry.is_dir || entry.is_text_editable) ? 'hover:text-blue-400 cursor-pointer' : 'cursor-default']">
+                                            <span class="shrink-0">{{ entry.is_dir ? '📁' : (entry.name.endsWith('.php') ? '🐘' : '📄') }}</span>
+                                            <span class="text-main truncate max-w-xs sm:max-w-md" :title="entry.name">{{ entry.name }}</span>
+                                        </button>
+                                    </td>
+                                    <td class="py-2 px-3 font-mono text-[11px] text-sub whitespace-nowrap">{{ entry.size_formatted }}</td>
+                                    <td class="py-2 px-3 font-mono text-[11px] text-muted whitespace-nowrap">{{ entry.modified }}</td>
+                                    <td class="py-2 px-4 text-right whitespace-nowrap space-x-2 text-[11.5px]">
+                                        <button v-if="entry.is_text_editable" type="button" @click="openEditArchiveMember(entry)"
+                                            class="text-blue-400 hover:text-blue-300 hover:underline font-medium">Edit</button>
+                                        <button type="button" @click="extractArchiveMembersAction([entry.full_path])"
+                                            class="text-blue-400 hover:text-blue-300 hover:underline font-medium">Extract</button>
+                                        <button v-if="archiveCanModify && !archivePreviewType.startsWith('single_')" type="button"
+                                            @click="deleteArchiveMembersAction([entry.full_path])"
+                                            class="text-rose-400 hover:text-rose-300 hover:underline font-medium">Delete</button>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- Batch Footer -->
+                    <div class="px-5 py-2.5 border-t border-default bg-surface-subtle flex flex-wrap items-center justify-between gap-2 shrink-0">
+                        <div class="flex items-center gap-2.5">
+                            <input type="checkbox" :checked="isAllArchiveSelected" @change="toggleSelectAllArchive"
+                                class="w-3.5 h-3.5 rounded accent-blue-500 cursor-pointer">
+                            <select v-model="archiveBatchAction"
+                                class="h-7 px-2.5 rounded-[7px] bg-surface border border-default text-main text-xs">
+                                <option value="">Please choose</option>
+                                <option value="extract">Extract selected</option>
+                                <option v-if="archiveCanModify && !archivePreviewType.startsWith('single_')" value="delete">Delete selected</option>
+                            </select>
+                            <button type="button" @click="executeArchiveBatchAction"
+                                :disabled="archiveSelectedPaths.length === 0 || !archiveBatchAction"
+                                class="h-7 px-3 rounded-[7px] bg-blue-600 hover:bg-blue-500 text-white font-semibold disabled:opacity-40 transition">
+                                Execute
+                            </button>
+                        </div>
+                        <span class="text-[11px] text-muted font-mono">
+                            Đã chọn {{ archiveSelectedPaths.length }} / {{ filteredArchiveEntries.length }} mục
+                        </span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- MODAL: FILE EDITOR (2-ROW IDE CODE EDITOR) -->
             <div v-if="showEditFileModal"
                 :class="['fixed inset-0 bg-slate-950/85 backdrop-blur-sm z-50 flex items-center justify-center', editorFullscreen ? 'p-0' : 'p-2 sm:p-5']">
                 <div :class="['bg-surface shadow-2xl flex flex-col overflow-hidden text-xs', editorFullscreen ? 'w-screen h-screen rounded-none border-0' : 'border border-default rounded-[7px] max-w-6xl w-full h-[90vh]']">
-                    <!-- Top IDE Header & Toolbar -->
-                    <div class="px-4 py-2.5 border-b border-default flex flex-wrap items-center justify-between gap-2 bg-surface-subtle shrink-0">
-                        <div class="flex items-center space-x-2.5 min-w-0">
-                            <span class="text-base shrink-0">📝</span>
-                            <div class="min-w-0">
-                                <div class="flex items-center gap-2">
-                                    <h3 class="font-bold text-main truncate text-xs sm:text-sm font-mono">{{ editingFileName }}</h3>
-                                    <span v-if="editorDirty"
-                                        class="px-2 py-0.5 rounded-[7px] bg-amber-500/15 text-amber-400 border border-amber-500/30 text-[10px] font-semibold whitespace-nowrap shrink-0">
-                                        ● Chưa lưu
-                                    </span>
-                                </div>
-                                <p class="text-[10px] text-muted font-mono truncate">/{{ editingFilePath }}</p>
-                            </div>
+                    <!-- Row 1: Title Bar -->
+                    <div class="h-11 px-4 border-b border-default bg-surface-subtle flex items-center justify-between gap-3 shrink-0">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <i data-lucide="file-code" class="w-4 h-4 text-blue-400 shrink-0"></i>
+                            <h3 class="font-semibold text-main truncate text-[13px] font-mono">{{ editingFileName }}</h3>
+                            <span v-if="editorDirty"
+                                class="px-1.5 py-0.5 rounded-[7px] bg-amber-500/15 text-amber-400 border border-amber-500/30 text-[10px] font-medium whitespace-nowrap shrink-0">
+                                ● Chưa lưu
+                            </span>
+                            <span v-if="editingArchiveContext"
+                                class="px-1.5 py-0.5 rounded-[7px] bg-blue-500/15 text-blue-400 border border-blue-500/30 text-[10px] font-mono whitespace-nowrap shrink-0">
+                                📦 {{ editingArchiveContext.archiveName }}
+                            </span>
+                            <span class="hidden sm:inline text-[11px] text-muted font-mono truncate">/{{ editingFilePath }}</span>
                         </div>
 
-                        <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <button type="button" @click="saveFileContent" :disabled="savingFile || loadingEditorFile"
+                                :class="['h-7 px-3 rounded-[7px] text-[11.5px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition',
+                                    editorDirty ? 'bg-blue-600 hover:bg-blue-500 text-white shadow-sm' : 'bg-blue-600/85 hover:bg-blue-500 text-white',
+                                    (savingFile || loadingEditorFile) ? 'opacity-60 cursor-not-allowed' : '']">
+                                <i :data-lucide="savingFile ? 'loader' : 'save'" :class="['w-3.5 h-3.5', savingFile ? 'animate-spin' : '']"></i>
+                                <span>{{ savingFile ? 'Đang lưu...' : 'Lưu (Ctrl+S)' }}</span>
+                            </button>
+                            <button type="button" @click="toggleEditorFullscreen"
+                                :title="editorFullscreen ? 'Thu nhỏ' : 'Toàn màn hình'"
+                                class="w-7 h-7 rounded-[7px] bg-surface hover:bg-surface-hover border border-default text-sub hover:text-main inline-flex items-center justify-center transition">
+                                <i :data-lucide="editorFullscreen ? 'minimize-2' : 'maximize-2'" class="w-3.5 h-3.5"></i>
+                            </button>
+                            <button type="button" @click="closeEditFileModal" title="Đóng trình soạn thảo"
+                                class="w-7 h-7 rounded-[7px] bg-surface hover:bg-rose-500/15 border border-default hover:border-rose-500/40 text-muted hover:text-rose-400 inline-flex items-center justify-center transition">
+                                <i data-lucide="x" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Row 2: Compact Action Toolbar -->
+                    <div class="min-h-[36px] px-4 py-1.5 border-b border-default bg-canvas flex flex-wrap items-center justify-between gap-2 shrink-0">
+                        <div class="flex flex-wrap items-center gap-1.5">
                             <button type="button" @click="editorUndo" title="Hoàn tác (Ctrl+Z)"
-                                class="px-2 py-1.5 rounded-[7px] bg-surface hover:bg-surface-hover border border-default text-sub hover:text-main transition whitespace-nowrap inline-flex items-center gap-1">
-                                <span>↶</span><span class="hidden md:inline">Undo</span>
+                                class="h-7 px-2.5 rounded-[7px] bg-surface hover:bg-surface-hover border border-default text-sub hover:text-main text-[11.5px] inline-flex items-center gap-1.5 whitespace-nowrap transition">
+                                <i data-lucide="undo-2" class="w-3.5 h-3.5"></i>
+                                <span class="hidden md:inline">Undo</span>
                             </button>
                             <button type="button" @click="editorRedo" title="Làm lại (Ctrl+Y)"
-                                class="px-2 py-1.5 rounded-[7px] bg-surface hover:bg-surface-hover border border-default text-sub hover:text-main transition whitespace-nowrap inline-flex items-center gap-1">
-                                <span>↷</span><span class="hidden md:inline">Redo</span>
+                                class="h-7 px-2.5 rounded-[7px] bg-surface hover:bg-surface-hover border border-default text-sub hover:text-main text-[11.5px] inline-flex items-center gap-1.5 whitespace-nowrap transition">
+                                <i data-lucide="redo-2" class="w-3.5 h-3.5"></i>
+                                <span class="hidden md:inline">Redo</span>
                             </button>
+
+                            <span class="h-4 w-px bg-default mx-0.5"></span>
+
                             <button type="button" @click="openEditorSearch" title="Tìm &amp; Thay thế (Ctrl+H)"
-                                class="px-2.5 py-1.5 rounded-[7px] bg-surface hover:bg-surface-hover border border-default text-sub hover:text-main transition whitespace-nowrap inline-flex items-center gap-1">
-                                <span>🔍</span><span>Tìm/Thay thế</span>
+                                class="h-7 px-2.5 rounded-[7px] bg-surface hover:bg-surface-hover border border-default text-sub hover:text-main text-[11.5px] inline-flex items-center gap-1.5 whitespace-nowrap transition">
+                                <i data-lucide="search" class="w-3.5 h-3.5"></i>
+                                <span>Tìm/Thay thế</span>
                             </button>
                             <button type="button" @click="promptEditorGotoLine" title="Tới dòng (Ctrl+G)"
-                                class="px-2.5 py-1.5 rounded-[7px] bg-surface hover:bg-surface-hover border border-default text-sub hover:text-main transition whitespace-nowrap">
-                                Tới dòng
+                                class="h-7 px-2.5 rounded-[7px] bg-surface hover:bg-surface-hover border border-default text-sub hover:text-main text-[11.5px] inline-flex items-center gap-1.5 whitespace-nowrap transition">
+                                <i data-lucide="hash" class="w-3.5 h-3.5"></i>
+                                <span>Tới dòng</span>
                             </button>
                             <button type="button" @click="formatEditorContent" title="Format JSON / dọn khoảng trắng cuối dòng"
-                                class="px-2.5 py-1.5 rounded-[7px] bg-surface hover:bg-surface-hover border border-default text-sub hover:text-main transition whitespace-nowrap">
-                                Format
+                                class="h-7 px-2.5 rounded-[7px] bg-surface hover:bg-surface-hover border border-default text-sub hover:text-main text-[11.5px] inline-flex items-center gap-1.5 whitespace-nowrap transition">
+                                <i data-lucide="wand-2" class="w-3.5 h-3.5"></i>
+                                <span>Format</span>
                             </button>
                             <button type="button" @click="reloadEditorFile" title="Tải lại nội dung từ máy chủ"
-                                class="px-2.5 py-1.5 rounded-[7px] bg-surface hover:bg-surface-hover border border-default text-sub hover:text-main transition whitespace-nowrap">
-                                Tải lại
+                                class="h-7 px-2.5 rounded-[7px] bg-surface hover:bg-surface-hover border border-default text-sub hover:text-main text-[11.5px] inline-flex items-center gap-1.5 whitespace-nowrap transition">
+                                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                                <span>Tải lại</span>
                             </button>
+                        </div>
 
-                            <span class="h-5 w-px bg-default mx-0.5 hidden sm:inline-block"></span>
-
+                        <div class="flex items-center gap-1.5">
                             <button type="button" @click="editorWordWrap = !editorWordWrap"
-                                :class="['px-2.5 py-1.5 rounded-[7px] border text-[11px] font-medium transition whitespace-nowrap', editorWordWrap ? 'bg-blue-600/20 text-blue-400 border-blue-500/40' : 'bg-surface text-sub border-default hover:text-main']">
-                                Wrap: {{ editorWordWrap ? 'ON' : 'OFF' }}
+                                :class="['h-7 px-2.5 rounded-[7px] border text-[11.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition',
+                                    editorWordWrap ? 'bg-blue-600/20 text-blue-400 border-blue-500/40' : 'bg-surface text-sub border-default hover:text-main']">
+                                <i data-lucide="wrap-text" class="w-3.5 h-3.5"></i>
+                                <span>Wrap: {{ editorWordWrap ? 'ON' : 'OFF' }}</span>
                             </button>
                             <select v-model.number="editorFontSize" title="Cỡ chữ"
-                                class="px-2 py-1.5 rounded-[7px] bg-surface border border-default text-main text-[11px] font-mono">
+                                class="h-7 px-2 rounded-[7px] bg-surface border border-default text-main text-[11.5px] font-mono">
                                 <option :value="12">12px</option>
                                 <option :value="13">13px</option>
                                 <option :value="14">14px</option>
@@ -6679,7 +6875,7 @@
                                 <option :value="18">18px</option>
                             </select>
                             <select v-model="editorTheme" title="Giao diện màu (Theme)"
-                                class="px-2 py-1.5 rounded-[7px] bg-surface border border-default text-main text-[11px]">
+                                class="h-7 px-2 rounded-[7px] bg-surface border border-default text-main text-[11.5px]">
                                 <option value="one_dark">One Dark</option>
                                 <option value="dracula">Dracula</option>
                                 <option value="monokai">Monokai</option>
@@ -6688,23 +6884,6 @@
                                 <option value="chrome">Chrome (Light)</option>
                                 <option value="github">GitHub (Light)</option>
                             </select>
-                            <button type="button" @click="toggleEditorFullscreen"
-                                :title="editorFullscreen ? 'Thu nhỏ' : 'Toàn màn hình'"
-                                class="px-2.5 py-1.5 rounded-[7px] bg-surface hover:bg-surface-hover border border-default text-sub hover:text-main transition whitespace-nowrap">
-                                {{ editorFullscreen ? '⤢ Thu nhỏ' : '⛶ Full' }}
-                            </button>
-                            <button type="button" @click="saveFileContent" :disabled="savingFile || loadingEditorFile"
-                                :class="['px-3.5 py-1.5 rounded-[7px] font-semibold transition flex items-center gap-1.5 text-xs whitespace-nowrap',
-                                    editorDirty ? 'bg-blue-600 hover:bg-blue-500 text-white shadow-sm' : 'bg-blue-600/85 hover:bg-blue-500 text-white',
-                                    (savingFile || loadingEditorFile) ? 'opacity-60 cursor-not-allowed' : '']">
-                                <span v-if="savingFile" class="animate-spin">⏳</span>
-                                <span v-else>💾</span>
-                                <span>{{ savingFile ? 'Đang lưu...' : 'Lưu (Ctrl+S)' }}</span>
-                            </button>
-                            <button type="button" @click="closeEditFileModal"
-                                class="w-8 h-8 rounded-[7px] bg-surface hover:bg-surface-hover border border-default text-muted hover:text-main flex items-center justify-center text-lg leading-none transition">
-                                &times;
-                            </button>
                         </div>
                     </div>
 

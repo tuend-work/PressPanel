@@ -24,6 +24,15 @@ from pydantic import BaseModel
 
 from app.api.deps import get_current_user
 from app.db.session import get_db_connection
+from app.services.archive_preview import (
+    SUPPORTED_ARCHIVE_EXTS,
+    add_files_to_archive,
+    delete_archive_members,
+    extract_archive_members,
+    list_archive_entries,
+    read_archive_member,
+    update_archive_member,
+)
 
 router = APIRouter(prefix="/files", tags=["File Manager"])
 
@@ -37,7 +46,7 @@ PROTECTED_BASENAMES = {
     "wp-config.php", ".htaccess", ".env"
 }
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg", ".bmp", ".ico"}
-ARCHIVE_EXTS = (".zip", ".tar.gz", ".tgz", ".tar")
+ARCHIVE_EXTS = SUPPORTED_ARCHIVE_EXTS
 SKIP_WALK_DIRS = {".git", ".recycle_bin", "node_modules", "vendor", ".cache"}
 
 
@@ -1521,116 +1530,23 @@ async def extract_archive(
     _assert_within_base(os.path.abspath(extract_dir), base_dir, follow_symlinks=False)
 
     low = archive_path.lower()
-    if not (low.endswith(".zip") or low.endswith((".tar.gz", ".tgz", ".tar"))):
-        raise HTTPException(status_code=400, detail="Chỉ hỗ trợ giải nén định dạng .zip, .tar.gz, .tgz và .tar.")
+    if not low.endswith(SUPPORTED_ARCHIVE_EXTS):
+        raise HTTPException(status_code=400, detail="Định dạng tệp nén chưa được hỗ trợ để giải nén.")
 
-    extracted_count = 0
-    total_size = 0
     tmp_extract_dir = tempfile.mkdtemp(prefix="pp_ext_")
     tmp_archive_copy: Optional[str] = None
 
     try:
-        # Nếu tiến trình panel không đủ quyền đọc trực tiếp file nén của user -> copy tạm qua sudo
-        readable_archive = archive_path
-        try:
-            with open(archive_path, "rb"):
-                pass
-        except PermissionError:
-            tmp_fd, tmp_archive_copy = tempfile.mkstemp(prefix="pp_arcread_")
-            os.close(tmp_fd)
-            proc_cp = subprocess.run(["sudo", "cp", archive_path, tmp_archive_copy], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-            if proc_cp.returncode != 0:
-                raise HTTPException(status_code=403, detail="Không có quyền đọc tệp nén này.")
-            subprocess.run(["sudo", "chmod", "644", tmp_archive_copy], check=False)
-            readable_archive = tmp_archive_copy
-
-        real_tmp = os.path.realpath(tmp_extract_dir)
-        if low.endswith(".zip"):
-            with zipfile.ZipFile(readable_archive, "r") as zf:
-                infos = zf.infolist()
-                if len(infos) > MAX_EXTRACT_ENTRIES:
-                    raise HTTPException(status_code=400, detail=f"File nén chứa quá nhiều mục (> {MAX_EXTRACT_ENTRIES}).")
-                for zi in infos:
-                    norm = zi.filename.replace("\\", "/").lstrip("/")
-                    if not norm:
-                        continue
-                    if any(seg == ".." for seg in norm.split("/")):
-                        raise HTTPException(status_code=403, detail=f"Phát hiện Zip Slip nguy hiểm trong file nén: {zi.filename}")
-                    unix_mode = (zi.external_attr >> 16) & 0o170000
-                    if unix_mode == 0o120000:
-                        continue
-
-                    target_m = os.path.abspath(os.path.join(real_tmp, norm))
-                    try:
-                        Path(target_m).relative_to(Path(real_tmp))
-                    except ValueError:
-                        raise HTTPException(status_code=403, detail=f"Phát hiện Zip Slip vượt thư mục đích: {zi.filename}")
-
-                    if zi.is_dir():
-                        os.makedirs(target_m, exist_ok=True)
-                        os.chmod(target_m, 0o755)
-                    else:
-                        total_size += zi.file_size
-                        if total_size > MAX_EXTRACT_BYTES:
-                            raise HTTPException(status_code=413, detail="Tổng dung lượng giải nén vượt quá giới hạn an toàn 1 GB (Zip Bomb Guard).")
-                        os.makedirs(os.path.dirname(target_m), exist_ok=True)
-                        with zf.open(zi, "r") as src_f, open(target_m, "wb") as out_f:
-                            shutil.copyfileobj(src_f, out_f)
-                        os.chmod(target_m, 0o644)
-                        extracted_count += 1
-        else:
-            tmode = "r:gz" if low.endswith((".tar.gz", ".tgz")) else "r:"
-            with tarfile.open(readable_archive, tmode) as tf:
-                members = tf.getmembers()
-                if len(members) > MAX_EXTRACT_ENTRIES:
-                    raise HTTPException(status_code=400, detail=f"File nén chứa quá nhiều mục (> {MAX_EXTRACT_ENTRIES}).")
-                for m in members:
-                    if m.issym() or m.islnk() or m.isdev() or m.ischr() or m.isblk() or m.isfifo():
-                        continue
-                    norm = m.name.replace("\\", "/").lstrip("./")
-                    if not norm:
-                        continue
-                    if any(seg == ".." for seg in norm.split("/")):
-                        raise HTTPException(status_code=403, detail=f"Phát hiện đường dẫn nguy hiểm trong file tar: {m.name}")
-                    target_m = os.path.abspath(os.path.join(real_tmp, norm))
-                    try:
-                        Path(target_m).relative_to(Path(real_tmp))
-                    except ValueError:
-                        raise HTTPException(status_code=403, detail=f"Phát hiện Tar Slip vượt thư mục đích: {m.name}")
-
-                    if m.isdir():
-                        os.makedirs(target_m, exist_ok=True)
-                        os.chmod(target_m, 0o755)
-                    elif m.isfile():
-                        total_size += m.size
-                        if total_size > MAX_EXTRACT_BYTES:
-                            raise HTTPException(status_code=413, detail="Tổng dung lượng giải nén vượt quá giới hạn an toàn 1 GB.")
-                        os.makedirs(os.path.dirname(target_m), exist_ok=True)
-                        fobj = tf.extractfile(m)
-                        if fobj:
-                            with fobj, open(target_m, "wb") as out_f:
-                                shutil.copyfileobj(fobj, out_f)
-                            os.chmod(target_m, 0o644)
-                            extracted_count += 1
-
-        # Đảm bảo thư mục đích tồn tại & chuyển kết quả từ tmp_extract_dir sang extract_dir (hỗ trợ sudo fallback)
-        try:
-            os.makedirs(extract_dir, exist_ok=True)
-            shutil.copytree(tmp_extract_dir, extract_dir, dirs_exist_ok=True)
-        except (PermissionError, shutil.Error, OSError):
-            proc_mk = subprocess.run(["sudo", "mkdir", "-p", extract_dir], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-            if proc_mk.returncode != 0:
-                raise HTTPException(status_code=500, detail=f"Không thể tạo thư mục đích: {proc_mk.stderr}")
-            proc_cp = subprocess.run(["sudo", "cp", "-rf", f"{tmp_extract_dir}/.", extract_dir], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-            if proc_cp.returncode != 0:
-                raise HTTPException(status_code=500, detail=f"Không thể sao chép tệp giải nén vào thư mục đích: {proc_cp.stderr}")
-
-        sync_owner(extract_dir)
+        readable_archive, tmp_archive_copy = _open_archive_temp_copy(archive_path)
+        res = extract_archive_members(readable_archive, [], tmp_extract_dir)
+        _copy_extracted_to_dest(tmp_extract_dir, extract_dir)
         return {
             "status": "ok",
-            "message": f"Đã giải nén thành công {extracted_count} tệp tin ({format_bytes(total_size)})!",
-            "count": extracted_count,
+            "message": f"Đã giải nén thành công {res['extracted_count']} tệp tin ({format_bytes(res['total_size'])})!",
+            "count": res["extracted_count"],
         }
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
     except HTTPException:
         raise
     except Exception as e:
@@ -1640,6 +1556,260 @@ async def extract_archive(
             shutil.rmtree(tmp_extract_dir, ignore_errors=True)
         if tmp_archive_copy and os.path.exists(tmp_archive_copy):
             os.remove(tmp_archive_copy)
+
+
+# ==============================================================================
+# Endpoints: Archive Preview (Multi-Format Browse, Edit, Extract, Add, Delete)
+# ==============================================================================
+
+class ArchiveListRequest(BaseModel):
+    current_path: str = ""
+    name: str
+    inner_path: str = ""
+    target_user: Optional[str] = None
+
+
+class ArchiveContentRequest(BaseModel):
+    current_path: str = ""
+    name: str
+    member_path: str
+    target_user: Optional[str] = None
+
+
+class ArchiveUpdateContentRequest(BaseModel):
+    current_path: str = ""
+    name: str
+    member_path: str
+    content: str
+    target_user: Optional[str] = None
+
+
+class ArchiveExtractRequest(BaseModel):
+    current_path: str = ""
+    name: str
+    members: List[str] = []
+    dest_subdir: str = ""
+    target_user: Optional[str] = None
+
+
+class ArchiveDeleteRequest(BaseModel):
+    current_path: str = ""
+    name: str
+    members: List[str] = []
+    target_user: Optional[str] = None
+
+
+def _open_archive_temp_copy(archive_path: str) -> Tuple[str, Optional[str]]:
+    """Return (readable_path, temp_copy_path_if_created) preserving original suffix."""
+    try:
+        with open(archive_path, "rb"):
+            return archive_path, None
+    except PermissionError:
+        base_name = os.path.basename(archive_path)
+        fd, tmp_copy = tempfile.mkstemp(prefix="pp_arc_", suffix=f"_{base_name}")
+        os.close(fd)
+        proc = subprocess.run(["sudo", "cp", archive_path, tmp_copy], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        if proc.returncode != 0:
+            if os.path.exists(tmp_copy):
+                os.remove(tmp_copy)
+            raise HTTPException(status_code=403, detail="Không có quyền đọc tệp nén này.")
+        subprocess.run(["sudo", "chmod", "644", tmp_copy], check=False)
+        return tmp_copy, tmp_copy
+
+
+def _commit_archive_temp_copy(tmp_copy: Optional[str], archive_path: str) -> None:
+    if tmp_copy and os.path.exists(tmp_copy):
+        proc = subprocess.run(["sudo", "cp", tmp_copy, archive_path], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        if proc.returncode != 0:
+            raise HTTPException(status_code=500, detail=f"Không thể ghi đè tệp nén: {proc.stderr.strip()}")
+    sync_owner(archive_path)
+
+
+def _copy_extracted_to_dest(tmp_extract_dir: str, extract_dir: str) -> None:
+    try:
+        os.makedirs(extract_dir, exist_ok=True)
+        shutil.copytree(tmp_extract_dir, extract_dir, dirs_exist_ok=True)
+    except (PermissionError, shutil.Error, OSError):
+        proc_mk = subprocess.run(["sudo", "mkdir", "-p", extract_dir], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        if proc_mk.returncode != 0:
+            raise HTTPException(status_code=500, detail=f"Không thể tạo thư mục đích: {proc_mk.stderr}")
+        proc_cp = subprocess.run(["sudo", "cp", "-rf", f"{tmp_extract_dir}/.", extract_dir], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        if proc_cp.returncode != 0:
+            raise HTTPException(status_code=500, detail=f"Không thể sao chép tệp giải nén: {proc_cp.stderr}")
+    sync_owner(extract_dir)
+
+
+@router.post("/archive/list")
+async def archive_list_endpoint(
+    req: ArchiveListRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    base_dir, work_dir = await resolve_base_and_target(current_user, req.target_user, req.current_path)
+    archive_path = resolve_safe_subitem(work_dir, req.name, base_dir)
+    if not check_is_file_privileged(archive_path):
+        raise HTTPException(status_code=404, detail="Không tìm thấy tệp nén.")
+    readable_path, tmp_copy = _open_archive_temp_copy(archive_path)
+    try:
+        return list_archive_entries(readable_path, req.inner_path)
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except RuntimeError as re_err:
+        raise HTTPException(status_code=400, detail=str(re_err))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Lỗi đọc tệp nén: {str(e)}")
+    finally:
+        if tmp_copy and os.path.exists(tmp_copy):
+            os.remove(tmp_copy)
+
+
+@router.post("/archive/content")
+async def archive_read_content_endpoint(
+    req: ArchiveContentRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    base_dir, work_dir = await resolve_base_and_target(current_user, req.target_user, req.current_path)
+    archive_path = resolve_safe_subitem(work_dir, req.name, base_dir)
+    if not check_is_file_privileged(archive_path):
+        raise HTTPException(status_code=404, detail="Không tìm thấy tệp nén.")
+    readable_path, tmp_copy = _open_archive_temp_copy(archive_path)
+    try:
+        return read_archive_member(readable_path, req.member_path)
+    except FileNotFoundError as fnf:
+        raise HTTPException(status_code=404, detail=str(fnf))
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Lỗi đọc tệp trong archive: {str(e)}")
+    finally:
+        if tmp_copy and os.path.exists(tmp_copy):
+            os.remove(tmp_copy)
+
+
+@router.put("/archive/content")
+async def archive_update_content_endpoint(
+    req: ArchiveUpdateContentRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    base_dir, work_dir = await resolve_base_and_target(current_user, req.target_user, req.current_path)
+    archive_path = resolve_safe_subitem(work_dir, req.name, base_dir)
+    if not check_is_file_privileged(archive_path):
+        raise HTTPException(status_code=404, detail="Không tìm thấy tệp nén.")
+    readable_path, tmp_copy = _open_archive_temp_copy(archive_path)
+    try:
+        res = update_archive_member(readable_path, req.member_path, req.content)
+        _commit_archive_temp_copy(tmp_copy, archive_path)
+        return {"status": "ok", "message": f"Đã lưu '{req.member_path}' vào {req.name}!", **res}
+    except FileNotFoundError as fnf:
+        raise HTTPException(status_code=404, detail=str(fnf))
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Lỗi lưu tệp vào archive: {str(e)}")
+    finally:
+        if tmp_copy and os.path.exists(tmp_copy):
+            os.remove(tmp_copy)
+
+
+@router.post("/archive/extract")
+async def archive_extract_members_endpoint(
+    req: ArchiveExtractRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    base_dir, work_dir = await resolve_base_and_target(current_user, req.target_user, req.current_path)
+    archive_path = resolve_safe_subitem(work_dir, req.name, base_dir)
+    if not check_is_file_privileged(archive_path):
+        raise HTTPException(status_code=404, detail="Không tìm thấy tệp nén.")
+
+    extract_dir = work_dir
+    if req.dest_subdir and req.dest_subdir.strip():
+        sub_clean = _validate_single_name(req.dest_subdir.strip(), "Thư mục giải nén")
+        extract_dir = resolve_safe_child(work_dir, sub_clean, base_dir)
+    _assert_within_base(os.path.abspath(extract_dir), base_dir, follow_symlinks=False)
+
+    readable_path, tmp_copy = _open_archive_temp_copy(archive_path)
+    tmp_extract_dir = tempfile.mkdtemp(prefix="pp_arcext_")
+    try:
+        res = extract_archive_members(readable_path, req.members, tmp_extract_dir)
+        _copy_extracted_to_dest(tmp_extract_dir, extract_dir)
+        return {
+            "status": "ok",
+            "message": f"Đã giải nén thành công {res['extracted_count']} tệp ({format_bytes(res['total_size'])})!",
+            "count": res["extracted_count"],
+        }
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Lỗi giải nén: {str(e)}")
+    finally:
+        if os.path.exists(tmp_extract_dir):
+            shutil.rmtree(tmp_extract_dir, ignore_errors=True)
+        if tmp_copy and os.path.exists(tmp_copy):
+            os.remove(tmp_copy)
+
+
+@router.post("/archive/delete")
+async def archive_delete_members_endpoint(
+    req: ArchiveDeleteRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    base_dir, work_dir = await resolve_base_and_target(current_user, req.target_user, req.current_path)
+    archive_path = resolve_safe_subitem(work_dir, req.name, base_dir)
+    if not check_is_file_privileged(archive_path):
+        raise HTTPException(status_code=404, detail="Không tìm thấy tệp nén.")
+    readable_path, tmp_copy = _open_archive_temp_copy(archive_path)
+    try:
+        res = delete_archive_members(readable_path, req.members)
+        _commit_archive_temp_copy(tmp_copy, archive_path)
+        return {"status": "ok", "message": f"Đã xóa {res['deleted_count']} mục khỏi {req.name}!", **res}
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Lỗi xóa mục trong archive: {str(e)}")
+    finally:
+        if tmp_copy and os.path.exists(tmp_copy):
+            os.remove(tmp_copy)
+
+
+@router.post("/archive/add")
+async def archive_add_files_endpoint(
+    files: List[UploadFile] = File(...),
+    current_path: str = Query(""),
+    name: str = Query(...),
+    inner_path: str = Query(""),
+    target_user: Optional[str] = Query(None),
+    current_user: dict = Depends(get_current_user),
+):
+    base_dir, work_dir = await resolve_base_and_target(current_user, target_user, current_path)
+    archive_path = resolve_safe_subitem(work_dir, name, base_dir)
+    if not check_is_file_privileged(archive_path):
+        raise HTTPException(status_code=404, detail="Không tìm thấy tệp nén.")
+
+    files_data = []
+    for f in files:
+        safe_fn = _validate_single_name(os.path.basename(f.filename or ""), "Tên tệp thêm vào archive")
+        raw = await f.read()
+        files_data.append((safe_fn, raw))
+
+    readable_path, tmp_copy = _open_archive_temp_copy(archive_path)
+    try:
+        res = add_files_to_archive(readable_path, inner_path, files_data)
+        _commit_archive_temp_copy(tmp_copy, archive_path)
+        return {"status": "ok", "message": f"Đã thêm {len(res['added'])} tệp vào {name}!", **res}
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Lỗi thêm tệp vào archive: {str(e)}")
+    finally:
+        if tmp_copy and os.path.exists(tmp_copy):
+            os.remove(tmp_copy)
 
 
 @router.post("/search-content")

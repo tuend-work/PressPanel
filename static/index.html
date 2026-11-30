@@ -80,8 +80,8 @@
         }
     </script>
     <!-- Design Tokens & Core Component Styles -->
-    <link rel="stylesheet" href="/static/css/tokens.css?v=0.10.13">
-    <link rel="stylesheet" href="/static/css/components.css?v=0.10.13">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=0.10.14">
+    <link rel="stylesheet" href="/static/css/components.css?v=0.10.14">
     <!-- Vue 3 CDN (Chạy trực tiếp không cần build npm) -->
     <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
     <!-- Lucide Icons -->
@@ -5576,6 +5576,46 @@ if ($host ~* ^www\\.(.*)$) {
                 const editorByteSize = computed(() => new Blob([editingFileContent.value || '']).size);
                 let aceEditorInstance = null;
                 let _isSyncingAce = false;
+                const editingArchiveContext = ref(null); // null or { archiveName, currentPath, memberPath }
+
+                // Archive Preview State
+                const showArchivePreviewModal = ref(false);
+                const archivePreviewFile = ref('');
+                const archivePreviewType = ref('');
+                const archivePreviewLabel = ref('');
+                const archiveCanModify = ref(true);
+                const archiveInnerPath = ref('');
+                const archiveEntries = ref([]);
+                const archiveTotalEntries = ref(0);
+                const archiveSelectedPaths = ref([]);
+                const archiveBatchAction = ref('');
+                const archiveSearchQuery = ref('');
+                const loadingArchivePreview = ref(false);
+                const archiveUploading = ref(false);
+
+                const filteredArchiveEntries = computed(() => {
+                    const q = (archiveSearchQuery.value || '').trim().toLowerCase();
+                    if (!q) return archiveEntries.value;
+                    return archiveEntries.value.filter(e => (e.name || '').toLowerCase().includes(q));
+                });
+
+                const archiveBreadcrumbs = computed(() => {
+                    if (!archiveInnerPath.value) return [];
+                    return archiveInnerPath.value.split('/').filter(Boolean);
+                });
+
+                const isAllArchiveSelected = computed(() => {
+                    const list = filteredArchiveEntries.value;
+                    return list.length > 0 && list.every(e => archiveSelectedPaths.value.includes(e.full_path));
+                });
+
+                const toggleSelectAllArchive = () => {
+                    if (isAllArchiveSelected.value) {
+                        archiveSelectedPaths.value = [];
+                    } else {
+                        archiveSelectedPaths.value = filteredArchiveEntries.value.map(e => e.full_path);
+                    }
+                };
                 const showCreateItemModal = ref(false);
                 const newItemType = ref('file'); // 'file' | 'folder'
                 const newItemName = ref('');
@@ -5996,6 +6036,8 @@ if ($host ~* ^www\\.(.*)$) {
 
                     if (action === 'open') {
                         enterDirectory(item.name);
+                    } else if (action === 'archivePreview') {
+                        openArchivePreview(item.name);
                     } else if (action === 'preview') {
                         openPreviewImage(item.name);
                     } else if (action === 'edit') {
@@ -6754,6 +6796,7 @@ if ($host ~* ^www\\.(.*)$) {
                 });
 
                 const openEditFileModal = async (fileName) => {
+                    editingArchiveContext.value = null;
                     const cleanName = fileName.replace(/^\/+/, '');
                     editingFileName.value = cleanName.split('/').pop() || cleanName;
                     let filePath = cleanName;
@@ -6845,22 +6888,36 @@ if ($host ~* ^www\\.(.*)$) {
                     }
                     savingFile.value = true;
                     try {
-                        const res = await fetch('/api/v1/files/content', {
+                        const isArc = !!editingArchiveContext.value;
+                        const url = isArc ? '/api/v1/files/archive/content' : '/api/v1/files/content';
+                        const payload = isArc
+                            ? {
+                                current_path: editingArchiveContext.value.currentPath,
+                                name: editingArchiveContext.value.archiveName,
+                                member_path: editingArchiveContext.value.memberPath,
+                                content: editingFileContent.value,
+                                target_user: fileTargetUser.value || undefined
+                            }
+                            : {
+                                path: editingFilePath.value,
+                                content: editingFileContent.value,
+                                target_user: fileTargetUser.value || undefined
+                            };
+                        const res = await fetch(url, {
                             method: 'PUT',
                             headers: {
                                 'Content-Type': 'application/json',
                                 'Authorization': `Bearer ${token.value}`
                             },
-                            body: JSON.stringify({
-                                path: editingFilePath.value,
-                                content: editingFileContent.value,
-                                target_user: fileTargetUser.value || undefined
-                            })
+                            body: JSON.stringify(payload)
                         });
                         const data = await res.json();
                         if (res.ok) {
                             editingFileOriginalContent.value = editingFileContent.value;
                             showToast(data.message || 'Đã lưu tệp tin thành công!');
+                            if (isArc && showArchivePreviewModal.value) {
+                                fetchArchiveEntries(archiveInnerPath.value);
+                            }
                         } else {
                             showAlert('Lỗi: ' + (data.detail || 'Không thể lưu tệp'));
                         }
@@ -6891,6 +6948,7 @@ if ($host ~* ^www\\.(.*)$) {
                         }
                     }
                     destroyAceEditor();
+                    editingArchiveContext.value = null;
                     showEditFileModal.value = false;
                     editorFullscreen.value = false;
                 };
@@ -6909,10 +6967,27 @@ if ($host ~* ^www\\.(.*)$) {
                     }
                     loadingEditorFile.value = true;
                     try {
-                        const targetUserParam = fileTargetUser.value ? `&target_user=${encodeURIComponent(fileTargetUser.value)}` : '';
-                        const res = await fetch(`/api/v1/files/content?path=${encodeURIComponent(editingFilePath.value)}${targetUserParam}`, {
-                            headers: { 'Authorization': `Bearer ${token.value}` }
-                        });
+                        let res;
+                        if (editingArchiveContext.value) {
+                            res = await fetch('/api/v1/files/archive/content', {
+                                method: 'POST',
+                                headers: {
+                                    'Content-Type': 'application/json',
+                                    'Authorization': `Bearer ${token.value}`
+                                },
+                                body: JSON.stringify({
+                                    current_path: editingArchiveContext.value.currentPath,
+                                    name: editingArchiveContext.value.archiveName,
+                                    member_path: editingArchiveContext.value.memberPath,
+                                    target_user: fileTargetUser.value || undefined
+                                })
+                            });
+                        } else {
+                            const targetUserParam = fileTargetUser.value ? `&target_user=${encodeURIComponent(fileTargetUser.value)}` : '';
+                            res = await fetch(`/api/v1/files/content?path=${encodeURIComponent(editingFilePath.value)}${targetUserParam}`, {
+                                headers: { 'Authorization': `Bearer ${token.value}` }
+                            });
+                        }
                         if (res.ok) {
                             const data = await res.json();
                             const content = data.content || '';
@@ -7014,6 +7089,261 @@ if ($host ~* ^www\\.(.*)$) {
                         editingFileContent.value = formatted;
                     }
                     showToast('Đã format nội dung!');
+                };
+
+                // ==========================================
+                // ARCHIVE PREVIEW METHODS (MULTI-FORMAT)
+                // ==========================================
+                const fetchArchiveEntries = async (innerPath = '') => {
+                    if (!archivePreviewFile.value) return;
+                    loadingArchivePreview.value = true;
+                    archiveSelectedPaths.value = [];
+                    archiveBatchAction.value = '';
+                    try {
+                        const res = await fetch('/api/v1/files/archive/list', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Authorization': `Bearer ${token.value}`
+                            },
+                            body: JSON.stringify({
+                                current_path: fileCurrentPath.value,
+                                name: archivePreviewFile.value,
+                                inner_path: innerPath,
+                                target_user: fileTargetUser.value || undefined
+                            })
+                        });
+                        const data = await res.json();
+                        if (res.ok) {
+                            archivePreviewType.value = data.archive_type || '';
+                            archivePreviewLabel.value = data.archive_label || 'ARCHIVE';
+                            archiveCanModify.value = !!data.can_modify;
+                            archiveInnerPath.value = data.inner_path || '';
+                            archiveEntries.value = data.entries || [];
+                            archiveTotalEntries.value = data.total_entries || 0;
+                        } else {
+                            showAlert(data.detail || 'Không thể đọc cấu trúc tệp nén.');
+                            if (!archiveEntries.value.length) showArchivePreviewModal.value = false;
+                        }
+                    } catch (e) {
+                        showAlert('Lỗi kết nối đọc tệp nén: ' + e.message);
+                    } finally {
+                        loadingArchivePreview.value = false;
+                        nextTick(() => refreshLucideIcons());
+                    }
+                };
+
+                const openArchivePreview = (fileName) => {
+                    archivePreviewFile.value = fileName;
+                    archiveInnerPath.value = '';
+                    archiveSearchQuery.value = '';
+                    archiveEntries.value = [];
+                    archiveSelectedPaths.value = [];
+                    archiveBatchAction.value = '';
+                    showArchivePreviewModal.value = true;
+                    fetchArchiveEntries('');
+                };
+
+                const closeArchivePreview = () => {
+                    showArchivePreviewModal.value = false;
+                    archiveEntries.value = [];
+                    archiveSelectedPaths.value = [];
+                };
+
+                const enterArchiveDir = (entry) => {
+                    if (!entry || !entry.is_dir) return;
+                    fetchArchiveEntries(entry.full_path);
+                };
+
+                const goUpArchiveDir = () => {
+                    if (!archiveInnerPath.value) return;
+                    const parts = archiveInnerPath.value.split('/').filter(Boolean);
+                    parts.pop();
+                    fetchArchiveEntries(parts.join('/'));
+                };
+
+                const navigateArchiveBreadcrumb = (idx) => {
+                    if (idx < 0) {
+                        fetchArchiveEntries('');
+                        return;
+                    }
+                    const parts = archiveBreadcrumbs.value.slice(0, idx + 1);
+                    fetchArchiveEntries(parts.join('/'));
+                };
+
+                const openEditArchiveMember = async (entry) => {
+                    if (!entry || entry.is_dir) return;
+                    editingArchiveContext.value = {
+                        archiveName: archivePreviewFile.value,
+                        currentPath: fileCurrentPath.value,
+                        memberPath: entry.full_path
+                    };
+                    editingFileName.value = entry.name;
+                    editingFilePath.value = entry.full_path;
+                    editorLanguage.value = detectEditorLanguage(entry.name);
+                    editingFileContent.value = '';
+                    editingFileOriginalContent.value = '';
+                    loadingEditorFile.value = true;
+                    showEditFileModal.value = true;
+                    try {
+                        const res = await fetch('/api/v1/files/archive/content', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Authorization': `Bearer ${token.value}`
+                            },
+                            body: JSON.stringify({
+                                current_path: fileCurrentPath.value,
+                                name: archivePreviewFile.value,
+                                member_path: entry.full_path,
+                                target_user: fileTargetUser.value || undefined
+                            })
+                        });
+                        if (res.ok) {
+                            const data = await res.json();
+                            const content = data.content || '';
+                            editingFileContent.value = content;
+                            editingFileOriginalContent.value = content;
+                            loadingEditorFile.value = false;
+                            await nextTick();
+                            initAceEditor(content);
+                        } else {
+                            const errData = await res.json().catch(() => null);
+                            showEditFileModal.value = false;
+                            editingArchiveContext.value = null;
+                            showAlert(errData?.detail || 'Không thể mở tệp trong archive.');
+                        }
+                    } catch (e) {
+                        showEditFileModal.value = false;
+                        editingArchiveContext.value = null;
+                        showAlert('Lỗi đọc tệp trong archive: ' + e.message);
+                    } finally {
+                        loadingEditorFile.value = false;
+                        nextTick(() => refreshLucideIcons());
+                    }
+                };
+
+                const extractArchiveMembersAction = async (members = []) => {
+                    let destSubdir = '';
+                    if (typeof Swal !== 'undefined') {
+                        const res = await Swal.fire({
+                            title: members.length > 0 ? `Giải nén ${members.length} mục đã chọn` : `Giải nén toàn bộ ${archivePreviewFile.value}`,
+                            input: 'text',
+                            inputLabel: 'Thư mục con đích (để trống = giải nén vào thư mục hiện tại)',
+                            inputPlaceholder: 'Ví dụ: restored_files',
+                            showCancelButton: true,
+                            confirmButtonText: 'Giải nén',
+                            cancelButtonText: 'Hủy'
+                        });
+                        if (!res.isConfirmed) return;
+                        destSubdir = (res.value || '').trim();
+                    }
+                    try {
+                        const res = await fetch('/api/v1/files/archive/extract', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Authorization': `Bearer ${token.value}`
+                            },
+                            body: JSON.stringify({
+                                current_path: fileCurrentPath.value,
+                                name: archivePreviewFile.value,
+                                members: members || [],
+                                dest_subdir: destSubdir,
+                                target_user: fileTargetUser.value || undefined
+                            })
+                        });
+                        const data = await res.json();
+                        if (res.ok) {
+                            showToast(data.message || 'Giải nén thành công!');
+                            fetchFilesList(fileCurrentPath.value);
+                        } else {
+                            showAlert('Lỗi giải nén: ' + (data.detail || 'Thất bại'));
+                        }
+                    } catch (e) {
+                        showAlert('Lỗi kết nối: ' + e.message);
+                    }
+                };
+
+                const deleteArchiveMembersAction = async (members = []) => {
+                    if (!members || members.length === 0) return;
+                    if (typeof Swal !== 'undefined') {
+                        const c = await Swal.fire({
+                            title: `Xóa ${members.length} mục khỏi ${archivePreviewFile.value}?`,
+                            text: 'Thao tác này sẽ xóa trực tiếp bên trong tệp nén và không thể hoàn tác.',
+                            icon: 'warning',
+                            showCancelButton: true,
+                            confirmButtonText: 'Xóa ngay',
+                            cancelButtonText: 'Hủy'
+                        });
+                        if (!c.isConfirmed) return;
+                    }
+                    try {
+                        const res = await fetch('/api/v1/files/archive/delete', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Authorization': `Bearer ${token.value}`
+                            },
+                            body: JSON.stringify({
+                                current_path: fileCurrentPath.value,
+                                name: archivePreviewFile.value,
+                                members,
+                                target_user: fileTargetUser.value || undefined
+                            })
+                        });
+                        const data = await res.json();
+                        if (res.ok) {
+                            showToast(data.message || 'Đã xóa khỏi tệp nén!');
+                            fetchArchiveEntries(archiveInnerPath.value);
+                            fetchFilesList(fileCurrentPath.value);
+                        } else {
+                            showAlert('Lỗi xóa: ' + (data.detail || 'Thất bại'));
+                        }
+                    } catch (e) {
+                        showAlert('Lỗi kết nối: ' + e.message);
+                    }
+                };
+
+                const handleAddFilesToArchive = async (event) => {
+                    const files = event.target?.files;
+                    if (!files || files.length === 0) return;
+                    archiveUploading.value = true;
+                    const formData = new FormData();
+                    for (let i = 0; i < files.length; i++) {
+                        formData.append('files', files[i]);
+                    }
+                    const targetUserParam = fileTargetUser.value ? `&target_user=${encodeURIComponent(fileTargetUser.value)}` : '';
+                    try {
+                        const url = `/api/v1/files/archive/add?current_path=${encodeURIComponent(fileCurrentPath.value)}&name=${encodeURIComponent(archivePreviewFile.value)}&inner_path=${encodeURIComponent(archiveInnerPath.value)}${targetUserParam}`;
+                        const res = await fetch(url, {
+                            method: 'POST',
+                            headers: { 'Authorization': `Bearer ${token.value}` },
+                            body: formData
+                        });
+                        const data = await res.json();
+                        if (res.ok) {
+                            showToast(data.message || 'Đã thêm tệp vào archive!');
+                            fetchArchiveEntries(archiveInnerPath.value);
+                            fetchFilesList(fileCurrentPath.value);
+                        } else {
+                            showAlert('Lỗi thêm tệp: ' + (data.detail || 'Thất bại'));
+                        }
+                    } catch (e) {
+                        showAlert('Lỗi kết nối: ' + e.message);
+                    } finally {
+                        archiveUploading.value = false;
+                        if (event.target) event.target.value = '';
+                    }
+                };
+
+                const executeArchiveBatchAction = () => {
+                    if (!archiveBatchAction.value || archiveSelectedPaths.value.length === 0) return;
+                    if (archiveBatchAction.value === 'extract') {
+                        extractArchiveMembersAction([...archiveSelectedPaths.value]);
+                    } else if (archiveBatchAction.value === 'delete') {
+                        deleteArchiveMembersAction([...archiveSelectedPaths.value]);
+                    }
                 };
 
                 const openCreateItemModal = (type) => {
@@ -10290,7 +10620,15 @@ if ($host ~* ^www\\.(.*)$) {
 
                 watch(showEditFileModal, (val) => {
                     if (!val) destroyAceEditor();
-                    refreshLucideIcons();
+                    nextTick(() => refreshLucideIcons());
+                });
+
+                watch(editorFullscreen, () => {
+                    nextTick(() => refreshLucideIcons());
+                });
+
+                watch(showArchivePreviewModal, () => {
+                    nextTick(() => refreshLucideIcons());
                 });
 
                 watch(showCreateItemModal, () => {
@@ -12538,7 +12876,12 @@ if ($host ~* ^www\\.(.*)$) {
                     showExtractModal, extractTargetName, extractDestSubdir, extractingFile, openExtractModal, confirmExtractArchive,
                     showPreviewImageModal, previewImageName, previewImageUrl, openPreviewImage, closePreviewImage,
                     editorWordWrap, editorFontSize, editorTheme, editorTabSize, editorAceReady, editorLanguage, editorFullscreen,
-                    editorCursorPos, editorSelectionLen, editorDirty, editorLineCount, editorByteSize, loadingEditorFile,
+                    editorCursorPos, editorSelectionLen, editorDirty, editorLineCount, editorByteSize, loadingEditorFile, editingArchiveContext,
+                    showArchivePreviewModal, archivePreviewFile, archivePreviewType, archivePreviewLabel, archiveCanModify,
+                    archiveInnerPath, archiveEntries, archiveTotalEntries, archiveSelectedPaths, archiveBatchAction, archiveSearchQuery,
+                    loadingArchivePreview, archiveUploading, filteredArchiveEntries, archiveBreadcrumbs, isAllArchiveSelected, toggleSelectAllArchive,
+                    openArchivePreview, closeArchivePreview, fetchArchiveEntries, enterArchiveDir, goUpArchiveDir, navigateArchiveBreadcrumb,
+                    openEditArchiveMember, extractArchiveMembersAction, deleteArchiveMembersAction, handleAddFilesToArchive, executeArchiveBatchAction,
                     showSearchContentModal, searchContentQuery, searchContentCaseSensitive, searchContentResults, searchingContent, handleSearchContentSubmit, openFileFromSearchResult,
                     clipboardAction, clipboardSrcPath, clipboardItems, downloadSingleFile,
                     showCompressModal, compressArchiveName, compressFormat, compressingFiles,

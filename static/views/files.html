@@ -277,8 +277,8 @@
                         </td>
 
                         <td class="py-2.5 px-3">
-                            <div @click="item.is_dir ? enterDirectory(item.name) : (item.is_image ? openPreviewImage(item.name) : (!item.is_archive && openEditFileModal(item.name)))"
-                                :class="['flex items-center gap-2 font-medium select-none', (item.is_dir || !item.is_archive) ? 'cursor-pointer' : '']">
+                            <div @click="item.is_dir ? enterDirectory(item.name) : (item.is_image ? openPreviewImage(item.name) : (item.is_archive ? openArchivePreview(item.name) : openEditFileModal(item.name)))"
+                                class="flex items-center gap-2 font-medium select-none cursor-pointer">
                                 <span class="text-base shrink-0">
                                     <template v-if="item.is_dir">📁</template>
                                     <template v-else-if="item.name.endsWith('.php')">🐘</template>
@@ -392,7 +392,7 @@
                         <span class="text-[10px] font-mono text-slate-500">{{ item.mode }}</span>
                     </div>
 
-                    <div @click="item.is_dir ? enterDirectory(item.name) : (item.is_image ? openPreviewImage(item.name) : (!item.is_archive && openEditFileModal(item.name)))"
+                    <div @click="item.is_dir ? enterDirectory(item.name) : (item.is_image ? openPreviewImage(item.name) : (item.is_archive ? openArchivePreview(item.name) : openEditFileModal(item.name)))"
                         class="text-center py-2 cursor-pointer">
                         <div class="text-3xl mb-1.5">
                             <template v-if="item.is_dir">📁</template>
@@ -479,7 +479,17 @@
             <span class="truncate font-semibold text-main">{{ fileContextMenu.item.name }}</span>
         </div>
 
-        <button v-if="fileContextMenu.item.is_dir" type="button" @click="ctxAction('open')"
+        <template v-if="fileContextMenu.item.is_archive">
+            <button type="button" @click="ctxAction('extract')"
+                class="w-full px-3 py-2 text-left hover:bg-surface-hover flex items-center gap-2.5 transition">
+                <span class="w-4 text-center text-blue-400">📦</span><span>Extract</span>
+            </button>
+            <button type="button" @click="ctxAction('archivePreview')"
+                class="w-full px-3 py-2 text-left hover:bg-surface-hover flex items-center gap-2.5 transition">
+                <span class="w-4 text-center text-blue-400">👁️</span><span>Archive Preview</span>
+            </button>
+        </template>
+        <button v-else-if="fileContextMenu.item.is_dir" type="button" @click="ctxAction('open')"
             class="w-full px-3 py-2 text-left hover:bg-surface-hover flex items-center gap-2.5 transition">
             <span class="w-4 text-center">📂</span><span>Mở thư mục</span>
         </button>
@@ -487,7 +497,7 @@
             class="w-full px-3 py-2 text-left hover:bg-surface-hover flex items-center gap-2.5 transition">
             <span class="w-4 text-center">🖼️</span><span>Xem ảnh</span>
         </button>
-        <button v-else-if="!fileContextMenu.item.is_archive" type="button" @click="ctxAction('edit')"
+        <button v-else type="button" @click="ctxAction('edit')"
             class="w-full px-3 py-2 text-left hover:bg-surface-hover flex items-center gap-2.5 transition">
             <span class="w-4 text-center">📝</span><span>Edit (Chỉnh sửa)</span>
         </button>
@@ -530,10 +540,6 @@
         <button type="button" @click="ctxAction('compress')"
             class="w-full px-3 py-2 text-left hover:bg-surface-hover flex items-center gap-2.5 transition">
             <span class="w-4 text-center text-cyan-400">🗜️</span><span>Compress</span>
-        </button>
-        <button v-if="fileContextMenu.item.is_archive" type="button" @click="ctxAction('extract')"
-            class="w-full px-3 py-2 text-left hover:bg-surface-hover flex items-center gap-2.5 transition text-emerald-400">
-            <span class="w-4 text-center">📦</span><span>Extract (Giải nén)</span>
         </button>
         <button v-if="fileContextMenu.item.is_dir" type="button" @click="ctxAction('size')"
             class="w-full px-3 py-2 text-left hover:bg-surface-hover flex items-center gap-2.5 transition">
