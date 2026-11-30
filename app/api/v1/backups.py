@@ -292,7 +292,8 @@ async def _fetch_backups_internal(current_user: dict, domain_id: Optional[int] =
                    b.status, b.destination_id, b.error_msg, b.created_at,
                    d.domain_name, d.user_id as live_owner_id,
                    COALESCE(u_dom.username, u.username, b.owner_username_snap, 'admin') as owner_username,
-                   bd.name as dest_name
+                   bd.name as dest_name,
+                   COALESCE(bd.speed_download_mbps, 0) as dest_dl_mbps
             FROM backups b
             LEFT JOIN domains d ON b.domain_id = d.id
             LEFT JOIN users u_dom ON d.user_id = u_dom.id
@@ -334,6 +335,9 @@ async def _fetch_backups_internal(current_user: dict, domain_id: Optional[int] =
                 "parent_backup_id": r["parent_backup_id"],
                 "inc_index": int(r["inc_index"] or 0),
                 "storage_type": "system" if hide_dest else (r["storage_type"] or "local"),
+                "_raw_storage_type": (r["storage_type"] or "local").lower(),
+                "_raw_has_local": bool(fp and os.path.exists(fp)),
+                "_dest_dl_mbps": float(r["dest_dl_mbps"] or 0.0),
                 "destination_id": 0 if hide_dest else int(r["destination_id"] or 0),
                 "destination_name": "System Backup" if hide_dest else (r["dest_name"] or (r["storage_type"].upper() if r["storage_type"] and r["storage_type"] != "local" else "Local Server")),
                 "file_path": "" if hide_dest else fp,
@@ -487,7 +491,14 @@ async def list_backup_accounts(
         grouped_backups: List[Dict[str, Any]] = []
         for gkey in grouped_order:
             items = grouped_map[gkey]
-            items.sort(key=lambda x: (0 if x.get("storage_type") == "local" else 1, int(x["id"])))
+            items.sort(
+                key=lambda x: (
+                    0 if (x.get("_raw_storage_type") == "local" and x.get("_raw_has_local")) else 1,
+                    -float(x.get("_dest_dl_mbps") or 0.0),
+                    0 if x.get("_raw_storage_type") == "local" else 1,
+                    int(x["id"]),
+                )
+            )
             copies: List[Dict[str, Any]] = []
             seen_system = False
             for cp in items:
@@ -507,6 +518,8 @@ async def list_backup_accounts(
                     "status": cp.get("status") or "success",
                 })
             rep = dict(items[0])
+            for priv_k in ("_raw_storage_type", "_raw_has_local", "_dest_dl_mbps"):
+                rep.pop(priv_k, None)
             rep["copies"] = copies
             rep["copy_ids"] = [c["backup_id"] for c in copies]
             grouped_backups.append(rep)
@@ -548,6 +561,9 @@ async def list_backups(
 ):
     """Lấy danh sách các bản sao lưu theo quyền của Admin / Hosting User / Website User."""
     backups = await _fetch_backups_internal(current_user, domain_id=domain_id)
+    for b in backups:
+        for priv_k in ("_raw_storage_type", "_raw_has_local", "_dest_dl_mbps"):
+            b.pop(priv_k, None)
     return {"status": "ok", "backups": backups, "data": backups}
 
 
@@ -1351,12 +1367,12 @@ async def list_destinations(current_user: dict = Depends(get_current_user)):
     try:
         if is_admin:
             c = await db.execute(
-                "SELECT id, name, storage_type, config_json, status, last_tested_at, created_at, COALESCE(user_id, 0) as user_id, COALESCE(domain_id, 0) as domain_id, COALESCE(is_default, 0) as is_default FROM backup_destinations WHERE (COALESCE(user_id, 0) = 0 OR user_id = ?) AND COALESCE(domain_id, 0) = 0 ORDER BY COALESCE(is_default, 0) DESC, id DESC",
+                "SELECT id, name, storage_type, config_json, status, last_tested_at, created_at, COALESCE(user_id, 0) as user_id, COALESCE(domain_id, 0) as domain_id, COALESCE(is_default, 0) as is_default, COALESCE(speed_upload_mbps, 0) as speed_upload_mbps, COALESCE(speed_download_mbps, 0) as speed_download_mbps, COALESCE(latency_ms, 0) as latency_ms, speed_tested_at FROM backup_destinations WHERE (COALESCE(user_id, 0) = 0 OR user_id = ?) AND COALESCE(domain_id, 0) = 0 ORDER BY COALESCE(is_default, 0) DESC, id DESC",
                 (int(current_user.get("id") or 0),),
             )
         else:
             c = await db.execute(
-                "SELECT id, name, storage_type, config_json, status, last_tested_at, created_at, COALESCE(user_id, 0) as user_id, COALESCE(domain_id, 0) as domain_id, COALESCE(is_default, 0) as is_default FROM backup_destinations WHERE user_id = ? AND COALESCE(domain_id, 0) = ? ORDER BY COALESCE(is_default, 0) DESC, id DESC",
+                "SELECT id, name, storage_type, config_json, status, last_tested_at, created_at, COALESCE(user_id, 0) as user_id, COALESCE(domain_id, 0) as domain_id, COALESCE(is_default, 0) as is_default, COALESCE(speed_upload_mbps, 0) as speed_upload_mbps, COALESCE(speed_download_mbps, 0) as speed_download_mbps, COALESCE(latency_ms, 0) as latency_ms, speed_tested_at FROM backup_destinations WHERE user_id = ? AND COALESCE(domain_id, 0) = ? ORDER BY COALESCE(is_default, 0) DESC, id DESC",
                 (uid, dom_id),
             )
         rows = await c.fetchall()
@@ -1395,6 +1411,10 @@ async def list_destinations(current_user: dict = Depends(get_current_user)):
                 "compression_level": int(cfg.get("compression_level") or 6),
                 "drive_id": cfg.get("drive_id", ""),
                 "is_default": bool(r["is_default"]),
+                "speed_upload_mbps": round(float(r["speed_upload_mbps"] or 0), 2),
+                "speed_download_mbps": round(float(r["speed_download_mbps"] or 0), 2),
+                "latency_ms": round(float(r["latency_ms"] or 0), 1),
+                "speed_tested_at": r["speed_tested_at"] or "",
                 "has_secret": bool(cfg.get("secret_key") or cfg.get("password") or cfg.get("private_key") or cfg.get("refresh_token") or cfg.get("service_account_json")),
             })
         return {
@@ -1654,7 +1674,15 @@ async def test_raw_destination(req: DestinationCreateReq, current_user: dict = D
     try:
         provider = get_provider(stype, cfg)
         loop = asyncio.get_event_loop()
+        t_lat0 = time.monotonic()
         res = await loop.run_in_executor(None, provider.test_connection)
+        latency_ms = round((time.monotonic() - t_lat0) * 1000.0, 1)
+        sample_b = (4 * 1024 * 1024) if stype == "local" else (1024 * 1024)
+        bench = await loop.run_in_executor(None, lambda p=provider, sb=sample_b: p.benchmark_speed(sb))
+        res["upload_mbps"] = bench["upload_mbps"]
+        res["download_mbps"] = bench["download_mbps"]
+        res["latency_ms"] = latency_ms
+        res["message"] = f"{res.get('message', 'Kết nối thành công!')} | Tốc độ: ↑ {bench['upload_mbps']} MB/s · ↓ {bench['download_mbps']} MB/s · Ping {latency_ms} ms"
         return res
     except BackupProviderError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -1724,15 +1752,28 @@ async def test_saved_destination(dest_id: int, current_user: dict = Depends(get_
         try:
             provider = get_provider(row["storage_type"], cfg)
             loop = asyncio.get_event_loop()
+            t_lat0 = time.monotonic()
             res = await loop.run_in_executor(None, provider.test_connection)
+            latency_ms = round((time.monotonic() - t_lat0) * 1000.0, 1)
+            sample_b = (4 * 1024 * 1024) if (row["storage_type"] or "").lower() == "local" else (1024 * 1024)
+            bench = await loop.run_in_executor(None, lambda p=provider, sb=sample_b: p.benchmark_speed(sb))
             cfg["account_email"] = res.get("account_email", cfg.get("account_email", ""))
             cfg["quota_used_gb"] = res.get("quota_used_gb", 0)
             cfg["quota_limit_gb"] = res.get("quota_limit_gb", 0)
             await db.execute(
-                "UPDATE backup_destinations SET config_json = ?, status = 'active', last_tested_at = ? WHERE id = ?",
-                (json.dumps(cfg, ensure_ascii=False), now_str, dest_id),
+                """
+                UPDATE backup_destinations
+                SET config_json = ?, status = 'active', last_tested_at = ?,
+                    speed_upload_mbps = ?, speed_download_mbps = ?, latency_ms = ?, speed_tested_at = ?
+                WHERE id = ?
+                """,
+                (json.dumps(cfg, ensure_ascii=False), now_str, bench["upload_mbps"], bench["download_mbps"], latency_ms, now_str, dest_id),
             )
             await db.commit()
+            res["upload_mbps"] = bench["upload_mbps"]
+            res["download_mbps"] = bench["download_mbps"]
+            res["latency_ms"] = latency_ms
+            res["message"] = f"{res.get('message', 'Kết nối thành công!')} | Tốc độ: ↑ {bench['upload_mbps']} MB/s · ↓ {bench['download_mbps']} MB/s · Ping {latency_ms} ms"
             return res
         except Exception as e:
             await db.execute(

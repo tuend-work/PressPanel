@@ -90,6 +90,43 @@ class BaseBackupProvider:
     def delete_directory(self, remote_rel_dir: str) -> bool:
         return False
 
+    def benchmark_speed(self, sample_bytes: int = 1024 * 1024) -> Dict[str, Any]:
+        """Đo tốc độ Upload / Download thực tế (MB/s) bằng tệp ngẫu nhiên và tự dọn sạch sau khi test."""
+        sample_bytes = max(64 * 1024, int(sample_bytes or 1024 * 1024))
+        tmp_dir = tempfile.mkdtemp(prefix="pp_bench_")
+        up_path = os.path.join(tmp_dir, "probe_up.bin")
+        dl_path = os.path.join(tmp_dir, "probe_dl.bin")
+        probe_name = f".pp_speedtest_{int(time.time())}_{os.getpid()}.bin"
+        remote_id = ""
+        try:
+            with open(up_path, "wb") as f:
+                f.write(os.urandom(sample_bytes))
+            mb = sample_bytes / (1024 * 1024)
+
+            t0 = time.monotonic()
+            up_res = self.upload_file(up_path, probe_name, subfolder="")
+            up_sec = max(0.001, time.monotonic() - t0)
+            remote_id = str((up_res or {}).get("file_id") or "")
+
+            t1 = time.monotonic()
+            ok_dl = self.download_file(remote_id, dl_path)
+            dl_sec = max(0.001, time.monotonic() - t1)
+            if not ok_dl or not os.path.exists(dl_path) or os.path.getsize(dl_path) <= 0:
+                raise BackupProviderError("Kiểm tra tải xuống (download probe) thất bại!")
+
+            return {
+                "upload_mbps": round(mb / up_sec, 2),
+                "download_mbps": round(mb / dl_sec, 2),
+                "sample_mb": round(mb, 2),
+            }
+        finally:
+            if remote_id:
+                try:
+                    self.delete_file(remote_id)
+                except Exception:
+                    pass
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
 
 class GoogleDriveProvider(BaseBackupProvider):
     """

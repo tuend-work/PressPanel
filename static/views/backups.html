@@ -166,19 +166,23 @@
                                                                             <span v-else class="px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-300 border border-blue-500/30 font-bold">FULL</span>
                                                                         </td>
                                                                         <td class="py-2 px-3">
-                                                                            <div class="flex items-center gap-1.5">
+                                                                            <div v-if="b.copies && b.copies.length > 1" class="flex items-center gap-1.5">
                                                                                 <select v-model="b.selected_copy_id"
                                                                                     class="max-w-[340px] w-full px-2.5 py-1 rounded-md bg-canvas border border-default text-slate-200 text-[11px] font-mono cursor-pointer focus:border-sky-500 outline-none">
-                                                                                    <option v-for="cp in (b.copies && b.copies.length ? b.copies : [{ backup_id: b.id, destination_name: b.destination_name, storage_type: b.storage_type, compression: b.compression || 'pigz', file_size_mb: b.file_size_mb }])"
-                                                                                        :key="cp.backup_id" :value="cp.backup_id">
+                                                                                    <option v-for="cp in b.copies" :key="cp.backup_id" :value="cp.backup_id">
                                                                                         {{ getDestIcon(cp.storage_type) }} {{ cp.destination_name }} · {{ formatCompressionLabel(cp.compression) }} · {{ cp.file_size_mb }} MB
                                                                                     </option>
                                                                                 </select>
-                                                                                <span v-if="b.copies && b.copies.length > 1"
-                                                                                    class="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 text-[10px] font-bold shrink-0"
+                                                                                <span class="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 text-[10px] font-bold shrink-0"
                                                                                     :title="b.copies.length + ' Destinations'">
                                                                                     {{ b.copies.length }} kho
                                                                                 </span>
+                                                                            </div>
+                                                                            <div v-else class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-canvas border border-default text-[11px]"
+                                                                                :title="b.destination_name">
+                                                                                <span class="font-mono text-slate-300">{{ formatCompressionLabel(b.compression) }}</span>
+                                                                                <span class="text-slate-600">·</span>
+                                                                                <span class="font-mono font-semibold text-slate-200">{{ b.file_size_mb }} MB</span>
                                                                             </div>
                                                                         </td>
                                                                         <td class="py-2 px-3 text-center whitespace-nowrap">
@@ -300,6 +304,9 @@
                                             <span v-else-if="d.compression === 'zip'" class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 font-mono">.ZIP (lv {{ d.compression_level || 6 }})</span>
                                             <span v-else-if="d.compression === 'zstd'" class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 font-mono">.TAR.ZST (lv {{ d.compression_level || 6 }})</span>
                                             <span v-else class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 font-mono">.TAR.GZ (pigz, lv {{ d.compression_level || 6 }})</span>
+                                        </div>
+                                        <div v-if="d.speed_upload_mbps > 0 || d.speed_download_mbps > 0" class="text-[10.5px] font-mono text-slate-300">
+                                            Tốc độ: <span class="text-emerald-300">↑ {{ d.speed_upload_mbps }} MB/s</span> · <span class="text-sky-300">↓ {{ d.speed_download_mbps }} MB/s</span><span v-if="d.latency_ms > 0" class="text-slate-400"> · {{ d.latency_ms }} ms</span>
                                         </div>
                                     </div>
                                     <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-default">

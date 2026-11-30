@@ -13,6 +13,7 @@ Tính năng:
 
 import os
 import re
+import time
 import gzip
 import json
 import socket
@@ -246,6 +247,10 @@ async def ensure_backup_schema(db):
             ("user_id", "INTEGER NOT NULL DEFAULT 0"),
             ("domain_id", "INTEGER NOT NULL DEFAULT 0"),
             ("is_default", "INTEGER NOT NULL DEFAULT 0"),
+            ("speed_upload_mbps", "REAL NOT NULL DEFAULT 0"),
+            ("speed_download_mbps", "REAL NOT NULL DEFAULT 0"),
+            ("latency_ms", "REAL NOT NULL DEFAULT 0"),
+            ("speed_tested_at", "DATETIME DEFAULT NULL"),
         ]:
             if col_sql[0] not in d_cols:
                 await db.execute(f"ALTER TABLE backup_destinations ADD COLUMN {col_sql[0]} {col_sql[1]}")
@@ -1251,6 +1256,7 @@ async def create_website_backup(
                                 else:
                                     run_logger.info(f"[{domain_name}] Máy chủ đích {rs_info.get('host', '')} đã có sẵn rsync ({rs_info.get('version', '')})")
 
+                    t_up0 = time.monotonic()
                     up_meta = await loop.run_in_executor(
                         None,
                         lambda p=provider, sr=snap_rel: p.upload_directory(stage_dir, sr, cgroup_cfg=cfg),
@@ -1263,11 +1269,25 @@ async def create_website_backup(
                                 doc_root, sr, exclude_patterns=excl_patterns, cgroup_cfg=cfg
                             ),
                         )
+                    t_up_sec = max(0.001, time.monotonic() - t_up0)
 
                     if did == 0 and created_by_role != "admin":
                         subprocess.run(["sudo", "chown", "-R", f"{isolated_user}:{isolated_user}", f"/home/{isolated_user}/backups"], check=False)
 
                     est_size = int(up_meta.get("bytes_transferred", 0)) + int(up_files.get("bytes_transferred", 0))
+                    if did > 0:
+                        real_up = round((est_size / (1024 * 1024)) / t_up_sec, 2) if est_size >= 512 * 1024 else None
+                        try:
+                            sample_b = (2 * 1024 * 1024) if d_stype == "local" else (512 * 1024)
+                            b_res = await loop.run_in_executor(None, lambda p=provider, sb=sample_b: p.benchmark_speed(sb))
+                            up_m = real_up if real_up else b_res.get("upload_mbps", 0)
+                            dl_m = b_res.get("download_mbps", 0)
+                            await update_destination_speed(db, did, upload_mbps=up_m, download_mbps=dl_m)
+                            if run_logger:
+                                run_logger.info(f"[{domain_name}] Tốc độ '{dest_info['name']}': ↑ {up_m} MB/s · ↓ {dl_m} MB/s")
+                        except Exception:
+                            if real_up:
+                                await update_destination_speed(db, did, upload_mbps=real_up)
                     if d_stype == "local":
                         snap_local_path = up_meta.get("file_id") or ""
                         if est_size <= 0 and snap_local_path and os.path.isdir(snap_local_path):
@@ -1348,10 +1368,24 @@ async def create_website_backup(
                             run_logger.info(f"[{domain_name}] Đã tự động cài đặt rsync trên máy chủ đích {rs_info.get('host', '')} ({rs_info.get('version', '')})")
                         else:
                             run_logger.info(f"[{domain_name}] Máy chủ đích {rs_info.get('host', '')} đã có sẵn rsync ({rs_info.get('version', '')})")
+                t_up0 = time.monotonic()
                 up_res = await loop.run_in_executor(
                     None,
                     lambda p=provider, la=local_archive, fn=b_filename: p.upload_file(la, fn, rel_subfolder, cgroup_cfg=cfg),
                 )
+                t_up_sec = max(0.001, time.monotonic() - t_up0)
+                real_up = round((d_file_size / (1024 * 1024)) / t_up_sec, 2) if d_file_size >= 512 * 1024 else None
+                try:
+                    sample_b = (2 * 1024 * 1024) if dest_info["storage_type"] == "local" else (512 * 1024)
+                    b_res = await loop.run_in_executor(None, lambda p=provider, sb=sample_b: p.benchmark_speed(sb))
+                    up_m = real_up if real_up else b_res.get("upload_mbps", 0)
+                    dl_m = b_res.get("download_mbps", 0)
+                    await update_destination_speed(db, did, upload_mbps=up_m, download_mbps=dl_m)
+                    if run_logger:
+                        run_logger.info(f"[{domain_name}] Tốc độ '{dest_info['name']}': ↑ {up_m} MB/s · ↓ {dl_m} MB/s")
+                except Exception:
+                    if real_up:
+                        await update_destination_speed(db, did, upload_mbps=real_up)
                 if sidecar_path and os.path.exists(sidecar_path):
                     try:
                         await loop.run_in_executor(
@@ -1484,25 +1518,116 @@ async def create_website_backup(
         await db.close()
 
 
-async def _ensure_archive_available(db, backup_row: dict, tmp_dir: str) -> str:
-    """Đảm bảo file archive của bản backup có sẵn trên đĩa (nếu chỉ có trên Google Drive thì tải về)."""
-    fp = backup_row.get("file_path") or ""
-    if fp and os.path.exists(fp):
+async def update_destination_speed(
+    db,
+    dest_id: int,
+    upload_mbps: Optional[float] = None,
+    download_mbps: Optional[float] = None,
+    latency_ms: Optional[float] = None,
+):
+    """Lưu thông số tốc độ upload / download / latency cho Destination."""
+    if not dest_id or int(dest_id) <= 0:
+        return
+    try:
+        sets = ["speed_tested_at = datetime('now', 'localtime')"]
+        vals: List[Any] = []
+        if upload_mbps is not None:
+            sets.append("speed_upload_mbps = ?")
+            vals.append(round(float(upload_mbps), 2))
+        if download_mbps is not None:
+            sets.append("speed_download_mbps = ?")
+            vals.append(round(float(download_mbps), 2))
+        if latency_ms is not None:
+            sets.append("latency_ms = ?")
+            vals.append(round(float(latency_ms), 1))
+        vals.append(int(dest_id))
+        await db.execute(f"UPDATE backup_destinations SET {', '.join(sets)} WHERE id = ?", vals)
+        await db.commit()
+    except Exception:
+        pass
+
+
+async def _find_sibling_backup_copies(db, backup_row: dict) -> List[Dict[str, Any]]:
+    """
+    Tìm bản sao lưu chính kèm toàn bộ bản sao dự phòng cùng snapshot trên các Destination khác,
+    sắp xếp ưu tiên: Local còn tồn tại trên đĩa -> Destination đang active -> Tốc độ download cao nhất.
+    """
+    bid = int(backup_row["id"])
+    qrid = backup_row.get("queue_run_id")
+    dom_id = int(backup_row.get("domain_id") or 0)
+    created_at = backup_row.get("created_at") or ""
+    chain_id = backup_row.get("chain_id") or ""
+    inc_idx = int(backup_row.get("inc_index") or 0)
+    btype = backup_row.get("backup_type") or "full"
+
+    sql = """
+        SELECT b.*, COALESCE(bd.speed_download_mbps, 0) as dest_dl_mbps,
+               COALESCE(bd.status, 'active') as dest_status,
+               COALESCE(bd.name, b.storage_type) as dest_name
+        FROM backups b
+        LEFT JOIN backup_destinations bd ON b.destination_id = bd.id
+        WHERE COALESCE(b.domain_id, 0) = ? AND b.created_at = ? AND COALESCE(b.chain_id, '') = ?
+              AND COALESCE(b.inc_index, 0) = ? AND COALESCE(b.backup_type, 'full') = ?
+              AND b.status = 'success'
+    """
+    params: List[Any] = [dom_id, created_at, chain_id, inc_idx, btype]
+    if qrid:
+        sql += " AND COALESCE(b.queue_run_id, 0) = ?"
+        params.append(int(qrid))
+
+    cur = await db.execute(sql, params)
+    siblings = [dict(r) for r in await cur.fetchall()]
+    others = [s for s in siblings if int(s["id"]) != bid]
+    others.sort(
+        key=lambda s: (
+            0 if ((s.get("storage_type") or "") == "local" and s.get("file_path") and os.path.exists(s.get("file_path") or "")) else 1,
+            0 if (s.get("dest_status") or "active") != "error" else 1,
+            -float(s.get("dest_dl_mbps") or 0.0),
+            int(s["id"]),
+        )
+    )
+    return [backup_row] + others
+
+
+async def _fetch_archive_for_single_row(db, row: dict, tmp_dir: str) -> str:
+    fp = row.get("file_path") or ""
+    if fp and os.path.isfile(fp) and os.path.getsize(fp) > 0:
         return fp
-    remote_id = backup_row.get("remote_file_id") or ""
-    dest_id = int(backup_row.get("destination_id") or 0)
+    remote_id = row.get("remote_file_id") or ""
+    dest_id = int(row.get("destination_id") or 0)
     if remote_id and dest_id > 0:
         dest_info = await _get_destination_row(db, dest_id)
         if not dest_info:
-            raise Exception("Không tìm thấy cấu hình Destination để tải bản sao lưu!")
+            raise Exception(f"Không tìm thấy Destination #{dest_id}!")
         provider = get_provider(dest_info["storage_type"], dest_info["config"])
-        comp_hint = (backup_row.get("compression") or "").lower()
+        comp_hint = (row.get("compression") or "").lower()
         dl_ext = ".zip" if (str(remote_id).endswith(".zip") or comp_hint == "zip") else (".tar.zst" if (str(remote_id).endswith(".tar.zst") or comp_hint == "zstd") else ".tar.gz")
-        local_dl = os.path.join(tmp_dir, f"dl_{backup_row['id']}{dl_ext}")
+        local_dl = os.path.join(tmp_dir, f"dl_{row['id']}{dl_ext}")
         loop = asyncio.get_event_loop()
-        await loop.run_in_executor(None, provider.download_file, remote_id, local_dl)
-        return local_dl
-    raise Exception(f"Tệp sao lưu #{backup_row['id']} không tồn tại ở Local lẫn Cloud!")
+        ok = await loop.run_in_executor(None, provider.download_file, remote_id, local_dl)
+        if ok and os.path.isfile(local_dl) and os.path.getsize(local_dl) > 0:
+            return local_dl
+        raise Exception(f"Tải tệp từ Destination #{dest_id} thất bại hoặc tệp rỗng!")
+    raise Exception(f"Tệp sao lưu #{row['id']} không tồn tại ở Local lẫn Cloud!")
+
+
+async def _ensure_archive_available(db, backup_row: dict, tmp_dir: str, run_logger: Optional[RunLogger] = None) -> str:
+    """Đảm bảo file archive có sẵn trên đĩa; tự động fallback sang bản sao có tốc độ cao nhất nếu bản chính lỗi/mất."""
+    candidates = await _find_sibling_backup_copies(db, backup_row)
+    last_err = None
+    for idx, cand in enumerate(candidates):
+        if (cand.get("compression") or "").lower() == "uncompressed":
+            continue
+        try:
+            res_path = await _fetch_archive_for_single_row(db, cand, tmp_dir)
+            if idx > 0 and run_logger:
+                run_logger.info(f"Đã tự động chuyển sang bản sao dự phòng #{cand['id']} ({cand.get('dest_name') or cand.get('storage_type')}, ↓ {cand.get('dest_dl_mbps') or 0} MB/s).")
+            return res_path
+        except Exception as e:
+            last_err = e
+            if run_logger and idx < len(candidates) - 1:
+                run_logger.warn(f"Bản sao lưu #{cand['id']} không khả dụng ({e}), đang thử Destination dự phòng tiếp theo...")
+    raise Exception(str(last_err or f"Tệp sao lưu #{backup_row['id']} không tồn tại ở Local lẫn Cloud!"))
 
 
 def _is_zstd_file(path: str) -> bool:
@@ -1590,40 +1715,60 @@ async def restore_website_backup(
         await _notify_step(step_cb, "Tải & giải nén gói sao lưu", 15)
         extract_target = os.path.join(tmp_work, "target")
         os.makedirs(extract_target, exist_ok=True)
-        is_uncompressed = (bk_dict.get("compression") or "").lower() == "uncompressed"
-        if is_uncompressed:
-            fp_dir = bk_dict.get("file_path") or ""
-            if fp_dir and os.path.isdir(fp_dir):
-                for sub_name in ("manifest.json", "meta", "databases"):
-                    src_p = os.path.join(fp_dir, sub_name)
-                    dst_p = os.path.join(extract_target, sub_name)
-                    if os.path.isdir(src_p):
-                        shutil.copytree(src_p, dst_p, dirs_exist_ok=True)
-                    elif os.path.isfile(src_p):
-                        shutil.copy2(src_p, dst_p)
-            else:
-                dest_id = int(bk_dict.get("destination_id") or 0)
-                dest_info = await _get_destination_row(db, dest_id) if dest_id > 0 else None
-                if not dest_info:
-                    raise Exception(f"Không tìm thấy Destination #{dest_id} để khôi phục bản sao lưu không nén!")
-                provider = get_provider(dest_info["storage_type"], dest_info["config"])
-                src_rel = bk_dict.get("remote_file_id") or fp_dir
-                loop = asyncio.get_event_loop()
-                for sub_dir in ("meta", "databases"):
-                    await loop.run_in_executor(
-                        None,
-                        lambda p=provider, sr=f"{src_rel}/{sub_dir}", dst=os.path.join(extract_target, sub_dir): p.download_directory(sr, dst, cgroup_cfg=cfg),
-                    )
-                try:
-                    await loop.run_in_executor(
-                        None,
-                        lambda p=provider, sr=f"{src_rel}/manifest.json", dst=os.path.join(extract_target, "manifest.json"): p.download_file(sr, dst, cgroup_cfg=cfg),
-                    )
-                except Exception:
-                    pass
-        else:
-            target_archive = await _ensure_archive_available(db, bk_dict, tmp_work)
-            _safe_extract_archive(target_archive, extract_target)
+        candidates = await _find_sibling_backup_copies(db, bk_dict)
+        loaded_ok = False
+        last_restore_err = None
+        for idx_c, cand in enumerate(candidates):
+            shutil.rmtree(extract_target, ignore_errors=True)
+            os.makedirs(extract_target, exist_ok=True)
+            try:
+                if (cand.get("compression") or "").lower() == "uncompressed":
+                    fp_dir = cand.get("file_path") or ""
+                    if fp_dir and os.path.isdir(fp_dir):
+                        for sub_name in ("manifest.json", "meta", "databases"):
+                            src_p = os.path.join(fp_dir, sub_name)
+                            dst_p = os.path.join(extract_target, sub_name)
+                            if os.path.isdir(src_p):
+                                shutil.copytree(src_p, dst_p, dirs_exist_ok=True)
+                            elif os.path.isfile(src_p):
+                                shutil.copy2(src_p, dst_p)
+                    else:
+                        dest_id = int(cand.get("destination_id") or 0)
+                        dest_info = await _get_destination_row(db, dest_id) if dest_id > 0 else None
+                        if not dest_info:
+                            raise Exception(f"Không tìm thấy Destination #{dest_id}!")
+                        provider = get_provider(dest_info["storage_type"], dest_info["config"])
+                        src_rel = cand.get("remote_file_id") or fp_dir
+                        loop = asyncio.get_event_loop()
+                        for sub_dir in ("meta", "databases"):
+                            await loop.run_in_executor(
+                                None,
+                                lambda p=provider, sr=f"{src_rel}/{sub_dir}", dst=os.path.join(extract_target, sub_dir): p.download_directory(sr, dst, cgroup_cfg=cfg),
+                            )
+                        try:
+                            await loop.run_in_executor(
+                                None,
+                                lambda p=provider, sr=f"{src_rel}/manifest.json", dst=os.path.join(extract_target, "manifest.json"): p.download_file(sr, dst, cgroup_cfg=cfg),
+                            )
+                        except Exception:
+                            pass
+                    if not os.path.exists(os.path.join(extract_target, "manifest.json")) and not os.path.isdir(os.path.join(extract_target, "meta")):
+                        raise Exception(f"Thư mục sao lưu không nén #{cand['id']} bị thiếu hoặc trống!")
+                else:
+                    cand_archive = await _fetch_archive_for_single_row(db, cand, tmp_work)
+                    _safe_extract_archive(cand_archive, extract_target)
+                    target_archive = cand_archive
+                if idx_c > 0 and run_logger:
+                    run_logger.info(f"[{cand.get('domain_name_snap') or 'Website'}] Đã tự động fallback khôi phục từ bản sao #{cand['id']} ({cand.get('dest_name') or cand.get('storage_type')}, ↓ {cand.get('dest_dl_mbps') or 0} MB/s).")
+                bk_dict = cand
+                loaded_ok = True
+                break
+            except Exception as ce:
+                last_restore_err = ce
+                if run_logger and idx_c < len(candidates) - 1:
+                    run_logger.warn(f"Không thể đọc bản sao #{cand['id']} ({ce}), đang thử Destination dự phòng nhanh nhất...")
+        if not loaded_ok:
+            raise Exception(str(last_restore_err or "Không thể tải hoặc giải nén bản sao lưu từ bất kỳ Destination nào!"))
 
         is_v2 = os.path.exists(os.path.join(extract_target, "manifest.json"))
         restored_summary = []
@@ -1868,49 +2013,63 @@ async def restore_website_backup(
 
                 for idx, step_bk in enumerate(chain_rows):
                     if (step_bk.get("compression") or "").lower() == "uncompressed":
-                        fp_dir = step_bk.get("file_path") or ""
-                        if fp_dir and os.path.isdir(os.path.join(fp_dir, "files")):
-                            src_files = os.path.join(fp_dir, "files")
-                            if clean_paths:
-                                for cp_rel in clean_paths:
-                                    sp = os.path.join(src_files, cp_rel.lstrip("/"))
-                                    dp = os.path.join(doc_root, cp_rel.lstrip("/"))
-                                    if os.path.isdir(sp):
-                                        subprocess.run(["sudo", "mkdir", "-p", dp], check=False)
-                                        subprocess.run(["sudo", "rsync", "-a", f"{sp}/", f"{dp}/"], check=False)
-                                    elif os.path.isfile(sp):
-                                        subprocess.run(["sudo", "mkdir", "-p", os.path.dirname(dp)], check=False)
-                                        subprocess.run(["sudo", "cp", "-a", sp, dp], check=False)
-                            else:
-                                subprocess.run(["sudo", "rsync", "-a", f"{src_files}/", f"{doc_root}/"], check=False)
-                        else:
-                            d_id = int(step_bk.get("destination_id") or 0)
-                            d_info = await _get_destination_row(db, d_id) if d_id > 0 else None
-                            if d_info:
-                                prov = get_provider(d_info["storage_type"], d_info["config"])
-                                sr_root = step_bk.get("remote_file_id") or fp_dir
-                                loop = asyncio.get_event_loop()
-                                if clean_paths:
-                                    step_dl = os.path.join(tmp_work, f"uncomp_step_{idx}")
-                                    await loop.run_in_executor(
-                                        None,
-                                        lambda p=prov, sr=f"{sr_root}/files", dst=step_dl: p.download_directory(sr, dst, cgroup_cfg=cfg),
-                                    )
-                                    for cp_rel in clean_paths:
-                                        sp = os.path.join(step_dl, cp_rel.lstrip("/"))
-                                        dp = os.path.join(doc_root, cp_rel.lstrip("/"))
-                                        if os.path.isdir(sp):
-                                            subprocess.run(["sudo", "mkdir", "-p", dp], check=False)
-                                            subprocess.run(["sudo", "rsync", "-a", f"{sp}/", f"{dp}/"], check=False)
-                                        elif os.path.isfile(sp):
-                                            subprocess.run(["sudo", "mkdir", "-p", os.path.dirname(dp)], check=False)
-                                            subprocess.run(["sudo", "cp", "-a", sp, dp], check=False)
+                        step_cands = await _find_sibling_backup_copies(db, step_bk)
+                        step_done = False
+                        for sc in step_cands:
+                            if (sc.get("compression") or "").lower() != "uncompressed":
+                                continue
+                            try:
+                                fp_dir = sc.get("file_path") or ""
+                                if fp_dir and os.path.isdir(os.path.join(fp_dir, "files")):
+                                    src_files = os.path.join(fp_dir, "files")
+                                    if clean_paths:
+                                        for cp_rel in clean_paths:
+                                            sp = os.path.join(src_files, cp_rel.lstrip("/"))
+                                            dp = os.path.join(doc_root, cp_rel.lstrip("/"))
+                                            if os.path.isdir(sp):
+                                                subprocess.run(["sudo", "mkdir", "-p", dp], check=False)
+                                                subprocess.run(["sudo", "rsync", "-a", f"{sp}/", f"{dp}/"], check=False)
+                                            elif os.path.isfile(sp):
+                                                subprocess.run(["sudo", "mkdir", "-p", os.path.dirname(dp)], check=False)
+                                                subprocess.run(["sudo", "cp", "-a", sp, dp], check=False)
+                                    else:
+                                        subprocess.run(["sudo", "rsync", "-a", f"{src_files}/", f"{doc_root}/"], check=False)
+                                    step_done = True
+                                    break
                                 else:
-                                    await loop.run_in_executor(
-                                        None,
-                                        lambda p=prov, sr=f"{sr_root}/files", dst=doc_root: p.download_directory(sr, dst, cgroup_cfg=cfg),
-                                    )
-                        continue
+                                    d_id = int(sc.get("destination_id") or 0)
+                                    d_info = await _get_destination_row(db, d_id) if d_id > 0 else None
+                                    if d_info:
+                                        prov = get_provider(d_info["storage_type"], d_info["config"])
+                                        sr_root = sc.get("remote_file_id") or fp_dir
+                                        loop = asyncio.get_event_loop()
+                                        if clean_paths:
+                                            step_dl = os.path.join(tmp_work, f"uncomp_step_{idx}")
+                                            await loop.run_in_executor(
+                                                None,
+                                                lambda p=prov, sr=f"{sr_root}/files", dst=step_dl: p.download_directory(sr, dst, cgroup_cfg=cfg),
+                                            )
+                                            for cp_rel in clean_paths:
+                                                sp = os.path.join(step_dl, cp_rel.lstrip("/"))
+                                                dp = os.path.join(doc_root, cp_rel.lstrip("/"))
+                                                if os.path.isdir(sp):
+                                                    subprocess.run(["sudo", "mkdir", "-p", dp], check=False)
+                                                    subprocess.run(["sudo", "rsync", "-a", f"{sp}/", f"{dp}/"], check=False)
+                                                elif os.path.isfile(sp):
+                                                    subprocess.run(["sudo", "mkdir", "-p", os.path.dirname(dp)], check=False)
+                                                    subprocess.run(["sudo", "cp", "-a", sp, dp], check=False)
+                                        else:
+                                            await loop.run_in_executor(
+                                                None,
+                                                lambda p=prov, sr=f"{sr_root}/files", dst=doc_root: p.download_directory(sr, dst, cgroup_cfg=cfg),
+                                            )
+                                        step_done = True
+                                        break
+                            except Exception as se:
+                                if run_logger:
+                                    run_logger.warn(f"Khôi phục thư mục từ bản sao #{sc['id']} thất bại ({se}), thử bản dự phòng...")
+                        if step_done:
+                            continue
 
                     step_files_tar = None
                     step_algo = "gzip"
@@ -1923,7 +2082,7 @@ async def restore_website_backup(
                                 step_algo = cand_algo
                                 break
                     else:
-                        step_arch = await _ensure_archive_available(db, step_bk, tmp_work)
+                        step_arch = await _ensure_archive_available(db, step_bk, tmp_work, run_logger=run_logger)
                         step_dir = os.path.join(tmp_work, f"step_{idx}")
                         os.makedirs(step_dir, exist_ok=True)
                         if zipfile.is_zipfile(step_arch):
