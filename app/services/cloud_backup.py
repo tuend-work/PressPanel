@@ -538,17 +538,22 @@ async def create_website_backup(
     step_cb=None,
     run_logger: Optional[RunLogger] = None,
     cancel_event: Optional[asyncio.Event] = None,
+    standalone_full: bool = False,
 ) -> Dict[str, Any]:
     """
     Tạo bản sao lưu toàn diện cho 1 Website (Hỗ trợ Full & Incremental lũy tiến, Multi-Destination, cgroupv2).
     """
     ensure_backup_dir()
-    backup_mode = (backup_mode or "full").strip().lower()
-    if backup_mode not in ("full", "incremental"):
+    if standalone_full:
         backup_mode = "full"
-    max_inc = int(max_incremental_versions or 0)
-    if max_inc > 0:
-        max_inc = min(100, max_inc)
+        max_inc = 0
+    else:
+        backup_mode = (backup_mode or "full").strip().lower()
+        if backup_mode not in ("full", "incremental"):
+            backup_mode = "full"
+        max_inc = int(max_incremental_versions or 0)
+        if max_inc > 0:
+            max_inc = min(100, max_inc)
 
     comp_set = set(str(c).strip().lower() for c in (components or ["all"]) if c)
     if "all" in comp_set or not comp_set:
@@ -621,12 +626,12 @@ async def create_website_backup(
 
         # Xác định Full hay Incremental dựa trên chuỗi hiện tại & max_incremental_versions
         actual_type = "full"
-        chain_id = f"dom{domain_id}_{timestamp}"
+        chain_id = "" if standalone_full else f"dom{domain_id}_{timestamp}"
         parent_backup_id = None
         inc_index = 0
         base_snar_path = None
 
-        if backup_mode == "incremental":
+        if not standalone_full and backup_mode == "incremental":
             c_last = await db.execute(
                 """
                 SELECT id, chain_id, parent_backup_id, inc_index, backup_type
@@ -648,10 +653,14 @@ async def create_website_backup(
                     parent_backup_id = last_bk["parent_backup_id"] or last_bk["id"]
                     base_snar_path = cand_snar
 
-        # Gom toàn bộ bản Full và các bản Lũy tiến của chuỗi vào chung 1 thư mục full_{chain_ts}
-        chain_ts = chain_id.split("_", 1)[1] if "_" in chain_id else timestamp
-        chain_folder_name = f"full_{chain_ts}"
-        rel_subfolder = f"{host_ip_dir}/{domain_name}/{chain_folder_name}"
+        # Gom toàn bộ bản Full và các bản Lũy tiến của chuỗi vào chung 1 thư mục full_{chain_ts};
+        # bản tạo thủ công (standalone_full) lưu riêng vào manual_{timestamp}
+        if standalone_full:
+            rel_subfolder = f"{host_ip_dir}/{domain_name}/manual_{timestamp}"
+        else:
+            chain_ts = chain_id.split("_", 1)[1] if "_" in chain_id else timestamp
+            chain_folder_name = f"full_{chain_ts}"
+            rel_subfolder = f"{host_ip_dir}/{domain_name}/{chain_folder_name}"
 
         # Chuẩn bị cấu hình thuật toán nén mặc định (từng Destination có thể ghi đè)
         default_comp_algo = (cfg.get("compression") or "gzip").lower()
@@ -710,10 +719,14 @@ async def create_website_backup(
         os.makedirs(ssl_dir, exist_ok=True)
         os.makedirs(db_dir, exist_ok=True)
 
-        snar_final_path = os.path.join(SNAR_DIR, f"{chain_id}.snar")
-        snar_tmp_path = os.path.join(stage_dir, f"{chain_id}.snar")
-        if base_snar_path and os.path.exists(base_snar_path):
-            shutil.copy2(base_snar_path, snar_tmp_path)
+        if standalone_full:
+            snar_final_path = ""
+            snar_tmp_path = ""
+        else:
+            snar_final_path = os.path.join(SNAR_DIR, f"{chain_id}.snar")
+            snar_tmp_path = os.path.join(stage_dir, f"{chain_id}.snar")
+            if base_snar_path and os.path.exists(base_snar_path):
+                shutil.copy2(base_snar_path, snar_tmp_path)
 
         try:
             # 1. Cấu hình gói (Package & Resource Limits)
@@ -1044,11 +1057,10 @@ async def create_website_backup(
                             run_logger.info(f"[{domain_name}] Nén Files (zip): {round(files_size_bytes / (1024*1024), 2)} MB")
                     else:
                         exclude_args = [f"--exclude={p}" for p in excl_patterns]
-                        tar_base = [
-                            "sudo", "tar",
-                            f"--listed-incremental={snar_tmp_path}",
-                            *exclude_args,
-                        ]
+                        tar_base = ["sudo", "tar"]
+                        if snar_tmp_path:
+                            tar_base.append(f"--listed-incremental={snar_tmp_path}")
+                        tar_base.extend(exclude_args)
                         if c_algo == "pigz":
                             tar_base.extend(["-I", f"pigz -{c_lvl}"])
                         elif c_algo == "zstd":
@@ -1121,7 +1133,7 @@ async def create_website_backup(
                     subprocess.run(["sudo", "chmod", "640", arch_path], check=False)
 
                 f_size = os.path.getsize(arch_path) if os.path.exists(arch_path) else 0
-                if os.path.exists(snar_tmp_path):
+                if snar_tmp_path and snar_final_path and os.path.exists(snar_tmp_path):
                     subprocess.run(["sudo", "cp", "-f", snar_tmp_path, snar_final_path], check=False)
                     subprocess.run(["sudo", "chown", "presspanel:presspanel", snar_final_path], check=False)
 
@@ -2212,10 +2224,10 @@ async def enforce_retention(domain_id: int, retention_count: int):
     try:
         cur = await db.execute(
             """
-            SELECT DISTINCT COALESCE(chain_id, CAST(id AS TEXT)) as cid, MAX(id) as latest_id
+            SELECT DISTINCT chain_id as cid, MAX(id) as latest_id
             FROM backups
-            WHERE domain_id = ? AND status = 'success'
-            GROUP BY COALESCE(chain_id, CAST(id AS TEXT))
+            WHERE domain_id = ? AND status = 'success' AND chain_id IS NOT NULL AND chain_id != ''
+            GROUP BY chain_id
             ORDER BY latest_id DESC
             """,
             (domain_id,),

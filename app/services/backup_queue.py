@@ -167,6 +167,7 @@ async def _execute_queue_items(run_id: int, item_ids: List[int]):
                         step_cb=_step_cb,
                         run_logger=run_logger,
                         cancel_event=cancel_ev,
+                        standalone_full=bool(payload.get("standalone_full", False)),
                     )
                     if res.get("status") == "ok" and payload.get("retention_count"):
                         try:
@@ -523,8 +524,9 @@ async def enqueue_manual_backup(
         "action": "backup",
         "payload": {
             "user_id": user_id,
-            "backup_mode": backup_mode,
-            "max_incremental_versions": max_incremental_versions,
+            "backup_mode": "full",
+            "max_incremental_versions": 0,
+            "standalone_full": True,
             "components": components or ["all"],
             "keep_local_copy": keep_local_copy,
             "created_by_role": created_by_role,
@@ -562,8 +564,9 @@ async def enqueue_manual_backup_batch(
             "action": "backup",
             "payload": {
                 "user_id": int(d["user_id"]),
-                "backup_mode": backup_mode,
-                "max_incremental_versions": max_incremental_versions,
+                "backup_mode": "full",
+                "max_incremental_versions": 0,
+                "standalone_full": True,
                 "components": components or ["all"],
                 "keep_local_copy": keep_local_copy,
                 "created_by_role": created_by_role,

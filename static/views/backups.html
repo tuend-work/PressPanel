@@ -726,26 +726,17 @@
                                 <button @click="showCreateBackupModal = false" class="text-slate-400 hover:text-white text-base">✕</button>
                             </div>
                             <div class="p-4 overflow-y-auto space-y-3 flex-1">
-                                <div class="grid grid-cols-2 gap-3">
-                                    <div>
-                                        <label class="text-slate-300 font-medium block mb-1">Phạm Vi Đối Tượng:</label>
-                                        <div v-if="isWebUser" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-sky-300 font-mono truncate">
-                                            🌐 {{ currentUser.domain_name }}
-                                        </div>
-                                        <select v-else v-model="newBackupForm.target_type" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs">
-                                            <option value="all">{{ currentUser.role === 'admin' ? 'Tất cả Websites' : 'Tất cả Websites của tôi' }}</option>
-                                            <option v-if="currentUser.role === 'admin'" value="hosting_user">Theo Hosting User</option>
-                                            <option value="selected_domains">Chọn từng Website</option>
-                                            <option value="exclude_domains">Tất cả trừ Website loại trừ</option>
-                                        </select>
+                                <div>
+                                    <label class="text-slate-300 font-medium block mb-1">Phạm Vi Đối Tượng:</label>
+                                    <div v-if="isWebUser" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-sky-300 font-mono truncate">
+                                        🌐 {{ currentUser.domain_name }}
                                     </div>
-                                    <div>
-                                        <label class="text-slate-300 font-medium block mb-1">Chế Độ Sao Lưu:</label>
-                                        <select v-model="newBackupForm.backup_mode" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs">
-                                            <option value="full">Full Backup (Toàn bộ)</option>
-                                            <option value="incremental">Incremental (Lũy tiến)</option>
-                                        </select>
-                                    </div>
+                                    <select v-else v-model="newBackupForm.target_type" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs">
+                                        <option value="all">{{ currentUser.role === 'admin' ? 'Tất cả Websites' : 'Tất cả Websites của tôi' }}</option>
+                                        <option v-if="currentUser.role === 'admin'" value="hosting_user">Theo Hosting User</option>
+                                        <option value="selected_domains">Chọn từng Website</option>
+                                        <option value="exclude_domains">Tất cả trừ Website loại trừ</option>
+                                    </select>
                                 </div>
 
                                 <div v-if="newBackupForm.target_type === 'hosting_user' && currentUser.role === 'admin'" class="bg-canvas p-2.5 rounded-lg border border-default max-h-32 overflow-y-auto space-y-1">
@@ -770,8 +761,8 @@
                                     </label>
                                 </div>
 
-                                <div v-if="newBackupForm.backup_mode === 'incremental'" class="p-2.5 rounded-lg bg-violet-950/25 border border-violet-500/30 text-[11px] text-violet-200">
-                                    Tạo mốc lũy tiến kế tiếp dựa trên bản Full gần nhất (nếu chưa có bản Full sẽ tự tạo bản Full đầu tiên).
+                                <div class="p-2.5 rounded-lg bg-blue-950/25 border border-blue-500/30 text-[11px] text-blue-200">
+                                    Bản sao lưu thủ công luôn tạo <b>Full Backup</b> độc lập một lần, tách biệt hoàn toàn khỏi chuỗi lũy tiến của Backup Job.
                                 </div>
                                 <div>
                                     <div class="flex items-center justify-between mb-1">

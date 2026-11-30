@@ -890,13 +890,12 @@ async def create_backup(req: BackupCreateReq, current_user: dict = Depends(get_c
     if not domains_list:
         raise HTTPException(status_code=400, detail="Không có website nào khớp với phạm vi đối tượng đã chọn!")
 
-    bmode = (req.backup_mode or "full").strip().lower()
     q_res = await enqueue_manual_backup_batch(
         domains_list=domains_list,
         created_by_user_id=current_user["id"],
         created_by_role="admin" if is_admin else "user",
         destination_ids=dest_ids,
-        backup_mode=bmode,
+        backup_mode="full",
         max_incremental_versions=0,
         components=req.components or ["all"],
         keep_local_copy=req.keep_local_copy if is_admin else False,
