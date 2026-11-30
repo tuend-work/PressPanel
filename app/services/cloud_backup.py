@@ -679,6 +679,7 @@ async def create_website_backup(
         temp_base = cfg.get("temp_dir") or "/tmp"
         os.makedirs(temp_base, exist_ok=True)
         stage_dir = tempfile.mkdtemp(prefix=f"pp_bk_{domain_id}_", dir=temp_base)
+        out_tmp_dir = tempfile.mkdtemp(prefix=f"pp_bk_out_{domain_id}_", dir=temp_base)
         local_archive = os.path.join(stage_dir, backup_filename)
 
         # Tạo bản ghi trạng thái 'running'
@@ -696,7 +697,7 @@ async def create_website_backup(
                 owner_uid, domain_id, actual_type, chain_id, parent_backup_id, inc_index,
                 primary_dest_id, created_by_role,
                 domain_name, isolated_user, owner_uid, owner_username,
-                queue_run_id, comp_algo, now_str,
+                queue_run_id, default_comp_algo, now_str,
             ),
         )
         backup_id = cursor.lastrowid
@@ -1077,7 +1078,7 @@ async def create_website_backup(
                     pack_items.append(files_tar_name)
                 arch_ext = "zip" if c_algo == "zip" else ("tar.zst" if c_algo == "zstd" else "tar.gz")
                 arch_name = f"backup_{domain_name}_{tag}_{timestamp}.{arch_ext}"
-                arch_path = os.path.join(tmp_work, f"{c_algo}_{c_lvl}_{arch_name}")
+                arch_path = os.path.join(out_tmp_dir, f"{c_algo}_{c_lvl}_{arch_name}")
                 if c_algo == "zip":
                     if shutil.which("zip"):
                         pack_zip_cmd = build_cgroup_cmd(["sudo", "zip", "-r", f"-{c_lvl}", "-q", arch_path, "manifest.json", "meta", "databases"], cfg)
@@ -1440,7 +1441,7 @@ async def create_website_backup(
                     pass
             return {"status": "error", "message": f"Sao lưu thất bại: {str(e)}"}
         finally:
-            subprocess.run(["sudo", "rm", "-rf", stage_dir], check=False)
+            subprocess.run(["sudo", "rm", "-rf", stage_dir, out_tmp_dir], check=False)
     finally:
         await db.close()
 
