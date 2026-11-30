@@ -11360,7 +11360,26 @@ if ($host ~* ^www\\.(.*)$) {
                     try {
                         const res = await api('/backups/accounts');
                         if (res && res.status === 'ok') {
-                            backupAccounts.value = res.accounts || [];
+                            const accs = res.accounts || [];
+                            accs.forEach(acc => {
+                                (acc.backups || []).forEach(b => {
+                                    if (!Array.isArray(b.copies) || b.copies.length === 0) {
+                                        b.copies = [{
+                                            backup_id: b.id,
+                                            destination_id: b.destination_id || 0,
+                                            destination_name: b.destination_name || 'Local Server',
+                                            storage_type: b.storage_type || 'local',
+                                            compression: b.compression || 'pigz',
+                                            file_size_mb: b.file_size_mb || 0,
+                                            file_name: b.file_name || ''
+                                        }];
+                                    }
+                                    if (!b.selected_copy_id) {
+                                        b.selected_copy_id = b.copies[0].backup_id;
+                                    }
+                                });
+                            });
+                            backupAccounts.value = accs;
                         }
                     } catch (e) {
                         console.error('Lỗi tải backup accounts:', e);
@@ -11791,10 +11810,6 @@ if ($host ~* ^www\\.(.*)$) {
                     }
                 };
 
-                const showDownloadSourceModal = ref(false);
-                const downloadSourceBackup = ref(null);
-                const downloadSourceCopies = ref([]);
-                const selectedDownloadBackupId = ref(null);
                 const downloadingBackup = ref(false);
 
                 const _triggerBackupDownload = async (backupId, fallbackFileName) => {
@@ -11827,22 +11842,13 @@ if ($host ~* ^www\\.(.*)$) {
                 };
 
                 const downloadBackupFile = async (backup) => {
-                    if (backup && Array.isArray(backup.copies) && backup.copies.length > 1) {
-                        downloadSourceBackup.value = backup;
-                        downloadSourceCopies.value = backup.copies;
-                        selectedDownloadBackupId.value = backup.copies[0].backup_id;
-                        showDownloadSourceModal.value = true;
-                        return;
-                    }
-                    await _triggerBackupDownload(backup.id, backup.file_name);
-                };
-
-                const confirmDownloadFromSource = async () => {
-                    const cp = (downloadSourceCopies.value || []).find(c => c.backup_id === selectedDownloadBackupId.value)
-                        || (downloadSourceCopies.value || [])[0];
-                    if (!cp) return;
-                    await _triggerBackupDownload(cp.backup_id, cp.file_name);
-                    showDownloadSourceModal.value = false;
+                    const copies = (backup && Array.isArray(backup.copies) && backup.copies.length > 0) ? backup.copies : null;
+                    const chosen = copies
+                        ? (copies.find(c => c.backup_id === backup.selected_copy_id) || copies[0])
+                        : null;
+                    const targetId = chosen ? chosen.backup_id : backup.id;
+                    const targetFn = (chosen && chosen.file_name) ? chosen.file_name : backup.file_name;
+                    await _triggerBackupDownload(targetId, targetFn);
                 };
 
                 const getDestIcon = (stype) => {
@@ -11980,7 +11986,7 @@ if ($host ~* ^www\\.(.*)$) {
                             file_size_mb: backup.file_size_mb || 0
                         }];
                     restoreCopies.value = copies;
-                    selectedRestoreBackupId.value = copies[0].backup_id;
+                    selectedRestoreBackupId.value = backup.selected_copy_id || copies[0].backup_id;
                     restoreTargetBackup.value = backup;
                     restoreManifest.value = backup.manifest || null;
                     restoreChainSteps.value = [];
@@ -13280,7 +13286,7 @@ if ($host ~* ^www\\.(.*)$) {
                     toggleAllCurrentBackupItems, getDomainBackups, getDomainBackupCount, openChooseBackupModal,
                     editBackupNote, toggleBackupLock, restoreSelectedBackupItems,
                     newBackupForm, openCreateBackupModal, fetchBackups, submitCreateBackup, handleDeleteBackup,
-                    downloadBackupFile, showDownloadSourceModal, downloadSourceBackup, downloadSourceCopies, selectedDownloadBackupId, downloadingBackup, confirmDownloadFromSource,
+                    downloadBackupFile, downloadingBackup,
                     showRestoreModal, loadingRestoreManifest, restoringBackup, restoreTargetBackup,
                     restoreCopies, selectedRestoreBackupId, switchRestoreCopy, getDestIcon, formatCompressionLabel,
                     restoreManifest, restoreChainSteps, restoreBrowsePath, restoreBrowseEntries, restoreBrowseSegments,

@@ -166,16 +166,19 @@
                                                                             <span v-else class="px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-300 border border-blue-500/30 font-bold">FULL</span>
                                                                         </td>
                                                                         <td class="py-2 px-3">
-                                                                            <div class="flex flex-wrap items-center gap-1.5">
-                                                                                <div v-for="cp in (b.copies && b.copies.length ? b.copies : [{ backup_id: b.id, destination_name: b.destination_name, storage_type: b.storage_type, compression: b.compression || 'pigz', file_size_mb: b.file_size_mb }])"
-                                                                                    :key="cp.backup_id"
-                                                                                    class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-canvas border border-default text-[10.5px]"
-                                                                                    :title="cp.destination_name + ' (' + cp.storage_type + ') · ' + formatCompressionLabel(cp.compression) + ' · ' + cp.file_size_mb + ' MB'">
-                                                                                    <span :title="cp.storage_type">{{ getDestIcon(cp.storage_type) }}</span>
-                                                                                    <span class="text-sky-300 font-medium max-w-[150px] truncate">{{ cp.destination_name }}</span>
-                                                                                    <span class="px-1 py-0.2 rounded bg-surface-subtle text-slate-300 border border-default font-mono text-[9.5px]">{{ formatCompressionLabel(cp.compression) }}</span>
-                                                                                    <span class="font-mono font-semibold text-slate-200">{{ cp.file_size_mb }} MB</span>
-                                                                                </div>
+                                                                            <div class="flex items-center gap-1.5">
+                                                                                <select v-model="b.selected_copy_id"
+                                                                                    class="max-w-[340px] w-full px-2.5 py-1 rounded-md bg-canvas border border-default text-slate-200 text-[11px] font-mono cursor-pointer focus:border-sky-500 outline-none">
+                                                                                    <option v-for="cp in (b.copies && b.copies.length ? b.copies : [{ backup_id: b.id, destination_name: b.destination_name, storage_type: b.storage_type, compression: b.compression || 'pigz', file_size_mb: b.file_size_mb }])"
+                                                                                        :key="cp.backup_id" :value="cp.backup_id">
+                                                                                        {{ getDestIcon(cp.storage_type) }} {{ cp.destination_name }} · {{ formatCompressionLabel(cp.compression) }} · {{ cp.file_size_mb }} MB
+                                                                                    </option>
+                                                                                </select>
+                                                                                <span v-if="b.copies && b.copies.length > 1"
+                                                                                    class="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 text-[10px] font-bold shrink-0"
+                                                                                    :title="b.copies.length + ' Destinations'">
+                                                                                    {{ b.copies.length }} kho
+                                                                                </span>
                                                                             </div>
                                                                         </td>
                                                                         <td class="py-2 px-3 text-center whitespace-nowrap">
@@ -1042,50 +1045,6 @@
                                 <button type="button" @click="submitGranularRestore" :disabled="restoringBackup || loadingRestoreManifest"
                                     class="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold shadow-sm disabled:opacity-60">
                                     {{ restoringBackup ? 'Đang Đưa Vào Queue...' : 'Bắt Đầu Khôi Phục' }}
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- ========================================== -->
-                    <!-- MODAL 2B: CHỌN NGUỒN DESTINATION KHI TẢI   -->
-                    <!-- ========================================== -->
-                    <div v-if="showDownloadSourceModal" class="fixed inset-0 z-modal flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
-                        <div class="bg-surface rounded-xl border border-default w-full max-w-md shadow-2xl text-xs">
-                            <div class="flex items-center justify-between border-b border-default p-4">
-                                <div>
-                                    <h3 class="text-sm font-bold text-white">⬇️ Tải Bản Sao Lưu</h3>
-                                    <p class="text-[11px] text-slate-400 mt-0.5" v-if="downloadSourceBackup">
-                                        Website: <b class="text-sky-400">{{ downloadSourceBackup.domain_name }}</b> ·
-                                        <span class="text-slate-300">{{ downloadSourceBackup.created_at }}</span>
-                                    </p>
-                                </div>
-                                <button @click="showDownloadSourceModal = false" class="text-slate-400 hover:text-white text-base">✕</button>
-                            </div>
-                            <div class="p-4 space-y-2.5">
-                                <label class="font-bold text-sky-200 block">Chọn Destination nguồn để tải xuống:</label>
-                                <div class="space-y-2 max-h-64 overflow-y-auto">
-                                    <label v-for="cp in downloadSourceCopies" :key="cp.backup_id"
-                                        @click="selectedDownloadBackupId = cp.backup_id"
-                                        :class="selectedDownloadBackupId === cp.backup_id ? 'border-sky-400 bg-sky-500/15 text-white' : 'border-default bg-canvas text-slate-300 hover:border-slate-500'"
-                                        class="flex items-center justify-between gap-2 p-2.5 rounded-lg border cursor-pointer transition">
-                                        <div class="flex items-center gap-2 min-w-0">
-                                            <input type="radio" name="downloadCopy" :value="cp.backup_id" v-model="selectedDownloadBackupId" class="accent-sky-400 shrink-0">
-                                            <span class="text-sm shrink-0">{{ getDestIcon(cp.storage_type) }}</span>
-                                            <div class="min-w-0">
-                                                <div class="font-semibold truncate">{{ cp.destination_name }}</div>
-                                                <div class="text-[10px] text-slate-400">{{ formatCompressionLabel(cp.compression) }}</div>
-                                            </div>
-                                        </div>
-                                        <span class="font-mono font-semibold text-sky-300 shrink-0">{{ cp.file_size_mb }} MB</span>
-                                    </label>
-                                </div>
-                            </div>
-                            <div class="flex items-center justify-end gap-2 p-4 border-t border-default">
-                                <button type="button" @click="showDownloadSourceModal = false" class="px-3.5 py-1.5 rounded-lg bg-surface text-slate-300 font-medium">Hủy</button>
-                                <button type="button" @click="confirmDownloadFromSource" :disabled="downloadingBackup"
-                                    class="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold shadow-sm disabled:opacity-60">
-                                    {{ downloadingBackup ? 'Đang Tải...' : 'Tải Xuống' }}
                                 </button>
                             </div>
                         </div>
