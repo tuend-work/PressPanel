@@ -77,7 +77,7 @@ def _sanitize_settings(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     cfg["nice_level"] = max(-20, min(19, int(raw.get("nice_level", cfg["nice_level"]) or 10)))
 
     comp = str(raw.get("compression", cfg["compression"]) or "gzip").strip().lower()
-    cfg["compression"] = comp if comp in ("gzip", "pigz", "zstd", "none") else "gzip"
+    cfg["compression"] = comp if comp in ("uncompressed", "zip", "pigz", "gzip", "zstd", "none") else "gzip"
     cfg["compression_level"] = max(1, min(9, int(raw.get("compression_level", cfg["compression_level"]) or 6)))
     cfg["concurrency"] = max(1, min(4, int(raw.get("concurrency", cfg["concurrency"]) or 1)))
     cfg["rclone_bwlimit"] = str(raw.get("rclone_bwlimit", "") or "").strip()
@@ -165,6 +165,9 @@ def get_available_tools() -> Dict[str, Any]:
         "gzip": bool(shutil.which("gzip")),
         "pigz": bool(shutil.which("pigz")),
         "zstd": bool(shutil.which("zstd")),
+        "zip": bool(shutil.which("zip")),
+        "unzip": bool(shutil.which("unzip")),
+        "rsync": bool(shutil.which("rsync")),
         "rclone": bool(rclone_bin),
         "rclone_version": rclone_ver,
         "systemd_run": os.path.exists("/usr/bin/systemd-run") or bool(shutil.which("systemd-run")),

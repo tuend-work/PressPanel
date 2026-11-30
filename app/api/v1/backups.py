@@ -697,49 +697,81 @@ async def browse_backup_files(
 
             return {"status": "ok", "path": subpath, "entries": []}
 
-        # Cache tạm files.tar.gz cho mục đích duyệt để tránh giải nén lại nhiều lần
+        # Cache tạm files archive cho mục đích duyệt để tránh giải nén lại nhiều lần
+        import zipfile
+        from app.services.cloud_backup import _is_zstd_file
+
         cache_dir = os.path.join(tempfile.gettempdir(), f"pp_browse_{backup_id}")
         os.makedirs(cache_dir, exist_ok=True)
-        files_tar = os.path.join(cache_dir, "files.tar.gz")
+        files_zip = os.path.join(cache_dir, "files.zip")
+        files_zst = os.path.join(cache_dir, "files.tar.zst")
+        files_gz = os.path.join(cache_dir, "files.tar.gz")
+        files_plain = os.path.join(cache_dir, "files.tar")
 
-        if not os.path.exists(files_tar):
+        if not any(os.path.exists(p) for p in (files_zip, files_zst, files_gz, files_plain)):
             arch_path = await _ensure_archive_available(db, b_dict, cache_dir)
-            subprocess.run(["tar", "-xf", arch_path, "-C", cache_dir, "files.tar.gz"], check=False)
-
-        target_tar = files_tar if os.path.exists(files_tar) else (b_dict.get("file_path") or "")
-        if not target_tar or not os.path.exists(target_tar):
-            return {"status": "ok", "path": subpath, "entries": []}
+            if zipfile.is_zipfile(arch_path):
+                try:
+                    with zipfile.ZipFile(arch_path, "r") as zf:
+                        if "files.zip" in zf.namelist():
+                            zf.extract("files.zip", path=cache_dir)
+                except Exception:
+                    pass
+            elif _is_zstd_file(arch_path):
+                subprocess.run(["tar", "-I", "zstd -d", "-xf", arch_path, "-C", cache_dir, "files.tar.zst"], stderr=subprocess.DEVNULL, check=False)
+            else:
+                for cand in ("files.tar.gz", "files.tar.zst", "files.tar"):
+                    subprocess.run(["tar", "-xf", arch_path, "-C", cache_dir, cand], stderr=subprocess.DEVNULL, check=False)
+                    if os.path.exists(os.path.join(cache_dir, cand)):
+                        break
 
         prefix = f"{subpath}/" if subpath else ""
         seen: Dict[str, Dict[str, Any]] = {}
-        with tarfile.open(target_tar, "r:gz") as tf:
-            for m in tf.getmembers():
-                mname = m.name.lstrip("./").rstrip("/")
-                if not mname or mname == ".":
-                    continue
-                if prefix:
-                    if not mname.startswith(prefix):
-                        continue
-                    rel = mname[len(prefix):]
-                else:
-                    rel = mname
-                if not rel:
-                    continue
-                parts = rel.split("/", 1)
-                child_name = parts[0]
-                if not child_name or child_name in (".", ".."):
-                    continue
-                child_path = f"{prefix}{child_name}"
-                is_dir = (len(parts) > 1) or m.isdir()
-                if child_name not in seen:
-                    seen[child_name] = {
-                        "name": child_name,
-                        "path": child_path,
-                        "is_dir": is_dir,
-                        "size_bytes": 0 if is_dir else int(m.size or 0),
-                    }
-                elif is_dir:
-                    seen[child_name]["is_dir"] = True
+
+        def _add_member(raw_name: str, is_dir_flag: bool, size_val: int):
+            mname = raw_name.lstrip("./").rstrip("/")
+            if not mname or mname == ".":
+                return
+            if prefix:
+                if not mname.startswith(prefix):
+                    return
+                rel = mname[len(prefix):]
+            else:
+                rel = mname
+            if not rel:
+                return
+            parts = rel.split("/", 1)
+            child_name = parts[0]
+            if not child_name or child_name in (".", ".."):
+                return
+            child_path = f"{prefix}{child_name}"
+            is_dir = (len(parts) > 1) or is_dir_flag
+            if child_name not in seen:
+                seen[child_name] = {
+                    "name": child_name,
+                    "path": child_path,
+                    "is_dir": is_dir,
+                    "size_bytes": 0 if is_dir else int(size_val or 0),
+                }
+            elif is_dir:
+                seen[child_name]["is_dir"] = True
+
+        if os.path.exists(files_zip):
+            with zipfile.ZipFile(files_zip, "r") as zf:
+                for zi in zf.infolist():
+                    _add_member(zi.filename, zi.is_dir(), zi.file_size)
+        elif os.path.exists(files_zst):
+            r_ls = subprocess.run(["tar", "-I", "zstd -d", "-tf", files_zst], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, check=False)
+            for line in (r_ls.stdout or "").splitlines():
+                _add_member(line, line.endswith("/"), 0)
+        else:
+            target_tar = files_gz if os.path.exists(files_gz) else (files_plain if os.path.exists(files_plain) else (b_dict.get("file_path") or ""))
+            if not target_tar or not os.path.exists(target_tar):
+                return {"status": "ok", "path": subpath, "entries": []}
+            t_mode = "r:gz" if target_tar.endswith(".gz") else "r:*"
+            with tarfile.open(target_tar, t_mode) as tf:
+                for m in tf.getmembers():
+                    _add_member(m.name, m.isdir(), m.size)
 
         entries = sorted(seen.values(), key=lambda x: (not x["is_dir"], x["name"].lower()))
         return {"status": "ok", "path": subpath, "entries": entries[:300]}
@@ -923,7 +955,10 @@ async def download_backup(backup_id: int, current_user: dict = Depends(get_curre
         if current_user.get("role") != "admin" and (b_dict.get("created_by_role") or "admin") == "admin":
             raise HTTPException(status_code=403, detail="Bản sao lưu hệ thống do Quản trị viên tạo chỉ có thể dùng để Khôi phục!")
         fp = b_dict.get("file_path") or ""
-        fname = os.path.basename(fp) if fp else f"backup_{b_dict['domain_name']}_{backup_id}.tar.gz"
+        comp_dl = (b_dict.get("compression") or "").lower()
+        dl_ext = "zip" if comp_dl == "zip" else ("tar.zst" if comp_dl == "zstd" else "tar.gz")
+        fname = os.path.basename(fp) if fp else f"backup_{b_dict['domain_name']}_{backup_id}.{dl_ext}"
+        dl_media = "application/zip" if fname.endswith(".zip") else ("application/zstd" if fname.endswith(".tar.zst") else "application/gzip")
 
         # Nếu là bản Incremental -> gom cả bản Full gốc và các bản Lũy tiến trước đó thành 1 gói .tar
         inc_idx = int(b_dict.get("inc_index") or 0)
@@ -1029,7 +1064,7 @@ async def download_backup(backup_id: int, current_user: dict = Depends(get_curre
             return FileResponse(dl_tar_path, filename=dl_tar_name, media_type="application/x-tar", background=BackgroundTask(_cleanup_uncomp))
 
         if fp and os.path.exists(fp):
-            return FileResponse(fp, filename=fname, media_type="application/gzip")
+            return FileResponse(fp, filename=fname, media_type=dl_media)
 
         tmp_dir = tempfile.mkdtemp(prefix="pp_dl_")
         dl_path = await _ensure_archive_available(db, b_dict, tmp_dir)
@@ -1038,7 +1073,7 @@ async def download_backup(backup_id: int, current_user: dict = Depends(get_curre
             import shutil
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
-        return FileResponse(dl_path, filename=fname, media_type="application/gzip", background=BackgroundTask(_cleanup))
+        return FileResponse(dl_path, filename=fname, media_type=dl_media, background=BackgroundTask(_cleanup))
     except HTTPException:
         raise
     except Exception as e:
@@ -1243,6 +1278,7 @@ async def list_destinations(current_user: dict = Depends(get_current_user)):
             "data": dests,
             "rclone_installed": tools["rclone"],
             "rclone_version": tools.get("rclone_version", ""),
+            "available_tools": tools,
         }
     finally:
         await db.close()
@@ -1361,9 +1397,9 @@ def _build_dest_config(req: DestinationCreateReq, existing_cfg: Optional[Dict[st
     if cfg_out is None:
         raise HTTPException(status_code=400, detail=f"Destination '{stype}' chưa được hỗ trợ!")
     cfg_out.pop("bwlimit", None)
-    comp = str((req.compression if req.compression is not None else ex.get("compression", "gzip")) or "gzip").strip().lower()
-    if comp not in ("gzip", "pigz", "zstd", "none", "uncompressed"):
-        comp = "gzip"
+    comp = str((req.compression if req.compression is not None else ex.get("compression", "uncompressed")) or "uncompressed").strip().lower()
+    if comp not in ("uncompressed", "zip", "pigz", "gzip", "zstd", "none"):
+        comp = "uncompressed"
     try:
         comp_lvl = max(1, min(9, int(req.compression_level if req.compression_level is not None else ex.get("compression_level", 6))))
     except Exception:

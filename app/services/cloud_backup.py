@@ -18,6 +18,7 @@ import json
 import socket
 import shutil
 import tarfile
+import zipfile
 import logging
 import datetime
 import tempfile
@@ -657,13 +658,15 @@ async def create_website_backup(
         default_comp_lvl = int(cfg.get("compression_level") or 6)
 
         def _resolve_comp(algo_raw: Any, lvl_raw: Any) -> tuple[str, int]:
-            algo = str(algo_raw or default_comp_algo or "gzip").strip().lower()
-            if algo not in ("gzip", "pigz", "zstd", "none", "uncompressed"):
-                algo = "gzip"
-            if algo == "pigz" and not shutil.which("pigz"):
+            algo = str(algo_raw or default_comp_algo or "pigz").strip().lower()
+            if algo not in ("uncompressed", "zip", "pigz", "gzip", "zstd", "none"):
+                algo = "pigz"
+            if algo == "gzip" and shutil.which("pigz"):
+                algo = "pigz"
+            elif algo == "pigz" and not shutil.which("pigz"):
                 algo = "gzip"
             elif algo == "zstd" and not shutil.which("zstd"):
-                algo = "gzip"
+                algo = "pigz" if shutil.which("pigz") else "gzip"
             try:
                 lvl = max(1, min(9, int(lvl_raw or default_comp_lvl or 6)))
             except Exception:
@@ -1000,7 +1003,7 @@ async def create_website_backup(
                     return archive_cache[cache_key]
 
                 await _notify_step(step_cb, f"Nén mã nguồn ({c_algo})", 45)
-                files_ext = "tar.zst" if c_algo == "zstd" else ("tar" if c_algo == "none" else "tar.gz")
+                files_ext = "zip" if c_algo == "zip" else ("tar.zst" if c_algo == "zstd" else ("tar" if c_algo == "none" else "tar.gz"))
                 files_tar_name = f"files.{files_ext}"
                 files_tar = os.path.join(stage_dir, files_tar_name)
                 files_available = False
@@ -1009,28 +1012,58 @@ async def create_website_backup(
                 if has_files_dir:
                     if cancel_event and cancel_event.is_set():
                         raise Exception("Tác vụ đã bị hủy bởi người dùng.")
-                    exclude_args = [f"--exclude={p}" for p in excl_patterns]
-                    tar_base = [
-                        "sudo", "tar",
-                        f"--listed-incremental={snar_tmp_path}",
-                        *exclude_args,
-                    ]
-                    if c_algo == "pigz":
-                        tar_base.extend(["-I", f"pigz -{c_lvl}"])
-                    elif c_algo == "zstd":
-                        tar_base.extend(["-I", f"zstd -{c_lvl} -T0"])
-                    elif c_algo == "gzip":
-                        tar_base.append("-z")
+                    if c_algo == "zip":
+                        if shutil.which("zip"):
+                            zip_excl: List[str] = []
+                            for p in excl_patterns:
+                                zip_excl.extend(["-x", p, "-x", f"{p}/*", "-x", f"*/{p}/*"])
+                            zip_cmd = build_cgroup_cmd(["sudo", "zip", "-r", "-y", f"-{c_lvl}", "-q", files_tar, "."] + zip_excl, cfg)
+                            res_zip = subprocess.run(zip_cmd, cwd=doc_root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=1800)
+                            if res_zip.returncode not in (0, 12, 18):
+                                raise Exception(f"Lỗi nén mã nguồn (.zip): {res_zip.stderr.decode(errors='ignore')[:300]}")
+                        else:
+                            import fnmatch
+                            with zipfile.ZipFile(files_tar, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=c_lvl) as zf:
+                                for root_d, dirs_d, files_d in os.walk(doc_root):
+                                    rel_root = os.path.relpath(root_d, doc_root)
+                                    dirs_d[:] = [d for d in dirs_d if not any(fnmatch.fnmatch(d, pat) or fnmatch.fnmatch(os.path.join(rel_root, d).lstrip("./"), pat) for pat in excl_patterns)]
+                                    for fn in files_d:
+                                        full_p = os.path.join(root_d, fn)
+                                        arc_p = os.path.relpath(full_p, doc_root).replace("\\", "/")
+                                        if any(fnmatch.fnmatch(fn, pat) or fnmatch.fnmatch(arc_p, pat) for pat in excl_patterns):
+                                            continue
+                                        try:
+                                            zf.write(full_p, arc_p)
+                                        except Exception:
+                                            pass
+                        subprocess.run(["sudo", "chmod", "644", files_tar], check=False)
+                        files_available = os.path.exists(files_tar)
+                        files_size_bytes = os.path.getsize(files_tar) if files_available else 0
+                        if run_logger:
+                            run_logger.info(f"[{domain_name}] Nén Files (zip): {round(files_size_bytes / (1024*1024), 2)} MB")
+                    else:
+                        exclude_args = [f"--exclude={p}" for p in excl_patterns]
+                        tar_base = [
+                            "sudo", "tar",
+                            f"--listed-incremental={snar_tmp_path}",
+                            *exclude_args,
+                        ]
+                        if c_algo == "pigz":
+                            tar_base.extend(["-I", f"pigz -{c_lvl}"])
+                        elif c_algo == "zstd":
+                            tar_base.extend(["-I", f"zstd -{c_lvl} -T0"])
+                        elif c_algo == "gzip":
+                            tar_base.append("-z")
 
-                    tar_cmd = build_cgroup_cmd(tar_base + ["-cf", files_tar, "-C", doc_root, "."], cfg)
-                    res_tar = subprocess.run(tar_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=1800)
-                    if res_tar.returncode not in (0, 1):
-                        raise Exception(f"Lỗi nén mã nguồn: {res_tar.stderr.decode(errors='ignore')[:300]}")
-                    subprocess.run(["sudo", "chmod", "644", files_tar], check=False)
-                    files_available = os.path.exists(files_tar)
-                    files_size_bytes = os.path.getsize(files_tar) if files_available else 0
-                    if run_logger:
-                        run_logger.info(f"[{domain_name}] Nén Files ({c_algo}): {round(files_size_bytes / (1024*1024), 2)} MB")
+                        tar_cmd = build_cgroup_cmd(tar_base + ["-cf", files_tar, "-C", doc_root, "."], cfg)
+                        res_tar = subprocess.run(tar_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=1800)
+                        if res_tar.returncode not in (0, 1):
+                            raise Exception(f"Lỗi nén mã nguồn: {res_tar.stderr.decode(errors='ignore')[:300]}")
+                        subprocess.run(["sudo", "chmod", "644", files_tar], check=False)
+                        files_available = os.path.exists(files_tar)
+                        files_size_bytes = os.path.getsize(files_tar) if files_available else 0
+                        if run_logger:
+                            run_logger.info(f"[{domain_name}] Nén Files ({c_algo}): {round(files_size_bytes / (1024*1024), 2)} MB")
 
                 # Cập nhật manifest với kích thước files archive
                 manifest["components"]["files"]["available"] = files_available
@@ -1042,15 +1075,46 @@ async def create_website_backup(
                 pack_items = ["manifest.json", "meta", "databases"]
                 if files_available:
                     pack_items.append(files_tar_name)
-                arch_name = f"backup_{domain_name}_{tag}_{timestamp}.tar.gz"
+                arch_ext = "zip" if c_algo == "zip" else ("tar.zst" if c_algo == "zstd" else "tar.gz")
+                arch_name = f"backup_{domain_name}_{tag}_{timestamp}.{arch_ext}"
                 arch_path = os.path.join(tmp_work, f"{c_algo}_{c_lvl}_{arch_name}")
-                pack_cmd = build_cgroup_cmd(
-                    ["sudo", "tar", "-cf", arch_path, "-C", stage_dir] + pack_items,
-                    cfg,
-                )
-                res_pack = subprocess.run(pack_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=900)
-                if res_pack.returncode != 0:
-                    raise Exception(f"Lỗi đóng gói snapshot: {res_pack.stderr.decode(errors='ignore')[:300]}")
+                if c_algo == "zip":
+                    if shutil.which("zip"):
+                        pack_zip_cmd = build_cgroup_cmd(["sudo", "zip", "-r", f"-{c_lvl}", "-q", arch_path, "manifest.json", "meta", "databases"], cfg)
+                        res_pack = subprocess.run(pack_zip_cmd, cwd=stage_dir, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=900)
+                        if res_pack.returncode != 0:
+                            raise Exception(f"Lỗi đóng gói snapshot (.zip): {res_pack.stderr.decode(errors='ignore')[:300]}")
+                        if files_available:
+                            res_pack2 = subprocess.run(
+                                build_cgroup_cmd(["sudo", "zip", "-0", "-q", arch_path, files_tar_name], cfg),
+                                cwd=stage_dir, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=900,
+                            )
+                            if res_pack2.returncode != 0:
+                                raise Exception(f"Lỗi thêm files.zip vào snapshot: {res_pack2.stderr.decode(errors='ignore')[:300]}")
+                    else:
+                        with zipfile.ZipFile(arch_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=c_lvl) as zout:
+                            for p_item in ["manifest.json", "meta", "databases"]:
+                                full_item = os.path.join(stage_dir, p_item)
+                                if os.path.isfile(full_item):
+                                    zout.write(full_item, p_item)
+                                elif os.path.isdir(full_item):
+                                    for r_d, _, f_d in os.walk(full_item):
+                                        for fn in f_d:
+                                            fp = os.path.join(r_d, fn)
+                                            zout.write(fp, os.path.relpath(fp, stage_dir).replace("\\", "/"))
+                            if files_available:
+                                zout.write(files_tar, files_tar_name, compress_type=zipfile.ZIP_STORED)
+                else:
+                    tar_pack_base = ["sudo", "tar"]
+                    if c_algo == "zstd":
+                        tar_pack_base.extend(["-I", "zstd -1 -T0"])
+                    pack_cmd = build_cgroup_cmd(
+                        tar_pack_base + ["-cf", arch_path, "-C", stage_dir] + pack_items,
+                        cfg,
+                    )
+                    res_pack = subprocess.run(pack_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=900)
+                    if res_pack.returncode != 0:
+                        raise Exception(f"Lỗi đóng gói snapshot: {res_pack.stderr.decode(errors='ignore')[:300]}")
                 if created_by_role != "admin":
                     subprocess.run(["sudo", "chown", f"{isolated_user}:{isolated_user}", arch_path], check=False)
                     subprocess.run(["sudo", "chmod", "640", arch_path], check=False)
@@ -1393,11 +1457,21 @@ async def _ensure_archive_available(db, backup_row: dict, tmp_dir: str) -> str:
         if not dest_info:
             raise Exception("Không tìm thấy cấu hình Destination để tải bản sao lưu!")
         provider = get_provider(dest_info["storage_type"], dest_info["config"])
-        local_dl = os.path.join(tmp_dir, f"dl_{backup_row['id']}.tar.gz")
+        comp_hint = (backup_row.get("compression") or "").lower()
+        dl_ext = ".zip" if (str(remote_id).endswith(".zip") or comp_hint == "zip") else (".tar.zst" if (str(remote_id).endswith(".tar.zst") or comp_hint == "zstd") else ".tar.gz")
+        local_dl = os.path.join(tmp_dir, f"dl_{backup_row['id']}{dl_ext}")
         loop = asyncio.get_event_loop()
         await loop.run_in_executor(None, provider.download_file, remote_id, local_dl)
         return local_dl
     raise Exception(f"Tệp sao lưu #{backup_row['id']} không tồn tại ở Local lẫn Cloud!")
+
+
+def _is_zstd_file(path: str) -> bool:
+    try:
+        with open(path, "rb") as f:
+            return f.read(4) == b"\x28\xb5\x2f\xfd"
+    except Exception:
+        return False
 
 
 def _safe_extract_tar(tar_path: str, dest_dir: str, is_gzip: bool = False):
@@ -1411,6 +1485,23 @@ def _safe_extract_tar(tar_path: str, dest_dir: str, is_gzip: bool = False):
             if not target_path.startswith(base_real + os.sep) and target_path != base_real:
                 raise Exception("Phát hiện đường dẫn không hợp lệ trong tệp sao lưu (Tar Slip)!")
         tf.extractall(path=dest_dir)
+
+
+def _safe_extract_archive(archive_path: str, dest_dir: str):
+    if zipfile.is_zipfile(archive_path):
+        base_real = os.path.realpath(dest_dir)
+        with zipfile.ZipFile(archive_path, "r") as zf:
+            for member in zf.infolist():
+                target_path = os.path.realpath(os.path.join(base_real, member.filename))
+                if not target_path.startswith(base_real + os.sep) and target_path != base_real:
+                    raise Exception("Phát hiện đường dẫn không hợp lệ trong tệp sao lưu (Zip Slip)!")
+            zf.extractall(path=dest_dir)
+    elif _is_zstd_file(archive_path):
+        r = subprocess.run(["tar", "-I", "zstd -d", "-xf", archive_path, "-C", dest_dir], stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+        if r.returncode != 0:
+            raise Exception(f"Lỗi giải nén snapshot .tar.zst: {r.stderr.decode(errors='ignore')[:300]}")
+    else:
+        _safe_extract_tar(archive_path, dest_dir)
 
 
 async def restore_website_backup(
@@ -1493,7 +1584,7 @@ async def restore_website_backup(
                     pass
         else:
             target_archive = await _ensure_archive_available(db, bk_dict, tmp_work)
-            _safe_extract_tar(target_archive, extract_target)
+            _safe_extract_archive(target_archive, extract_target)
 
         is_v2 = os.path.exists(os.path.join(extract_target, "manifest.json"))
         restored_summary = []
@@ -1784,8 +1875,9 @@ async def restore_website_backup(
 
                     step_files_tar = None
                     step_algo = "gzip"
+                    cands = [("files.zip", "zip"), ("files.tar.gz", "gzip"), ("files.tar.zst", "zstd"), ("files.tar", "none")]
                     if step_bk["id"] == bk_dict["id"]:
-                        for cand_fn, cand_algo in [("files.tar.gz", "gzip"), ("files.tar.zst", "zstd"), ("files.tar", "none")]:
+                        for cand_fn, cand_algo in cands:
                             cp = os.path.join(extract_target, cand_fn)
                             if os.path.exists(cp):
                                 step_files_tar = cp
@@ -1795,28 +1887,63 @@ async def restore_website_backup(
                         step_arch = await _ensure_archive_available(db, step_bk, tmp_work)
                         step_dir = os.path.join(tmp_work, f"step_{idx}")
                         os.makedirs(step_dir, exist_ok=True)
-                        for cand_fn, cand_algo in [("files.tar.gz", "gzip"), ("files.tar.zst", "zstd"), ("files.tar", "none")]:
-                            subprocess.run(["tar", "-xf", step_arch, "-C", step_dir, cand_fn], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
-                            cp = os.path.join(step_dir, cand_fn)
-                            if os.path.exists(cp):
-                                step_files_tar = cp
-                                step_algo = cand_algo
-                                break
+                        if zipfile.is_zipfile(step_arch):
+                            try:
+                                with zipfile.ZipFile(step_arch, "r") as zf:
+                                    if "files.zip" in zf.namelist():
+                                        zf.extract("files.zip", path=step_dir)
+                                        step_files_tar = os.path.join(step_dir, "files.zip")
+                                        step_algo = "zip"
+                            except Exception:
+                                pass
+                        elif _is_zstd_file(step_arch):
+                            for cand_fn, cand_algo in cands:
+                                subprocess.run(["tar", "-I", "zstd -d", "-xf", step_arch, "-C", step_dir, cand_fn], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+                                cp = os.path.join(step_dir, cand_fn)
+                                if os.path.exists(cp):
+                                    step_files_tar = cp
+                                    step_algo = cand_algo
+                                    break
+                        else:
+                            for cand_fn, cand_algo in cands:
+                                subprocess.run(["tar", "-xf", step_arch, "-C", step_dir, cand_fn], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+                                cp = os.path.join(step_dir, cand_fn)
+                                if os.path.exists(cp):
+                                    step_files_tar = cp
+                                    step_algo = cand_algo
+                                    break
 
                     if not step_files_tar or not os.path.exists(step_files_tar):
                         continue
 
-                    tar_ex = ["sudo", "tar", "--listed-incremental=/dev/null"]
-                    if step_algo == "zstd":
-                        tar_ex.extend(["-I", "zstd -d"])
-                    elif step_algo == "gzip":
-                        tar_ex.append("-z")
-                    tar_ex.extend(["-xf", step_files_tar, "-C", doc_root])
-                    if clean_paths:
-                        tar_ex.append("--ignore-failed-read")
-                        tar_ex.extend(clean_paths)
-                    cmd = build_cgroup_cmd(tar_ex, cfg)
-                    subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=1800, check=False)
+                    if step_algo == "zip":
+                        if shutil.which("unzip"):
+                            uz_cmd = ["sudo", "unzip", "-oq", step_files_tar]
+                            if clean_paths:
+                                uz_cmd.extend(clean_paths)
+                            uz_cmd.extend(["-d", doc_root])
+                            subprocess.run(build_cgroup_cmd(uz_cmd, cfg), stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=1800, check=False)
+                        else:
+                            with zipfile.ZipFile(step_files_tar, "r") as zf:
+                                base_doc = os.path.realpath(doc_root)
+                                for zi in zf.infolist():
+                                    if clean_paths and not any(zi.filename == cp or zi.filename.startswith(cp.rstrip("/") + "/") for cp in clean_paths):
+                                        continue
+                                    tp = os.path.realpath(os.path.join(base_doc, zi.filename))
+                                    if tp.startswith(base_doc + os.sep) or tp == base_doc:
+                                        zf.extract(zi, path=doc_root)
+                    else:
+                        tar_ex = ["sudo", "tar", "--listed-incremental=/dev/null"]
+                        if step_algo == "zstd":
+                            tar_ex.extend(["-I", "zstd -d"])
+                        elif step_algo == "gzip":
+                            tar_ex.append("-z")
+                        tar_ex.extend(["-xf", step_files_tar, "-C", doc_root])
+                        if clean_paths:
+                            tar_ex.append("--ignore-failed-read")
+                            tar_ex.extend(clean_paths)
+                        cmd = build_cgroup_cmd(tar_ex, cfg)
+                        subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=1800, check=False)
 
                 subprocess.run(["sudo", "chown", "-R", f"{isolated_user}:{isolated_user}", doc_root], check=False)
                 if clean_paths:

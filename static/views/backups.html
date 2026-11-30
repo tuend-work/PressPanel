@@ -165,7 +165,7 @@
                                                                         <td class="py-2 px-3 space-x-1">
                                                                             <span v-if="b.backup_type === 'incremental'" class="px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-300 border border-violet-500/30 font-bold">Lũy tiến #{{ b.inc_index }}</span>
                                                                             <span v-else class="px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-300 border border-blue-500/30 font-bold">FULL</span>
-                                                                            <span v-if="b.compression === 'uncompressed'" class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold" title="Sao lưu không nén (đồng bộ trực tiếp)">⚡ Không nén</span>
+                                                                            <span v-if="b.compression === 'uncompressed'" class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold" title="Sao lưu không nén (đồng bộ trực tiếp)">Không nén</span>
                                                                         </td>
                                                                         <td class="py-2 px-3 text-sky-300">{{ b.destination_name }}</td>
                                                                         <td class="py-2 px-3 text-right font-mono font-semibold text-slate-200">{{ b.file_size_mb }} MB</td>
@@ -284,9 +284,10 @@
                                         </template>
                                         <div>
                                             Nén:
-                                            <span v-if="d.compression === 'uncompressed'" class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">⚡ Không nén (Sync trực tiếp)</span>
-                                            <span v-else-if="d.compression === 'none'" class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-700/60 text-slate-300 border border-slate-600/40">Đóng gói .tar</span>
-                                            <span v-else class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 font-mono">{{ (d.compression || 'gzip').toUpperCase() }} (lv {{ d.compression_level || 6 }})</span>
+                                            <span v-if="d.compression === 'uncompressed'" class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Không nén (Đẩy trực tiếp)</span>
+                                            <span v-else-if="d.compression === 'zip'" class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 font-mono">.ZIP (lv {{ d.compression_level || 6 }})</span>
+                                            <span v-else-if="d.compression === 'zstd'" class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 font-mono">.TAR.ZST (lv {{ d.compression_level || 6 }})</span>
+                                            <span v-else class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 font-mono">.TAR.GZ (pigz, lv {{ d.compression_level || 6 }})</span>
                                         </div>
                                     </div>
                                     <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-default">
@@ -1156,18 +1157,17 @@
                                     <input type="text" v-model="destForm.base_path" placeholder="Thư mục lưu trữ (VD: PressPanel)" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
                                 </template>
 
-                                <div class="grid grid-cols-2 gap-3 pt-1">
+                                <div class="space-y-2.5 pt-1">
                                     <div>
                                         <label class="text-slate-300 font-medium block mb-1">Thuật toán nén:</label>
                                         <select v-model="destForm.compression" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200">
-                                            <option value="gzip">gzip (Mặc định)</option>
-                                            <option value="pigz" :disabled="!backupAvailableTools.pigz">pigz (Đa nhân) {{ backupAvailableTools.pigz ? '' : '(Chưa cài)' }}</option>
-                                            <option value="zstd" :disabled="!backupAvailableTools.zstd">zstd (Nhanh &amp; Nhẹ) {{ backupAvailableTools.zstd ? '' : '(Chưa cài)' }}</option>
-                                            <option value="none">Đóng gói .tar (Không nén)</option>
-                                            <option value="uncompressed">⚡ Không nén (Đẩy trực tiếp thư mục)</option>
+                                            <option value="uncompressed">Không nén (Đẩy trực tiếp thư mục)</option>
+                                            <option value="zip">.zip (Thông dụng){{ backupAvailableTools.zip === false ? ' (Chưa cài)' : '' }}</option>
+                                            <option value="pigz">.tar.gz (pigz đa nhân, nhanh hơn)</option>
+                                            <option value="zstd" :disabled="backupAvailableTools.zstd === false">.tar.zst (Đa nhân, nhanh và nhẹ nhất){{ backupAvailableTools.zstd === false ? ' (Chưa cài)' : '' }}</option>
                                         </select>
                                     </div>
-                                    <div v-if="['gzip','pigz','zstd'].includes(destForm.compression)">
+                                    <div v-if="['zip','pigz','gzip','zstd'].includes(destForm.compression)">
                                         <label class="text-slate-300 font-medium block mb-1">Mức nén (1-9):</label>
                                         <input type="number" v-model.number="destForm.compression_level" min="1" max="9"
                                             class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
@@ -1175,7 +1175,7 @@
                                 </div>
                                 <div v-if="destForm.compression === 'uncompressed'"
                                     class="p-2.5 rounded-lg bg-emerald-950/30 border border-emerald-500/30 text-[11px] text-emerald-300">
-                                    ⚡ <b>Chế độ Không nén:</b> Đồng bộ trực tiếp mã nguồn &amp; database sang Destination bằng <code>rsync</code> / <code>rclone</code>, không tạo file nén tạm và không tốn dung lượng tạm trên VPS.
+                                    <b>Chế độ Không nén:</b> Đồng bộ trực tiếp mã nguồn &amp; database sang Destination bằng <code>rsync</code> / <code>rclone</code>, không tạo file nén tạm và không tốn dung lượng tạm trên VPS.
                                 </div>
 
                                 <div v-if="destTestResult" :class="destTestResult.ok ? 'bg-blue-950/40 border-blue-500/40 text-blue-300' : 'bg-rose-950/40 border-rose-500/40 text-rose-300'"

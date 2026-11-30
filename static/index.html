@@ -11978,6 +11978,9 @@ if ($host ~* ^www\\.(.*)$) {
                             backupDestinations.value = res.destinations || res.data || [];
                             rcloneInstalled.value = !!res.rclone_installed;
                             rcloneVersion.value = res.rclone_version || '';
+                            if (res.available_tools) {
+                                backupAvailableTools.value = res.available_tools;
+                            }
                         }
                     } catch (e) {
                         console.error('Lỗi tải kho lưu trữ cloud:', e);
@@ -12035,7 +12038,7 @@ if ($host ~* ^www\\.(.*)$) {
                     base_path: 'PressPanel',
                     rclone_token_json: '',
                     drive_id: '',
-                    compression: 'gzip',
+                    compression: 'uncompressed',
                     compression_level: 6
                 });
                 const destForm = ref(_defaultDestForm());
@@ -12085,7 +12088,7 @@ if ($host ~* ^www\\.(.*)$) {
                         user: d.user || '',
                         base_path: d.base_path || 'PressPanel',
                         drive_id: d.drive_id || '',
-                        compression: d.compression || 'gzip',
+                        compression: (d.compression === 'gzip' ? 'pigz' : (d.compression === 'none' ? 'uncompressed' : (d.compression || 'pigz'))),
                         compression_level: d.compression_level || 6
                     };
                     showAddDestModal.value = true;
@@ -12620,7 +12623,7 @@ if ($host ~* ^www\\.(.*)$) {
                     exclude_enabled: true, exclude_patterns_text: '',
                     log_retention_days: 30, log_level: 'INFO', notify_telegram_mode: 'all', notify_on_restore: true
                 });
-                const backupAvailableTools = ref({ gzip: true, pigz: false, zstd: false, rclone: false });
+                const backupAvailableTools = ref({ gzip: true, pigz: true, zstd: true, zip: true, unzip: true, rsync: true, rclone: false });
                 const savingBackupSettings = ref(false);
 
                 const fetchBackupSettings = async () => {

@@ -54,9 +54,11 @@ if [[ "$OS_ID" =~ ^(debian|ubuntu)$ ]]; then
     echo "[+] Đang cài đặt các gói công cụ nền tảng..."
     apt-get install -y build-essential gcc make python3 python3-venv python3-pip \
                        sqlite3 libsqlite3-dev curl wget git quota certbot ipset fail2ban lxcfs \
+                       zip unzip pigz zstd rsync \
                        software-properties-common lsb-release ca-certificates apt-transport-https || \
     apt-get install -y build-essential gcc make python3 python3-venv python3-pip \
-                       sqlite3 libsqlite3-dev curl wget git quota ipset fail2ban software-properties-common
+                       sqlite3 libsqlite3-dev curl wget git quota ipset fail2ban \
+                       zip unzip pigz zstd rsync software-properties-common
     mkdir -p /etc/systemd/system/lxcfs.service.d
     cat << 'EOF' > /etc/systemd/system/lxcfs.service.d/cfs.conf
 [Service]
@@ -103,7 +105,7 @@ elif [[ "$OS_ID" =~ ^(almalinux|rocky|rhel|centos)$ ]]; then
 
     # 3. Cài đặt Development Tools và các công cụ biên dịch
     dnf groupinstall -y "Development Tools" || dnf install -y gcc gcc-c++ make || true
-    dnf install -y gcc make sqlite-devel curl wget git quota tar ipset fail2ban || true
+    dnf install -y gcc make sqlite-devel curl wget git quota tar ipset fail2ban zip unzip pigz zstd rsync || true
 
     # 4. Cài đặt Python (ưu tiên Python 3.11 hoặc 3.9 nếu trên EL8 mặc định là Python 3.6)
     dnf install -y python3.11 python3.11-pip python3.11-devel 2>/dev/null || \

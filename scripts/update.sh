@@ -101,6 +101,21 @@ if ! command -v ipset &>/dev/null || ! command -v fail2ban-client &>/dev/null; t
     fi
 fi
 
+# 1.6 Kiểm tra, cài đặt và cập nhật công cụ nén & đồng bộ Backup (zip, unzip, pigz, zstd, rsync)
+echo "[+] Kiểm tra & cập nhật công cụ nén/đồng bộ Backup (zip, unzip, pigz, zstd, rsync)..."
+if command -v apt-get &>/dev/null; then
+    apt-get update -qq 2>/dev/null || true
+    DEBIAN_FRONTEND=noninteractive apt-get install -y zip unzip pigz zstd rsync 2>/dev/null || true
+elif command -v dnf &>/dev/null; then
+    dnf install -y epel-release 2>/dev/null || true
+    dnf install -y zip unzip pigz zstd rsync 2>/dev/null || true
+    dnf upgrade -y zip unzip pigz zstd rsync 2>/dev/null || true
+elif command -v yum &>/dev/null; then
+    yum install -y epel-release 2>/dev/null || true
+    yum install -y zip unzip pigz zstd rsync 2>/dev/null || true
+    yum update -y zip unzip pigz zstd rsync 2>/dev/null || true
+fi
+
 # 2. Biên dịch lại các module C Gatekeeper
 echo "[+] Biên dịch lại các binary C Gatekeeper..."
 cd "$TMP_DIR/gatekeepers"
