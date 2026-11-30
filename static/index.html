@@ -11791,9 +11791,16 @@ if ($host ~* ^www\\.(.*)$) {
                     }
                 };
 
-                const downloadBackupFile = async (backup) => {
+                const showDownloadSourceModal = ref(false);
+                const downloadSourceBackup = ref(null);
+                const downloadSourceCopies = ref([]);
+                const selectedDownloadBackupId = ref(null);
+                const downloadingBackup = ref(false);
+
+                const _triggerBackupDownload = async (backupId, fallbackFileName) => {
+                    downloadingBackup.value = true;
                     try {
-                        const resp = await fetch('/api/v1/backups/' + backup.id + '/download', {
+                        const resp = await fetch('/api/v1/backups/' + backupId + '/download', {
                             headers: { 'Authorization': 'Bearer ' + token.value }
                         });
                         if (!resp.ok) {
@@ -11802,7 +11809,7 @@ if ($host ~* ^www\\.(.*)$) {
                         }
                         const disp = resp.headers.get('Content-Disposition') || '';
                         const mFn = disp.match(/filename="?([^";]+)"?/i);
-                        const dlName = (mFn && mFn[1]) ? mFn[1] : (backup.file_name || ('backup_' + backup.id + '.tar.gz'));
+                        const dlName = (mFn && mFn[1]) ? mFn[1] : (fallbackFileName || ('backup_' + backupId + '.tar.gz'));
                         const blob = await resp.blob();
                         const url = window.URL.createObjectURL(blob);
                         const a = document.createElement('a');
@@ -11814,7 +11821,28 @@ if ($host ~* ^www\\.(.*)$) {
                         window.URL.revokeObjectURL(url);
                     } catch (e) {
                         showAlert('Lỗi tải bản sao lưu: ' + (e.message || e));
+                    } finally {
+                        downloadingBackup.value = false;
                     }
+                };
+
+                const downloadBackupFile = async (backup) => {
+                    if (backup && Array.isArray(backup.copies) && backup.copies.length > 1) {
+                        downloadSourceBackup.value = backup;
+                        downloadSourceCopies.value = backup.copies;
+                        selectedDownloadBackupId.value = backup.copies[0].backup_id;
+                        showDownloadSourceModal.value = true;
+                        return;
+                    }
+                    await _triggerBackupDownload(backup.id, backup.file_name);
+                };
+
+                const confirmDownloadFromSource = async () => {
+                    const cp = (downloadSourceCopies.value || []).find(c => c.backup_id === selectedDownloadBackupId.value)
+                        || (downloadSourceCopies.value || [])[0];
+                    if (!cp) return;
+                    await _triggerBackupDownload(cp.backup_id, cp.file_name);
+                    showDownloadSourceModal.value = false;
                 };
 
                 const getDestIcon = (stype) => {
@@ -13252,7 +13280,8 @@ if ($host ~* ^www\\.(.*)$) {
                     toggleAllCurrentBackupItems, getDomainBackups, getDomainBackupCount, openChooseBackupModal,
                     editBackupNote, toggleBackupLock, restoreSelectedBackupItems,
                     newBackupForm, openCreateBackupModal, fetchBackups, submitCreateBackup, handleDeleteBackup,
-                    downloadBackupFile, showRestoreModal, loadingRestoreManifest, restoringBackup, restoreTargetBackup,
+                    downloadBackupFile, showDownloadSourceModal, downloadSourceBackup, downloadSourceCopies, selectedDownloadBackupId, downloadingBackup, confirmDownloadFromSource,
+                    showRestoreModal, loadingRestoreManifest, restoringBackup, restoreTargetBackup,
                     restoreCopies, selectedRestoreBackupId, switchRestoreCopy, getDestIcon, formatCompressionLabel,
                     restoreManifest, restoreChainSteps, restoreBrowsePath, restoreBrowseEntries, restoreBrowseSegments,
                     loadingRestoreFiles, browseBackupFiles, removeSelectedRestorePath, restoreForm, openRestoreModal, selectAllRestoreComponents,
