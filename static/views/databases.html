@@ -788,22 +788,22 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
 
                                             <!-- Web GUI / Connection Button -->
                                             <button v-if="dbTypeTab === 'mysql'" @click="openPhpMyAdmin()"
-                                                class="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 font-medium text-xs transition shadow-sm"
+                                                class="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 font-medium text-xs transition shadow-sm inline-flex items-center whitespace-nowrap"
                                                 title="Mở phpMyAdmin Port 888">
                                                 <span>🐬 phpMyAdmin</span>
                                             </button>
                                             <button v-else-if="dbTypeTab === 'sqlserver'" @click="handleManageDb({ db_name: 'master', db_user: 'sa' })"
-                                                class="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 font-medium text-xs transition shadow-sm"
+                                                class="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 font-medium text-xs transition shadow-sm inline-flex items-center whitespace-nowrap"
                                                 title="Xem chuỗi kết nối MS SQL Server">
-                                                <i data-lucide="clipboard" class="w-3.5 h-3.5 mr-1"></i><span>Chuỗi kết nối</span>
+                                                <i data-lucide="clipboard" class="w-3.5 h-3.5 mr-1 shrink-0"></i><span>Chuỗi kết nối</span>
                                             </button>
                                             <button v-else-if="dbTypeTab === 'mongodb'" @click="openMongoExpress"
-                                                class="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 font-medium text-xs transition shadow-sm"
+                                                class="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 font-medium text-xs transition shadow-sm inline-flex items-center whitespace-nowrap"
                                                 title="Mở Mongo Express Web GUI">
                                                 <span>🍃 Mongo Express</span>
                                             </button>
                                             <button v-else-if="dbTypeTab === 'pgsql'" @click="openPgAdmin"
-                                                class="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 font-medium text-xs transition shadow-sm"
+                                                class="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 font-medium text-xs transition shadow-sm inline-flex items-center whitespace-nowrap"
                                                 title="Mở pgAdmin Web GUI">
                                                 <span>🐘 pgAdmin</span>
                                             </button>
@@ -812,25 +812,25 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                             <template v-if="currentUser.role === 'admin'">
                                                 <!-- Root / Admin Password -->
                                                 <button @click="showRootPasswordModal = true"
-                                                    class="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 font-medium text-xs transition shadow-sm">
-                                                    <i data-lucide="key" class="w-3.5 h-3.5 mr-1"></i><span>Đổi Mật Khẩu Root</span>
+                                                    class="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 font-medium text-xs transition shadow-sm inline-flex items-center whitespace-nowrap">
+                                                    <i data-lucide="key" class="w-3.5 h-3.5 mr-1 shrink-0"></i><span>Đổi Mật Khẩu Root</span>
                                                 </button>
 
                                                 <!-- Remote DB -->
                                                 <button @click="showRemoteDbModal = true"
-                                                    class="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 font-medium text-xs transition shadow-sm">
-                                                    <i data-lucide="globe" class="w-3.5 h-3.5 mr-1"></i><span>Remote DB</span>
+                                                    class="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 font-medium text-xs transition shadow-sm inline-flex items-center whitespace-nowrap">
+                                                    <i data-lucide="globe" class="w-3.5 h-3.5 mr-1 shrink-0"></i><span>Remote DB</span>
                                                 </button>
 
                                                 <!-- Advanced Setup -->
                                                 <button @click="showAdvDbModal = true"
-                                                    class="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 font-medium text-xs transition shadow-sm">
-                                                    <i data-lucide="settings" class="w-3.5 h-3.5 mr-1"></i><span>Cấu Hình Nâng Cao</span>
+                                                    class="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 font-medium text-xs transition shadow-sm inline-flex items-center whitespace-nowrap">
+                                                    <i data-lucide="settings" class="w-3.5 h-3.5 mr-1 shrink-0"></i><span>Cấu Hình Nâng Cao</span>
                                                 </button>
 
                                                 <!-- MySQL Resource Controller (Chỉ hiển thị cho Tab MySQL) -->
                                                 <button v-if="dbTypeTab === 'mysql'" @click="openMySQLControllerModal"
-                                                    class="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 font-medium text-xs transition shadow-sm flex items-center gap-1.5"
+                                                    class="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 font-medium text-xs transition shadow-sm inline-flex items-center gap-1.5 whitespace-nowrap"
                                                     title="Kiểm soát tài nguyên MariaDB/MySQL, chống cào dữ liệu & bắn tỉa query chậm">
                                                     <span>🛡️ MySQL Controller</span>
                                                     <span v-if="mysqlControllerShieldCount > 0" class="px-1.5 py-0.2 bg-red-500 text-white text-[10px] rounded-full font-bold animate-pulse">
@@ -840,15 +840,15 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
 
                                                 <!-- Sync all -->
                                                 <button @click="fetchDatabasesList"
-                                                    class="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 font-medium text-xs transition shadow-sm"
+                                                    class="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 font-medium text-xs transition shadow-sm inline-flex items-center whitespace-nowrap"
                                                     title="Đồng bộ danh sách CSDL">
-                                                    <i data-lucide="refresh-cw" class="w-3.5 h-3.5 mr-1"></i><span>Đồng bộ</span>
+                                                    <i data-lucide="refresh-cw" class="w-3.5 h-3.5 mr-1 shrink-0"></i><span>Đồng bộ</span>
                                                 </button>
 
                                                 <!-- Get DB from server -->
                                                 <button @click="showGetDbModal = true"
-                                                    class="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 font-medium text-xs transition shadow-sm">
-                                                    <i data-lucide="download" class="w-3.5 h-3.5 mr-1"></i><span>Nạp CSDL Từ Máy Chủ</span>
+                                                    class="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 font-medium text-xs transition shadow-sm inline-flex items-center whitespace-nowrap">
+                                                    <i data-lucide="download" class="w-3.5 h-3.5 mr-1 shrink-0"></i><span>Nạp CSDL Từ Máy Chủ</span>
                                                 </button>
                                             </template>
                                         </div>

@@ -3890,70 +3890,70 @@
                 </div>
             </div>
 
-            <!-- MODAL: MESSAGES BOX & TASK LIST (PRESSPANEL LIGHT STYLE) -->
-            <div v-if="showMessagesBox" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-                <div class="bg-white rounded-2xl max-w-4xl w-full shadow-2xl overflow-hidden flex flex-col border border-slate-200 h-[550px]">
+            <!-- MODAL: MESSAGES BOX & TASK LIST -->
+            <div v-if="showMessagesBox" class="fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+                <div class="bg-surface rounded-2xl max-w-4xl w-full shadow-2xl overflow-hidden flex flex-col border border-default h-[550px]">
                     <!-- Header -->
-                    <div class="h-14 px-6 border-b border-slate-200 flex items-center justify-between bg-slate-50 shrink-0">
+                    <div class="h-14 px-6 border-b border-default flex items-center justify-between bg-surface-subtle shrink-0">
                         <div class="flex items-center space-x-2.5">
                             <span class="text-xl">📋</span>
                             <div>
-                                <h3 class="text-sm font-bold text-slate-800 tracking-wide">Messages Box & Tiến Trình</h3>
-                                <p class="text-[11px] text-slate-500">Xem các tác vụ đang chạy ngầm, lịch sử tiến trình và execution log</p>
+                                <h3 class="text-sm font-bold text-main tracking-wide">Messages Box & Tiến Trình</h3>
+                                <p class="text-[11px] text-muted">Xem các tác vụ đang chạy ngầm, lịch sử tiến trình và execution log</p>
                             </div>
                         </div>
-                        <button @click="showMessagesBox = false" class="text-slate-400 hover:text-slate-700 text-2xl font-bold p-1 leading-none">&times;</button>
+                        <button @click="showMessagesBox = false" class="text-muted hover:text-main text-2xl font-bold p-1 leading-none">&times;</button>
                     </div>
 
                     <!-- Body: 2 Columns Layout -->
-                    <div class="flex-1 flex min-h-0 bg-white">
+                    <div class="flex-1 flex min-h-0 bg-surface">
                         <!-- Left Sidebar Tabs -->
-                        <div class="w-52 bg-slate-50 border-r border-slate-200 p-3 space-y-1.5 shrink-0 text-xs font-medium">
+                        <div class="w-52 bg-surface-subtle border-r border-default p-3 space-y-1.5 shrink-0 text-xs font-medium">
                             <button @click="msgBoxTab = 'tasks'"
                                 class="w-full text-left px-3.5 py-2.5 rounded-xl transition flex items-center justify-between font-semibold"
-                                :class="msgBoxTab === 'tasks' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'">
+                                :class="msgBoxTab === 'tasks' ? 'bg-blue-600 text-white shadow-sm' : 'text-sub hover:text-main hover:bg-surface-hover'">
                                 <span>Task list ({{ runningTasks.length }})</span>
                                 <span v-if="runningTasks.length > 0" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
                             </button>
                             <button @click="msgBoxTab = 'messages'"
                                 class="w-full text-left px-3.5 py-2.5 rounded-xl transition font-semibold"
-                                :class="msgBoxTab === 'messages' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'">
+                                :class="msgBoxTab === 'messages' ? 'bg-blue-600 text-white shadow-sm' : 'text-sub hover:text-main hover:bg-surface-hover'">
                                 <span>Message list ({{ completedTasks.length }})</span>
                             </button>
                             <button @click="msgBoxTab = 'log'"
                                 class="w-full text-left px-3.5 py-2.5 rounded-xl transition font-semibold"
-                                :class="msgBoxTab === 'log' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'">
+                                :class="msgBoxTab === 'log' ? 'bg-blue-600 text-white shadow-sm' : 'text-sub hover:text-main hover:bg-surface-hover'">
                                 <span>Execution log</span>
                             </button>
                         </div>
 
                         <!-- Right Content Panel -->
-                        <div class="flex-1 bg-white p-6 overflow-y-auto custom-scrollbar flex flex-col justify-between">
+                        <div class="flex-1 bg-surface p-6 overflow-y-auto custom-scrollbar flex flex-col justify-between">
                             
                             <!-- TAB 1: TASK LIST (TIẾN TRÌNH ĐANG CHẠY NGẦM) -->
                             <div v-if="msgBoxTab === 'tasks'" class="h-full flex flex-col">
                                 <!-- Empty State -->
                                 <div v-if="runningTasks.length === 0" class="my-auto text-center py-12 flex flex-col items-center justify-center space-y-3">
-                                    <div class="w-16 h-16 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center text-3xl">
+                                    <div class="w-16 h-16 rounded-2xl bg-surface-subtle border border-default flex items-center justify-center text-3xl">
                                         📦
                                     </div>
-                                    <div class="text-sm font-bold text-slate-700">Currently no tasks!</div>
-                                    <p class="text-xs text-slate-500 max-w-xs">Không có tác vụ nào đang chạy ngầm trong hệ thống.</p>
+                                    <div class="text-sm font-bold text-main">Currently no tasks!</div>
+                                    <p class="text-xs text-muted max-w-xs">Không có tác vụ nào đang chạy ngầm trong hệ thống.</p>
                                 </div>
 
                                 <!-- Tasks List (Khi có tiến trình) -->
                                 <div v-else class="space-y-3">
                                     <div v-for="t in runningTasks" :key="t.id"
-                                        class="p-4 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between shadow-sm">
+                                        class="p-4 rounded-xl bg-surface-subtle border border-default flex items-center justify-between shadow-sm">
                                         <div class="flex items-center space-x-3">
-                                            <div class="text-xl animate-spin text-blue-600">⚡</div>
+                                            <div class="text-xl animate-spin text-blue-500">⚡</div>
                                             <div>
-                                                <div class="text-xs font-bold text-slate-800">{{ t.action }}</div>
-                                                <div class="text-[11px] text-slate-500 font-mono mt-0.5">Khởi tạo: {{ t.created_at }}</div>
+                                                <div class="text-xs font-bold text-main">{{ t.action }}</div>
+                                                <div class="text-[11px] text-muted font-mono mt-0.5">Khởi tạo: {{ t.created_at }}</div>
                                             </div>
                                         </div>
                                         <div class="flex items-center space-x-2">
-                                            <button @click="viewTaskLog(t.id)" class="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-600 border border-blue-200 text-xs font-bold transition">
+                                            <button @click="viewTaskLog(t.id)" class="px-3 py-1.5 rounded-lg bg-blue-500/15 hover:bg-blue-500/25 text-blue-400 border border-blue-500/30 text-xs font-bold transition whitespace-nowrap">
                                                 Xem Log
                                             </button>
                                         </div>
@@ -3963,31 +3963,31 @@
 
                             <!-- TAB 2: MESSAGE LIST (LỊCH SỬ TÁC VỤ HOÀN THÀNH) -->
                             <div v-if="msgBoxTab === 'messages'" class="h-full flex flex-col">
-                                <div v-if="completedTasks.length === 0" class="my-auto text-center py-12 text-slate-400 text-xs">
+                                <div v-if="completedTasks.length === 0" class="my-auto text-center py-12 text-muted text-xs">
                                     Chưa có lịch sử tác vụ nào được lưu lại.
                                 </div>
                                 <div v-else class="overflow-x-auto">
                                     <table class="w-full text-left text-xs border-collapse">
                                         <thead>
-                                            <tr class="border-b border-slate-200 text-slate-500 font-bold bg-slate-50">
+                                            <tr class="border-b border-default text-muted font-bold bg-surface-subtle">
                                                 <th class="py-2.5 px-3">Name</th>
                                                 <th class="py-2.5 px-3">Creation time</th>
                                                 <th class="py-2.5 px-3">Time Consumption</th>
                                                 <th class="py-2.5 px-3 text-right">Operate</th>
                                             </tr>
                                         </thead>
-                                        <tbody class="divide-y divide-slate-100 font-mono">
-                                            <tr v-for="t in completedTasks" :key="t.id" class="hover:bg-slate-50 transition">
+                                        <tbody class="divide-y divide-slate-200 dark:divide-slate-800 font-mono">
+                                            <tr v-for="t in completedTasks" :key="t.id" class="hover:bg-surface-subtle transition">
                                                 <td class="py-2.5 px-3 flex items-center space-x-2">
-                                                    <span :class="t.status === 'completed' ? 'text-emerald-600 font-bold' : 'text-rose-600 font-bold'">
+                                                    <span :class="t.status === 'completed' ? 'text-emerald-500 font-bold' : 'text-rose-500 font-bold'">
                                                         {{ t.status === 'completed' ? '✓' : '✗' }}
                                                     </span>
-                                                    <span class="text-slate-800 font-sans font-medium">{{ t.action }}</span>
+                                                    <span class="text-main font-sans font-medium">{{ t.action }}</span>
                                                 </td>
-                                                <td class="py-2.5 px-3 text-slate-500">{{ t.created_at }}</td>
-                                                <td class="py-2.5 px-3 text-slate-600">{{ t.time_consumption || '12s' }}</td>
+                                                <td class="py-2.5 px-3 text-muted">{{ t.created_at }}</td>
+                                                <td class="py-2.5 px-3 text-sub">{{ t.time_consumption || '12s' }}</td>
                                                 <td class="py-2.5 px-3 text-right">
-                                                    <button @click="viewTaskLog(t.id)" class="text-blue-600 hover:text-blue-700 font-bold">
+                                                    <button @click="viewTaskLog(t.id)" class="text-blue-500 hover:text-blue-400 font-bold">
                                                         Detail
                                                     </button>
                                                 </td>
@@ -3999,9 +3999,9 @@
 
                             <!-- TAB 3: EXECUTION LOG (TERMINAL LOG TRỰC TIẾP) -->
                             <div v-if="msgBoxTab === 'log'" class="h-full flex flex-col space-y-2">
-                                <div class="flex justify-between items-center text-xs text-slate-500 pb-1">
-                                    <span class="font-mono">Task ID: <b class="text-slate-800">{{ selectedTaskId || 'N/A' }}</b></span>
-                                    <button @click="refreshSelectedLog" class="text-blue-600 hover:underline flex items-center gap-1 font-mono font-medium">
+                                <div class="flex justify-between items-center text-xs text-muted pb-1">
+                                    <span class="font-mono">Task ID: <b class="text-main">{{ selectedTaskId || 'N/A' }}</b></span>
+                                    <button @click="refreshSelectedLog" class="text-blue-500 hover:underline flex items-center gap-1 font-mono font-medium">
                                         <span>🔄 Làm mới log</span>
                                     </button>
                                 </div>
@@ -5043,6 +5043,17 @@
                             </label>
                         </div>
 
+                        <!-- Option: ghi đè thông số thủ công (mặc định: Có) -->
+                        <label class="flex items-start gap-2.5 p-3 rounded-xl bg-surface-subtle border border-default cursor-pointer select-none">
+                            <input type="checkbox" v-model="changePlanOverwriteCustom" class="ui-checkbox mt-0.5 shrink-0" />
+                            <div>
+                                <div class="font-semibold text-main text-xs">Ghi đè các thông số đã cấu hình thủ công</div>
+                                <div class="text-[11px] text-muted mt-0.5">
+                                    Mặc định <b>Có</b>: Áp dụng toàn bộ CPU, RAM, Disk, I/O của gói mới. Bỏ chọn nếu chỉ muốn đổi tên gói và giữ nguyên thông số custom hiện tại.
+                                </div>
+                            </div>
+                        </label>
+
                         <!-- Actions -->
                         <div class="flex justify-end space-x-2 pt-2 border-t border-slate-150 dark:border-slate-800">
                             <button type="button" @click="showEditDomainModal = false"
@@ -5113,6 +5124,17 @@
                                 <li>Tự động search-replace URL trong WordPress (nếu có)</li>
                             </ul>
                         </div>
+
+                        <!-- Option: ghi đè thông số thủ công (mặc định: Có) -->
+                        <label class="flex items-start gap-2.5 p-3 rounded-xl bg-surface-subtle border border-default cursor-pointer select-none">
+                            <input type="checkbox" v-model="changePlanOverwriteCustom" class="ui-checkbox mt-0.5 shrink-0" />
+                            <div>
+                                <div class="font-semibold text-main text-xs">Ghi đè các thông số đã cấu hình thủ công</div>
+                                <div class="text-[11px] text-muted mt-0.5">
+                                    Mặc định <b>Có</b>: Áp dụng toàn bộ CPU, RAM, Disk, I/O của gói mới. Bỏ chọn nếu chỉ muốn đổi tên gói và giữ nguyên thông số custom hiện tại.
+                                </div>
+                            </div>
+                        </label>
 
                         <!-- Actions -->
                         <div class="flex justify-end space-x-2 pt-2 border-t border-slate-100 dark:border-slate-800">
@@ -5203,6 +5225,17 @@
                                 </div>
                             </div>
                         </div>
+
+                        <!-- Option: ghi đè thông số thủ công (mặc định: Có) -->
+                        <label class="flex items-start gap-2.5 p-3 rounded-xl bg-surface-subtle border border-default cursor-pointer select-none">
+                            <input type="checkbox" v-model="changePlanOverwriteCustom" class="ui-checkbox mt-0.5 shrink-0" />
+                            <div>
+                                <div class="font-semibold text-main text-xs">Ghi đè các thông số đã cấu hình thủ công</div>
+                                <div class="text-[11px] text-muted mt-0.5">
+                                    Mặc định <b>Có</b>: Áp dụng toàn bộ CPU, RAM, Disk, I/O của gói mới. Bỏ chọn nếu chỉ muốn đổi tên gói và giữ nguyên thông số custom hiện tại.
+                                </div>
+                            </div>
+                        </label>
 
                         <!-- Actions -->
                         <div class="flex justify-end space-x-2 pt-2 border-t border-slate-150 dark:border-slate-800">
