@@ -168,10 +168,15 @@ async def _execute_queue_items(run_id: int, item_ids: List[int]):
                         run_logger=run_logger,
                         cancel_event=cancel_ev,
                         standalone_full=bool(payload.get("standalone_full", False)),
+                        schedule_id=int(payload.get("schedule_id") or 0),
                     )
                     if res.get("status") == "ok" and payload.get("retention_count"):
                         try:
-                            await enforce_retention(int(it["domain_id"]), int(payload["retention_count"]))
+                            await enforce_retention(
+                                int(it["domain_id"]),
+                                int(payload["retention_count"]),
+                                schedule_id=int(payload.get("schedule_id") or 0),
+                            )
                         except Exception:
                             pass
                 elif action == "restore":
@@ -482,6 +487,7 @@ async def enqueue_job_run(
             "action": "backup",
             "payload": {
                 "user_id": r["user_id"],
+                "schedule_id": int(job_id),
                 "backup_mode": s.get("backup_mode") or "full",
                 "max_incremental_versions": int(s.get("max_incremental_versions") or 6),
                 "components": components,

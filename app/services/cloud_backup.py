@@ -182,6 +182,7 @@ async def ensure_backup_schema(db):
             ("owner_username_snap", "TEXT DEFAULT ''"),
             ("queue_run_id", "INTEGER DEFAULT NULL"),
             ("compression", "TEXT DEFAULT 'gzip'"),
+            ("schedule_id", "INTEGER NOT NULL DEFAULT 0"),
         ]:
             if col_sql[0] not in b_cols:
                 await db.execute(f"ALTER TABLE backups ADD COLUMN {col_sql[0]} {col_sql[1]}")
@@ -539,11 +540,13 @@ async def create_website_backup(
     run_logger: Optional[RunLogger] = None,
     cancel_event: Optional[asyncio.Event] = None,
     standalone_full: bool = False,
+    schedule_id: int = 0,
 ) -> Dict[str, Any]:
     """
     Tạo bản sao lưu toàn diện cho 1 Website (Hỗ trợ Full & Incremental lũy tiến, Multi-Destination, cgroupv2).
     """
     ensure_backup_dir()
+    sched_id = 0 if standalone_full else int(schedule_id or 0)
     if standalone_full:
         backup_mode = "full"
         max_inc = 0
@@ -624,9 +627,14 @@ async def create_website_backup(
         timestamp = now_dt.strftime("%Y%m%d_%H%M%S")
         host_ip_dir = _get_host_ip_folder()
 
-        # Xác định Full hay Incremental dựa trên chuỗi hiện tại & max_incremental_versions
+        # Xác định Full hay Incremental dựa trên chuỗi hiện tại & max_incremental_versions (tách độc lập theo từng schedule_id)
         actual_type = "full"
-        chain_id = "" if standalone_full else f"dom{domain_id}_{timestamp}"
+        if standalone_full:
+            chain_id = ""
+        elif sched_id > 0:
+            chain_id = f"job{sched_id}_dom{domain_id}_{timestamp}"
+        else:
+            chain_id = f"dom{domain_id}_{timestamp}"
         parent_backup_id = None
         inc_index = 0
         base_snar_path = None
@@ -636,10 +644,11 @@ async def create_website_backup(
                 """
                 SELECT id, chain_id, parent_backup_id, inc_index, backup_type
                 FROM backups
-                WHERE domain_id = ? AND status = 'success' AND chain_id IS NOT NULL AND chain_id != ''
+                WHERE domain_id = ? AND COALESCE(schedule_id, 0) = ? AND status = 'success'
+                      AND chain_id IS NOT NULL AND chain_id != ''
                 ORDER BY id DESC LIMIT 1
                 """,
-                (domain_id,),
+                (domain_id, sched_id),
             )
             last_bk = await c_last.fetchone()
             if last_bk:
@@ -653,10 +662,15 @@ async def create_website_backup(
                     parent_backup_id = last_bk["parent_backup_id"] or last_bk["id"]
                     base_snar_path = cand_snar
 
-        # Gom toàn bộ bản Full và các bản Lũy tiến của chuỗi vào chung 1 thư mục full_{chain_ts};
+        # Gom toàn bộ bản Full và các bản Lũy tiến của chuỗi vào chung 1 thư mục (tách riêng theo job nếu sched_id > 0);
         # bản tạo thủ công (standalone_full) lưu riêng vào manual_{timestamp}
         if standalone_full:
             rel_subfolder = f"{host_ip_dir}/{domain_name}/manual_{timestamp}"
+        elif sched_id > 0:
+            dom_marker = f"dom{domain_id}_"
+            chain_ts = chain_id.split(dom_marker, 1)[1] if dom_marker in chain_id else timestamp
+            chain_folder_name = f"job{sched_id}_full_{chain_ts}"
+            rel_subfolder = f"{host_ip_dir}/{domain_name}/{chain_folder_name}"
         else:
             chain_ts = chain_id.split("_", 1)[1] if "_" in chain_id else timestamp
             chain_folder_name = f"full_{chain_ts}"
@@ -698,15 +712,15 @@ async def create_website_backup(
                 user_id, domain_id, backup_type, chain_id, parent_backup_id, inc_index,
                 storage_type, file_path, status, destination_id, created_by_role,
                 domain_name_snap, isolated_user_snap, owner_user_id_snap, owner_username_snap,
-                queue_run_id, compression, created_at
+                queue_run_id, compression, schedule_id, created_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, 'local', '', 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, 'local', '', 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 owner_uid, domain_id, actual_type, chain_id, parent_backup_id, inc_index,
                 primary_dest_id, created_by_role,
                 domain_name, isolated_user, owner_uid, owner_username,
-                queue_run_id, default_comp_algo, now_str,
+                queue_run_id, default_comp_algo, sched_id, now_str,
             ),
         )
         backup_id = cursor.lastrowid
@@ -965,6 +979,7 @@ async def create_website_backup(
                 "domain_name": domain_name,
                 "backup_type": actual_type,
                 "chain_id": chain_id,
+                "schedule_id": sched_id,
                 "inc_index": inc_index,
                 "max_incremental_versions": max_inc,
                 "created_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -1145,6 +1160,7 @@ async def create_website_backup(
                     "owner_username": owner_username,
                     "backup_type": actual_type,
                     "chain_id": chain_id,
+                    "schedule_id": sched_id,
                     "inc_index": inc_index,
                     "compression": c_algo,
                     "archive_filename": arch_name,
@@ -1206,6 +1222,7 @@ async def create_website_backup(
                         "owner_username": owner_username,
                         "backup_type": actual_type,
                         "chain_id": chain_id,
+                        "schedule_id": sched_id,
                         "inc_index": inc_index,
                         "compression": "uncompressed",
                         "archive_filename": snap_folder,
@@ -1393,16 +1410,16 @@ async def create_website_backup(
                         storage_type, file_path, remote_file_id, file_size_bytes, manifest_json,
                         status, destination_id, created_by_role,
                         domain_name_snap, isolated_user_snap, owner_user_id_snap, owner_username_snap,
-                        queue_run_id, compression, created_at
+                        queue_run_id, compression, schedule_id, created_at
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'success', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'success', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         owner_uid, domain_id, actual_type, chain_id, parent_backup_id, inc_index,
                         extra_res["storage_type"], extra_res["file_path"], extra_res["remote_file_id"],
                         extra_res["file_size"], extra_res["manifest_str"], extra_res["destination_id"], created_by_role,
                         domain_name, isolated_user, owner_uid, owner_username,
-                        queue_run_id, extra_res["compression"], now_str,
+                        queue_run_id, extra_res["compression"], sched_id, now_str,
                     ),
                 )
             await db.commit()
@@ -2212,25 +2229,27 @@ async def delete_backup_record(db, backup_id: int) -> bool:
     return True
 
 
-async def enforce_retention(domain_id: int, retention_count: int):
+async def enforce_retention(domain_id: int, retention_count: int, schedule_id: Optional[int] = None):
     """
-    Xoay vòng Retention an toàn theo chuỗi Full:
+    Xoay vòng Retention an toàn theo chuỗi Full của đúng Backup Job (`schedule_id`):
     Giữ lại `retention_count` chuỗi Full mới nhất; xóa toàn bộ chuỗi cũ hơn (cả Full lẫn Incremental con).
     """
     if not retention_count or retention_count < 1:
         return
     db = await get_db_connection()
     await ensure_backup_schema(db)
+    sched_id = int(schedule_id or 0)
     try:
         cur = await db.execute(
             """
             SELECT DISTINCT chain_id as cid, MAX(id) as latest_id
             FROM backups
-            WHERE domain_id = ? AND status = 'success' AND chain_id IS NOT NULL AND chain_id != ''
+            WHERE domain_id = ? AND COALESCE(schedule_id, 0) = ? AND status = 'success'
+                  AND chain_id IS NOT NULL AND chain_id != ''
             GROUP BY chain_id
             ORDER BY latest_id DESC
             """,
-            (domain_id,),
+            (domain_id, sched_id),
         )
         chains = await cur.fetchall()
         if len(chains) <= retention_count:
@@ -2239,8 +2258,8 @@ async def enforce_retention(domain_id: int, retention_count: int):
         for ch in old_chains:
             cid = ch["cid"]
             c_bks = await db.execute(
-                "SELECT id, COALESCE(is_locked, 0) as is_locked FROM backups WHERE domain_id = ? AND COALESCE(chain_id, CAST(id AS TEXT)) = ?",
-                (domain_id, cid),
+                "SELECT id, COALESCE(is_locked, 0) as is_locked FROM backups WHERE domain_id = ? AND COALESCE(schedule_id, 0) = ? AND chain_id = ?",
+                (domain_id, sched_id, cid),
             )
             rows_bks = await c_bks.fetchall()
             if any(int(b["is_locked"] or 0) == 1 for b in rows_bks):
@@ -2296,10 +2315,11 @@ async def execute_schedule(schedule_id: int) -> Dict[str, Any]:
             backup_mode=s.get("backup_mode") or "full",
             max_incremental_versions=int(s.get("max_incremental_versions") or 6),
             created_by_role="user" if is_user_job else "admin",
+            schedule_id=schedule_id,
         )
         if res.get("status") == "ok":
             ok_count += 1
-            await enforce_retention(t["id"], int(s.get("retention_count") or 7))
+            await enforce_retention(t["id"], int(s.get("retention_count") or 7), schedule_id=schedule_id)
         else:
             fail_count += 1
 
