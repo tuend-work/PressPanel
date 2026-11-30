@@ -10700,18 +10700,21 @@ if ($host ~* ^www\\.(.*)$) {
 
                 const downloadBackupFile = async (backup) => {
                     try {
-                        const resp = await fetch(API_BASE + '/backups/' + backup.id + '/download', {
+                        const resp = await fetch('/api/v1/backups/' + backup.id + '/download', {
                             headers: { 'Authorization': 'Bearer ' + token.value }
                         });
                         if (!resp.ok) {
                             const errText = await resp.text();
                             throw new Error(errText || ('HTTP ' + resp.status));
                         }
+                        const disp = resp.headers.get('Content-Disposition') || '';
+                        const mFn = disp.match(/filename="?([^";]+)"?/i);
+                        const dlName = (mFn && mFn[1]) ? mFn[1] : (backup.file_name || ('backup_' + backup.id + '.tar.gz'));
                         const blob = await resp.blob();
                         const url = window.URL.createObjectURL(blob);
                         const a = document.createElement('a');
                         a.href = url;
-                        a.download = backup.file_name || ('backup_' + backup.id + '.tar.gz');
+                        a.download = dlName;
                         document.body.appendChild(a);
                         a.click();
                         a.remove();
@@ -11469,7 +11472,7 @@ if ($host ~* ^www\\.(.*)$) {
 
                 const downloadBackupLog = async (runId) => {
                     try {
-                        const resp = await fetch(API_BASE + '/backups/logs/' + runId + '/download', {
+                        const resp = await fetch('/api/v1/backups/logs/' + runId + '/download', {
                             headers: { 'Authorization': 'Bearer ' + token.value }
                         });
                         if (!resp.ok) throw new Error('Không tải được file log');

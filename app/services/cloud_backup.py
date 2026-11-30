@@ -147,7 +147,7 @@ async def ensure_backup_schema(db):
                     status TEXT NOT NULL DEFAULT 'success',
                     destination_id INTEGER DEFAULT 0,
                     error_msg TEXT,
-                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    created_at DATETIME DEFAULT (datetime('now', 'localtime')),
                     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
                 )
             """)
@@ -221,7 +221,7 @@ async def ensure_backup_schema(db):
                     sftp_path TEXT DEFAULT '/backups',
                     status TEXT DEFAULT 'active',
                     last_tested_at DATETIME DEFAULT NULL,
-                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                    created_at DATETIME DEFAULT (datetime('now', 'localtime'))
                 )
             """)
             await db.execute("""
@@ -263,7 +263,7 @@ async def ensure_backup_schema(db):
                     retention_count INTEGER DEFAULT 7,
                     enabled INTEGER NOT NULL DEFAULT 1,
                     last_run DATETIME,
-                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                    created_at DATETIME DEFAULT (datetime('now', 'localtime'))
                 )
             """)
             await db.execute("""
@@ -309,7 +309,7 @@ async def ensure_backup_schema(db):
                 summary_msg TEXT DEFAULT '',
                 started_at DATETIME DEFAULT NULL,
                 finished_at DATETIME DEFAULT NULL,
-                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                created_at DATETIME DEFAULT (datetime('now', 'localtime'))
             )
         """)
         await db.execute("""
@@ -330,7 +330,7 @@ async def ensure_backup_schema(db):
                 attempts INTEGER DEFAULT 0,
                 started_at DATETIME DEFAULT NULL,
                 finished_at DATETIME DEFAULT NULL,
-                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                created_at DATETIME DEFAULT (datetime('now', 'localtime')),
                 FOREIGN KEY (run_id) REFERENCES backup_queue_runs(id) ON DELETE CASCADE
             )
         """)
@@ -548,10 +548,9 @@ async def create_website_backup(
             run_logger.info(f"[{domain_name}] Bắt đầu sao lưu (Owner: {owner_username}, Mode: {backup_mode}, Destinations: {dest_list})")
 
         now_dt = datetime.datetime.now()
+        now_str = now_dt.strftime("%Y-%m-%d %H:%M:%S")
         timestamp = now_dt.strftime("%Y%m%d_%H%M%S")
-        ts_folder = now_dt.strftime("%Y-%m-%d")
         host_ip_dir = _get_host_ip_folder()
-        rel_subfolder = f"{host_ip_dir}/{ts_folder}"
 
         # Xác định Full hay Incremental dựa trên chuỗi hiện tại & max_incremental_versions
         actual_type = "full"
@@ -582,6 +581,11 @@ async def create_website_backup(
                     parent_backup_id = last_bk["parent_backup_id"] or last_bk["id"]
                     base_snar_path = cand_snar
 
+        # Gom toàn bộ bản Full và các bản Lũy tiến của chuỗi vào chung 1 thư mục full_{chain_ts}
+        chain_ts = chain_id.split("_", 1)[1] if "_" in chain_id else timestamp
+        chain_folder_name = f"full_{chain_ts}"
+        rel_subfolder = f"{host_ip_dir}/{domain_name}/{chain_folder_name}"
+
         # Xác định thuật toán nén
         comp_algo = (cfg.get("compression") or "gzip").lower()
         comp_lvl = int(cfg.get("compression_level") or 6)
@@ -594,12 +598,12 @@ async def create_website_backup(
         backup_filename = f"backup_{domain_name}_{tag}_{timestamp}.tar.gz"
         if created_by_role != "admin":
             user_bk_root = f"/home/{isolated_user}/backups"
-            local_archive_dir = os.path.join(user_bk_root, host_ip_dir, ts_folder)
+            local_archive_dir = os.path.join(user_bk_root, host_ip_dir, domain_name, chain_folder_name)
             subprocess.run(["sudo", "mkdir", "-p", local_archive_dir], check=False)
             subprocess.run(["sudo", "chown", "-R", f"{isolated_user}:{isolated_user}", user_bk_root], check=False)
             subprocess.run(["sudo", "chmod", "750", user_bk_root], check=False)
         else:
-            local_archive_dir = os.path.join(BACKUP_LOCAL_DIR, host_ip_dir, ts_folder)
+            local_archive_dir = os.path.join(BACKUP_LOCAL_DIR, host_ip_dir, domain_name, chain_folder_name)
             os.makedirs(local_archive_dir, exist_ok=True)
         local_archive = os.path.join(local_archive_dir, backup_filename)
 
@@ -610,15 +614,15 @@ async def create_website_backup(
                 user_id, domain_id, backup_type, chain_id, parent_backup_id, inc_index,
                 storage_type, file_path, status, destination_id, created_by_role,
                 domain_name_snap, isolated_user_snap, owner_user_id_snap, owner_username_snap,
-                queue_run_id, compression
+                queue_run_id, compression, created_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, 'local', ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, 'local', ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 owner_uid, domain_id, actual_type, chain_id, parent_backup_id, inc_index,
                 local_archive, primary_dest_id, created_by_role,
                 domain_name, isolated_user, owner_uid, owner_username,
-                queue_run_id, comp_algo,
+                queue_run_id, comp_algo, now_str,
             ),
         )
         backup_id = cursor.lastrowid
@@ -1058,16 +1062,16 @@ async def create_website_backup(
                         storage_type, file_path, remote_file_id, file_size_bytes, manifest_json,
                         status, destination_id, created_by_role,
                         domain_name_snap, isolated_user_snap, owner_user_id_snap, owner_username_snap,
-                        queue_run_id, compression
+                        queue_run_id, compression, created_at
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'success', ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'success', ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         owner_uid, domain_id, actual_type, chain_id, parent_backup_id, inc_index,
                         extra_res["storage_type"], stored_local_path, extra_res["remote_file_id"],
                         file_size, manifest_str, extra_res["destination_id"], created_by_role,
                         domain_name, isolated_user, owner_uid, owner_username,
-                        queue_run_id, comp_algo,
+                        queue_run_id, comp_algo, now_str,
                     ),
                 )
             await db.commit()
@@ -1412,20 +1416,28 @@ async def restore_website_backup(
                 _safe_extract_tar(target_archive, doc_root, is_gzip=True)
                 restored_summary.append("Mã nguồn website (v1)")
             else:
-                # Tập hợp chuỗi Full (0) -> ... -> inc_index
+                # Tập hợp chuỗi Full (0) -> ... -> inc_index (loại trùng theo inc_index, ưu tiên cùng destination)
                 chain_rows = [bk_dict]
                 if bk_dict.get("chain_id") and int(bk_dict.get("inc_index") or 0) > 0:
                     c_chain = await db.execute(
                         """
                         SELECT * FROM backups
-                        WHERE domain_id = ? AND chain_id = ? AND inc_index <= ? AND status = 'success'
-                        ORDER BY inc_index ASC
+                        WHERE chain_id = ? AND inc_index <= ? AND status = 'success'
+                        ORDER BY inc_index ASC, CASE WHEN destination_id = ? THEN 0 ELSE 1 END, id ASC
                         """,
-                        (domain_id, bk_dict["chain_id"], int(bk_dict["inc_index"])),
+                        (bk_dict["chain_id"], int(bk_dict["inc_index"]), int(bk_dict.get("destination_id") or 0)),
                     )
-                    rows = [dict(r) for r in await c_chain.fetchall()]
-                    if rows:
-                        chain_rows = rows
+                    dedup_map = {}
+                    for r in await c_chain.fetchall():
+                        rd = dict(r)
+                        idx_k = int(rd.get("inc_index") or 0)
+                        if idx_k not in dedup_map:
+                            dedup_map[idx_k] = rd
+                    if dedup_map:
+                        chain_rows = [dedup_map[k] for k in sorted(dedup_map.keys())]
+
+                if run_logger and len(chain_rows) > 1:
+                    run_logger.info(f"[{domain_name}] Khôi phục chuỗi Lũy tiến gồm {len(chain_rows)} mốc (Full -> Inc #{bk_dict.get('inc_index')}).")
 
                 clean_paths = []
                 if selected_paths:

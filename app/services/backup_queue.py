@@ -43,7 +43,7 @@ async def mark_interrupted_runs_on_startup():
         await db.execute(
             f"""
             UPDATE backup_queue_items
-            SET status = 'interrupted', current_step = 'Gián đoạn do khởi động lại dịch vụ', finished_at = CURRENT_TIMESTAMP
+            SET status = 'interrupted', current_step = 'Gián đoạn do khởi động lại dịch vụ', finished_at = datetime('now', 'localtime')
             WHERE run_id IN ({placeholders}) AND status IN ('running', 'pending')
             """,
             run_ids,
@@ -51,7 +51,7 @@ async def mark_interrupted_runs_on_startup():
         await db.execute(
             f"""
             UPDATE backup_queue_runs
-            SET status = 'interrupted', summary_msg = 'Gián đoạn giữa chừng (có thể bấm Retry Failed Items để chạy tiếp)', finished_at = CURRENT_TIMESTAMP
+            SET status = 'interrupted', summary_msg = 'Gián đoạn giữa chừng (có thể bấm Retry Failed Items để chạy tiếp)', finished_at = datetime('now', 'localtime')
             WHERE id IN ({placeholders})
             """,
             run_ids,
@@ -95,7 +95,7 @@ async def _execute_queue_items(run_id: int, item_ids: List[int]):
         run_logger = RunLogger(log_file, level=cfg.get("log_level", "INFO"))
 
         await db.execute(
-            "UPDATE backup_queue_runs SET status = 'running', started_at = COALESCE(started_at, CURRENT_TIMESTAMP), finished_at = NULL WHERE id = ?",
+            "UPDATE backup_queue_runs SET status = 'running', started_at = COALESCE(started_at, datetime('now', 'localtime')), finished_at = NULL WHERE id = ?",
             (run_id,),
         )
         await db.commit()
@@ -111,7 +111,7 @@ async def _execute_queue_items(run_id: int, item_ids: List[int]):
                 db_c = await get_db_connection()
                 try:
                     await db_c.execute(
-                        "UPDATE backup_queue_items SET status = 'cancelled', current_step = 'Đã hủy', finished_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'",
+                        "UPDATE backup_queue_items SET status = 'cancelled', current_step = 'Đã hủy', finished_at = datetime('now', 'localtime') WHERE id = ? AND status = 'pending'",
                         (item_id,),
                     )
                     await db_c.commit()
@@ -127,7 +127,7 @@ async def _execute_queue_items(run_id: int, item_ids: List[int]):
                     return
                 it = dict(it_row)
                 await db_i.execute(
-                    "UPDATE backup_queue_items SET status = 'running', current_step = 'Đang khởi tạo...', progress_pct = 2, attempts = attempts + 1, started_at = CURRENT_TIMESTAMP, error_msg = '' WHERE id = ?",
+                    "UPDATE backup_queue_items SET status = 'running', current_step = 'Đang khởi tạo...', progress_pct = 2, attempts = attempts + 1, started_at = datetime('now', 'localtime'), error_msg = '' WHERE id = ?",
                     (item_id,),
                 )
                 await db_i.commit()
@@ -206,7 +206,7 @@ async def _execute_queue_items(run_id: int, item_ids: List[int]):
                 await db_u.execute(
                     """
                     UPDATE backup_queue_items
-                    SET status = ?, current_step = ?, progress_pct = ?, backup_id = ?, error_msg = ?, finished_at = CURRENT_TIMESTAMP
+                    SET status = ?, current_step = ?, progress_pct = ?, backup_id = ?, error_msg = ?, finished_at = datetime('now', 'localtime')
                     WHERE id = ?
                     """,
                     (
@@ -263,7 +263,7 @@ async def _execute_queue_items(run_id: int, item_ids: List[int]):
             """
             UPDATE backup_queue_runs
             SET status = ?, total_items = ?, success_items = ?, failed_items = ?, cancelled_items = ?,
-                summary_msg = ?, finished_at = CURRENT_TIMESTAMP
+                summary_msg = ?, finished_at = datetime('now', 'localtime')
             WHERE id = ?
             """,
             (run_status, total, ok_cnt, fail_cnt, cancel_cnt, summary, run_id),
@@ -325,8 +325,8 @@ async def _create_queue_run(
     try:
         cur = await db.execute(
             """
-            INSERT INTO backup_queue_runs (run_type, job_id, title, created_by_user_id, created_by_role, status, total_items)
-            VALUES (?, ?, ?, ?, ?, 'queued', ?)
+            INSERT INTO backup_queue_runs (run_type, job_id, title, created_by_user_id, created_by_role, status, total_items, created_at)
+            VALUES (?, ?, ?, ?, ?, 'queued', ?, datetime('now', 'localtime'))
             """,
             (run_type, job_id, title, created_by_user_id, created_by_role, len(items)),
         )
@@ -601,11 +601,11 @@ async def cancel_queue_run(run_id: int) -> Dict[str, Any]:
     db = await get_db_connection()
     try:
         await db.execute(
-            "UPDATE backup_queue_items SET status = 'cancelled', current_step = 'Đã hủy', finished_at = CURRENT_TIMESTAMP WHERE run_id = ? AND status = 'pending'",
+            "UPDATE backup_queue_items SET status = 'cancelled', current_step = 'Đã hủy', finished_at = datetime('now', 'localtime') WHERE run_id = ? AND status = 'pending'",
             (run_id,),
         )
         await db.execute(
-            "UPDATE backup_queue_runs SET status = 'cancelled', finished_at = CURRENT_TIMESTAMP WHERE id = ? AND status IN ('queued', 'running')",
+            "UPDATE backup_queue_runs SET status = 'cancelled', finished_at = datetime('now', 'localtime') WHERE id = ? AND status IN ('queued', 'running')",
             (run_id,),
         )
         await db.commit()

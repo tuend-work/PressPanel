@@ -97,7 +97,7 @@ async def _run_async_panel_task(user_id: int, action_name: str, coro) -> str:
             db_u = await get_db_connection()
             try:
                 await db_u.execute(
-                    "UPDATE tasks SET status = ?, completed_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    "UPDATE tasks SET status = ?, completed_at = datetime('now', 'localtime') WHERE id = ?",
                     (status, task_id),
                 )
                 await db_u.commit()
@@ -832,6 +832,61 @@ async def download_backup(backup_id: int, current_user: dict = Depends(get_curre
         fp = b_dict.get("file_path") or ""
         fname = os.path.basename(fp) if fp else f"backup_{b_dict['domain_name']}_{backup_id}.tar.gz"
 
+        # Nếu là bản Incremental -> gom cả bản Full gốc và các bản Lũy tiến trước đó thành 1 gói .tar
+        inc_idx = int(b_dict.get("inc_index") or 0)
+        chain_id = b_dict.get("chain_id") or ""
+        if (b_dict.get("backup_type") == "incremental" or inc_idx > 0) and chain_id:
+            c_ch = await db.execute(
+                """
+                SELECT * FROM backups
+                WHERE chain_id = ? AND inc_index <= ? AND status = 'success'
+                ORDER BY inc_index ASC, CASE WHEN destination_id = ? THEN 0 ELSE 1 END, id ASC
+                """,
+                (chain_id, inc_idx, int(b_dict.get("destination_id") or 0)),
+            )
+            dedup = {}
+            for sr in await c_ch.fetchall():
+                sd = dict(sr)
+                k = int(sd.get("inc_index") or 0)
+                if k not in dedup:
+                    dedup[k] = sd
+            chain_rows = [dedup[k] for k in sorted(dedup.keys())]
+            if len(chain_rows) > 1:
+                import tarfile
+                import shutil
+                tmp_dir = tempfile.mkdtemp(prefix="pp_dl_chain_")
+                bundle_name = f"backup_{b_dict['domain_name']}_full_to_inc{inc_idx}.tar"
+                bundle_path = os.path.join(tmp_dir, bundle_name)
+                folder_inside = f"full_to_inc{inc_idx}_{b_dict['domain_name']}"
+                order_lines = [
+                    f"PressPanel Incremental Backup Chain ({b_dict['domain_name']})",
+                    f"Chain ID: {chain_id}",
+                    "Restore Order (extract Full first, then each Incremental in order):",
+                    "",
+                ]
+                with tarfile.open(bundle_path, "w") as tf:
+                    for step_bk in chain_rows:
+                        step_local = await _ensure_archive_available(db, step_bk, tmp_dir)
+                        orig_fp = step_bk.get("file_path") or ""
+                        orig_name = os.path.basename(orig_fp) if orig_fp else f"backup_{b_dict['domain_name']}_inc{step_bk.get('inc_index', 0)}_{step_bk['id']}.tar.gz"
+                        arc_member = f"{folder_inside}/{int(step_bk.get('inc_index') or 0):02d}_{orig_name}"
+                        tf.add(step_local, arcname=arc_member)
+                        order_lines.append(f"{int(step_bk.get('inc_index') or 0):02d}. {os.path.basename(arc_member)} ({step_bk.get('created_at', '')})")
+                    readme_path = os.path.join(tmp_dir, "RESTORE_ORDER.txt")
+                    with open(readme_path, "w", encoding="utf-8") as rf:
+                        rf.write("\n".join(order_lines) + "\n")
+                    tf.add(readme_path, arcname=f"{folder_inside}/RESTORE_ORDER.txt")
+
+                def _cleanup_chain():
+                    shutil.rmtree(tmp_dir, ignore_errors=True)
+
+                return FileResponse(
+                    bundle_path,
+                    filename=bundle_name,
+                    media_type="application/x-tar",
+                    background=BackgroundTask(_cleanup_chain),
+                )
+
         if fp and os.path.exists(fp):
             return FileResponse(fp, filename=fname, media_type="application/gzip")
 
@@ -1315,7 +1370,7 @@ async def update_destination(dest_id: int, req: DestinationCreateReq, current_us
         cfg["quota_used_gb"] = test_res.get("quota_used_gb", cfg.get("quota_used_gb", 0))
         cfg["quota_limit_gb"] = test_res.get("quota_limit_gb", cfg.get("quota_limit_gb", 0))
         await db.execute(
-            "UPDATE backup_destinations SET name = ?, storage_type = ?, config_json = ?, status = 'active', last_tested_at = CURRENT_TIMESTAMP WHERE id = ?",
+            "UPDATE backup_destinations SET name = ?, storage_type = ?, config_json = ?, status = 'active', last_tested_at = datetime('now', 'localtime') WHERE id = ?",
             (req.name.strip(), req.storage_type.lower().strip(), json.dumps(cfg, ensure_ascii=False), dest_id),
         )
         await db.commit()
