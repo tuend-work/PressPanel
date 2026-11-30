@@ -338,7 +338,7 @@ class GoogleDriveProvider(BaseBackupProvider):
                 return {"file_id": result.get("id", ""), "name": remote_name, "size": 0}
 
         result_data: Dict[str, Any] = {}
-        bw_bps = _parse_bwlimit_bytes_per_sec(kwargs.get("bwlimit") or self.config.get("bwlimit") or (kwargs.get("cgroup_cfg") or {}).get("rclone_bwlimit") or "")
+        bw_bps = _parse_bwlimit_bytes_per_sec((kwargs.get("cgroup_cfg") or {}).get("rclone_bwlimit") or kwargs.get("bwlimit") or self.config.get("bwlimit") or "")
         with open(local_path, "rb") as f:
             offset = 0
             while offset < file_size:
@@ -588,7 +588,7 @@ class LocalProvider(BaseBackupProvider):
         dest_dir = os.path.join(bdir, remote_rel_dir.strip("/")) if remote_rel_dir else bdir
         self._ensure_dir(dest_dir)
         cgroup_cfg = kwargs.get("cgroup_cfg")
-        bwlimit = _normalize_bwlimit(kwargs.get("bwlimit") or self.config.get("bwlimit") or "")
+        bwlimit = _normalize_bwlimit((cgroup_cfg or {}).get("rclone_bwlimit") or kwargs.get("bwlimit") or self.config.get("bwlimit") or "")
 
         cmd = ["sudo", "rsync", "-a"]
         if bwlimit:

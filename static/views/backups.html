@@ -282,7 +282,6 @@
                                             <div v-if="d.host" class="truncate font-mono">Host: <b class="text-slate-200">{{ d.host }}:{{ d.port }}</b> ({{ d.user }})</div>
                                             <div class="truncate font-mono">Path: <span class="text-slate-300">{{ d.base_path || '/' }}</span></div>
                                         </template>
-                                        <div v-if="d.bwlimit">Bandwidth Limit: <b class="text-sky-300 font-mono">{{ d.bwlimit }}</b></div>
                                         <div>
                                             Nén:
                                             <span v-if="d.compression === 'uncompressed'" class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">⚡ Không nén (Sync trực tiếp)</span>
@@ -631,8 +630,8 @@
                                             <input type="number" v-model.number="backupSettings.concurrency" min="1" max="4" class="w-full px-3 py-1.5 rounded-lg bg-canvas border border-default text-slate-100 font-mono">
                                         </div>
                                         <div>
-                                            <label class="text-slate-300 block mb-1">Rclone Bandwidth Limit:</label>
-                                            <input type="text" v-model="backupSettings.rclone_bwlimit" placeholder="VD: 50M (Trống = Unl)" class="w-full px-3 py-1.5 rounded-lg bg-canvas border border-default text-slate-100 font-mono">
+                                            <label class="text-slate-300 block mb-1">Rsync / Transfer Bandwidth Limit:</label>
+                                            <input type="text" v-model="backupSettings.rclone_bwlimit" placeholder="VD: 50M, 500K hoặc 0 = Unl" class="w-full px-3 py-1.5 rounded-lg bg-canvas border border-default text-slate-100 font-mono">
                                         </div>
                                         <div>
                                             <label class="text-slate-300 block mb-1">Số lần Retry Rclone:</label>
@@ -1173,12 +1172,6 @@
                                 <div v-if="destForm.compression === 'uncompressed'"
                                     class="p-2.5 rounded-lg bg-emerald-950/30 border border-emerald-500/30 text-[11px] text-emerald-300">
                                     ⚡ <b>Chế độ Không nén:</b> Đồng bộ trực tiếp mã nguồn &amp; database sang Destination bằng <code>rsync</code> / <code>rclone</code>, không tạo file nén tạm và không tốn dung lượng tạm trên VPS.
-                                </div>
-
-                                <div>
-                                    <label class="text-slate-300 font-medium block mb-1">Rsync / Transfer Bandwidth Limit (VD: 50M, 500K hoặc 0 = Không giới hạn):</label>
-                                    <input type="text" v-model="destForm.bwlimit" placeholder="VD: 50M (Bỏ trống = Không giới hạn)"
-                                        class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
                                 </div>
 
                                 <div v-if="destTestResult" :class="destTestResult.ok ? 'bg-blue-950/40 border-blue-500/40 text-blue-300' : 'bg-rose-950/40 border-rose-500/40 text-rose-300'"

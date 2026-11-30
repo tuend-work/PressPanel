@@ -1231,7 +1231,6 @@ async def list_destinations(current_user: dict = Depends(get_current_user)):
                 "user": cfg.get("user", ""),
                 "base_path": cfg.get("base_path", "PressPanel"),
                 "explicit_tls": cfg.get("explicit_tls", False),
-                "bwlimit": cfg.get("bwlimit", ""),
                 "compression": cfg.get("compression", "gzip"),
                 "compression_level": int(cfg.get("compression_level") or 6),
                 "drive_id": cfg.get("drive_id", ""),
@@ -1252,7 +1251,6 @@ async def list_destinations(current_user: dict = Depends(get_current_user)):
 def _build_dest_config(req: DestinationCreateReq, existing_cfg: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     stype = (req.storage_type or "gdrive").lower().strip()
     ex = existing_cfg or {}
-    bw = (req.bwlimit if req.bwlimit is not None else ex.get("bwlimit", "")).strip()
     cfg_out: Optional[Dict[str, Any]] = None
 
     if stype == "local":
@@ -1361,7 +1359,7 @@ def _build_dest_config(req: DestinationCreateReq, existing_cfg: Optional[Dict[st
 
     if cfg_out is None:
         raise HTTPException(status_code=400, detail=f"Destination '{stype}' chưa được hỗ trợ!")
-    cfg_out["bwlimit"] = bw
+    cfg_out.pop("bwlimit", None)
     comp = str((req.compression if req.compression is not None else ex.get("compression", "gzip")) or "gzip").strip().lower()
     if comp not in ("gzip", "pigz", "zstd", "none", "uncompressed"):
         comp = "gzip"
