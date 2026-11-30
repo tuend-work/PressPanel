@@ -215,10 +215,9 @@ def build_cgroup_cmd(cmd: List[str], cfg: Optional[Dict[str, Any]] = None) -> Li
         prefix = [
             "sudo", sd_bin, "--scope", "--quiet",
             "--slice=presspanel-backup.slice",
-            f"-p", f"CPUQuota={int(c.get('cpu_quota_pct', 100))}%",
-            f"-p", f"MemoryMax={int(c.get('memory_max_mb', 1024))}M",
-            f"-p", f"IOWeight={int(c.get('io_weight', 100))}",
-            f"-p", f"Nice={nice_val}",
+            "-p", f"CPUQuota={int(c.get('cpu_quota_pct', 100))}%",
+            "-p", f"MemoryMax={int(c.get('memory_max_mb', 1024))}M",
+            "-p", f"IOWeight={int(c.get('io_weight', 100))}",
         ]
         io_r = int(c.get("io_read_mbps", 0) or 0)
         io_w = int(c.get("io_write_mbps", 0) or 0)
@@ -229,7 +228,8 @@ def build_cgroup_cmd(cmd: List[str], cfg: Optional[Dict[str, Any]] = None) -> Li
                     prefix.extend(["-p", f"IOReadBandwidthMax={blk} {io_r}M"])
                 if io_w > 0:
                     prefix.extend(["-p", f"IOWriteBandwidthMax={blk} {io_w}M"])
-        return prefix + ["--"] + cmd
+        inner_cmd = (["nice", "-n", str(nice_val)] + cmd) if shutil.which("nice") else cmd
+        return prefix + ["--"] + inner_cmd
 
     # Fallback: nice + ionice
     fallback: List[str] = []
