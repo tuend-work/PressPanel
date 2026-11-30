@@ -12050,6 +12050,18 @@ if ($host ~* ^www\\.(.*)$) {
                     showAddDestModal.value = true;
                 };
 
+                const onDestStorageTypeChange = () => {
+                    if (destEditId.value) return;
+                    if (destForm.value.storage_type === 'rsync_ssh') {
+                        destForm.value.compression = 'uncompressed';
+                        destForm.value.port = 22;
+                        if (!destForm.value.user) destForm.value.user = 'root';
+                        if (!destForm.value.base_path || destForm.value.base_path === 'PressPanel') {
+                            destForm.value.base_path = '/backup/presspanel';
+                        }
+                    }
+                };
+
                 const openEditDestModal = (d) => {
                     destEditId.value = d.id;
                     destEditIsDefault.value = !!d.is_default;
@@ -13170,7 +13182,7 @@ if ($host ~* ^www\\.(.*)$) {
                     loadingRestoreFiles, browseBackupFiles, removeSelectedRestorePath, restoreForm, openRestoreModal, selectAllRestoreComponents,
                     submitGranularRestore, handleRestoreBackup, fetchBackupDestinations, showAddDestModal, savingDest,
                     testingDest, destTestResult, gdriveAuthUrl, gdriveAuthCodeInput, exchangingGdriveCode,
-                    destForm, openAddDestModal, generateGdriveAuthUrl, exchangeGdriveAuthCode, testRawDestination, testSavedDestination,
+                    destForm, openAddDestModal, onDestStorageTypeChange, generateGdriveAuthUrl, exchangeGdriveAuthCode, testRawDestination, testSavedDestination,
                     submitAddDestination, handleDeleteDestination, fetchBackupSchedules, showAddScheduleModal,
                     savingSchedule, scheduleForm, openAddScheduleModal, submitAddSchedule, handleToggleSchedule,
                     handleRunScheduleNow, handleDeleteSchedule, refreshCurrentBackupTab, switchBackupTab,

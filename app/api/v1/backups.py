@@ -135,7 +135,7 @@ class BackupNoteReq(BaseModel):
 class DestinationCreateReq(BaseModel):
     dest_id: Optional[int] = None
     name: str
-    storage_type: str = "gdrive"  # local | gdrive | s3 | r2 | wasabi | minio | b2 | ftp | ftps | sftp | ssh | onedrive | dropbox | webdav
+    storage_type: str = "gdrive"  # local | gdrive | s3 | r2 | wasabi | minio | b2 | ftp | ftps | sftp | ssh | rsync_ssh | onedrive | dropbox | webdav
     # Google Drive fields
     auth_mode: Optional[str] = "oauth2"  # 'oauth2' | 'service_account'
     client_id: Optional[str] = ""
@@ -1324,7 +1324,7 @@ def _build_dest_config(req: DestinationCreateReq, existing_cfg: Optional[Dict[st
             "keep_local": bool(req.keep_local),
         }
 
-    elif stype in ("ftp", "ftps", "sftp", "ssh"):
+    elif stype in ("ftp", "ftps", "sftp", "ssh", "rsync_ssh"):
         host = (req.host or ex.get("host") or "").strip()
         user = (req.user or ex.get("user") or "").strip()
         pw = req.password if req.password else ex.get("password", "")
@@ -1332,6 +1332,7 @@ def _build_dest_config(req: DestinationCreateReq, existing_cfg: Optional[Dict[st
         if not host or not user:
             raise HTTPException(status_code=400, detail="Vui lòng nhập Host/IP và Username!")
         default_port = 21 if stype in ("ftp", "ftps") else 22
+        default_bp = "/backup/presspanel" if stype == "rsync_ssh" else "PressPanel"
         cfg_out = {
             "host": host,
             "port": int(req.port or ex.get("port") or default_port),
@@ -1339,7 +1340,7 @@ def _build_dest_config(req: DestinationCreateReq, existing_cfg: Optional[Dict[st
             "password": pw,
             "private_key": pkey,
             "explicit_tls": bool(req.explicit_tls),
-            "base_path": (req.base_path or "PressPanel").strip(),
+            "base_path": (req.base_path or ex.get("base_path") or default_bp).strip(),
             "keep_local": bool(req.keep_local),
         }
 

@@ -1143,6 +1143,14 @@ async def create_website_backup(
                         provider = get_provider("local", {"local_path": base_local})
                     else:
                         provider = get_provider(dest_info["storage_type"], dest_info["config"])
+                        if hasattr(provider, "ensure_remote_rsync"):
+                            await _notify_step(step_cb, f"Kiểm tra & cài đặt rsync trên {dest_info['name']}", 76)
+                            rs_info = await loop.run_in_executor(None, provider.ensure_remote_rsync)
+                            if run_logger:
+                                if rs_info.get("installed_now"):
+                                    run_logger.info(f"[{domain_name}] Đã tự động cài đặt rsync trên máy chủ đích {rs_info.get('host', '')} ({rs_info.get('version', '')})")
+                                else:
+                                    run_logger.info(f"[{domain_name}] Máy chủ đích {rs_info.get('host', '')} đã có sẵn rsync ({rs_info.get('version', '')})")
 
                     up_meta = await loop.run_in_executor(
                         None,
@@ -1233,6 +1241,14 @@ async def create_website_backup(
                     run_logger.info(f"[{domain_name}] Đang lưu tới Destination '{dest_info['name']}' ({dest_info['storage_type']})...")
 
                 provider = get_provider(dest_info["storage_type"], dest_info["config"])
+                if hasattr(provider, "ensure_remote_rsync"):
+                    await _notify_step(step_cb, f"Kiểm tra & cài đặt rsync trên {dest_info['name']}", 76)
+                    rs_info = await loop.run_in_executor(None, provider.ensure_remote_rsync)
+                    if run_logger:
+                        if rs_info.get("installed_now"):
+                            run_logger.info(f"[{domain_name}] Đã tự động cài đặt rsync trên máy chủ đích {rs_info.get('host', '')} ({rs_info.get('version', '')})")
+                        else:
+                            run_logger.info(f"[{domain_name}] Máy chủ đích {rs_info.get('host', '')} đã có sẵn rsync ({rs_info.get('version', '')})")
                 up_res = await loop.run_in_executor(
                     None,
                     lambda p=provider, la=local_archive, fn=b_filename: p.upload_file(la, fn, rel_subfolder, cgroup_cfg=cfg),

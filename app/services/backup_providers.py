@@ -5,8 +5,10 @@ Sẵn sàng mở rộng: S3 / Cloudflare R2, FTP, SFTP.
 """
 
 import os
+import re
 import json
 import time
+import shlex
 import shutil
 import base64
 import logging
@@ -1124,6 +1126,382 @@ class RcloneProvider(BaseBackupProvider):
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
+class RsyncSSHProvider(BaseBackupProvider):
+    """
+    Rsync over SSH Provider: phục vụ transfer dữ liệu trực tiếp giữa 2 server.
+    Hỗ trợ xác thực bằng SSH Private Key hoặc Password (qua SSH_ASKPASS_REQUIRE=force),
+    tự động kiểm tra và cài đặt `rsync` trên server đích qua SSH nếu chưa có.
+    """
+    provider_type = "rsync_ssh"
+
+    def __init__(self, config: Dict[str, Any]):
+        super().__init__(config)
+        self._remote_rsync_verified = False
+        self._remote_rsync_info: Dict[str, Any] = {}
+
+    def _conn_params(self) -> Tuple[str, int, str, str, str]:
+        c = self.config
+        host = (c.get("host") or c.get("sftp_host") or "").strip()
+        if not host:
+            raise BackupProviderError("Thiếu Host/IP máy chủ Rsync/SSH!")
+        port = int(c.get("port") or c.get("sftp_port") or 22)
+        user = (c.get("user") or c.get("sftp_user") or "root").strip()
+        password = c.get("password") or c.get("sftp_pass") or ""
+        private_key = (c.get("private_key") or "").strip()
+        return host, port, user, password, private_key
+
+    def _remote_root(self) -> str:
+        c = self.config
+        bp = (c.get("base_path") or c.get("sftp_path") or "/backup/presspanel").strip()
+        if not bp:
+            return "/backup/presspanel"
+        if bp == "/":
+            return "/"
+        return bp.rstrip("/")
+
+    def _join_remote(self, *parts: str) -> str:
+        root = self._remote_root()
+        cleaned = [str(p).strip("/") for p in parts if p and str(p).strip("/")]
+        if not cleaned:
+            return root
+        if root == "/":
+            return "/" + "/".join(cleaned)
+        return root + "/" + "/".join(cleaned)
+
+    def _prepare_ssh_env(self) -> Tuple[str, List[str], List[str]]:
+        _, port, _, password, private_key = self._conn_params()
+        tmp_dir = tempfile.mkdtemp(prefix="pp_rsync_ssh_")
+        os.chmod(tmp_dir, 0o700)
+        ssh_opts = [
+            "ssh",
+            "-p", str(port),
+            "-o", "StrictHostKeyChecking=no",
+            "-o", "UserKnownHostsFile=/dev/null",
+            "-o", "ConnectTimeout=15",
+            "-o", "ServerAliveInterval=30",
+            "-o", "ServerAliveCountMax=3",
+            "-o", "NumberOfPasswordPrompts=1",
+        ]
+        env_prefix: List[str] = []
+        if private_key:
+            key_path = os.path.join(tmp_dir, "id_key")
+            with open(key_path, "w", encoding="utf-8") as kf:
+                kf.write(private_key.replace("\r\n", "\n").rstrip("\n") + "\n")
+            os.chmod(key_path, 0o600)
+            ssh_opts.extend(["-i", key_path, "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes"])
+        elif password:
+            pw_path = os.path.join(tmp_dir, "pw")
+            with open(pw_path, "w", encoding="utf-8") as pf:
+                pf.write(password)
+            os.chmod(pw_path, 0o600)
+            askpass_path = os.path.join(tmp_dir, "askpass.sh")
+            with open(askpass_path, "w", encoding="utf-8") as af:
+                af.write(f"#!/bin/sh\ncat {shlex.quote(pw_path)}\n")
+            os.chmod(askpass_path, 0o700)
+            ssh_opts.extend([
+                "-o", "PubkeyAuthentication=no",
+                "-o", "PreferredAuthentications=password,keyboard-interactive",
+            ])
+            env_prefix = ["env", f"SSH_ASKPASS={askpass_path}", "SSH_ASKPASS_REQUIRE=force", "DISPLAY=:0"]
+        else:
+            ssh_opts.extend(["-o", "BatchMode=yes"])
+        return tmp_dir, ssh_opts, env_prefix
+
+    def _run_ssh(self, remote_cmd: str, timeout: int = 120) -> subprocess.CompletedProcess:
+        host, _, user, _, _ = self._conn_params()
+        tmp_dir, ssh_opts, env_prefix = self._prepare_ssh_env()
+        try:
+            cmd = env_prefix + ssh_opts + [f"{user}@{host}", remote_cmd]
+            return subprocess.run(
+                cmd,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                start_new_session=True,
+                timeout=timeout,
+            )
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    def _ensure_local_rsync(self) -> None:
+        if shutil.which("rsync"):
+            return
+        if shutil.which("apt-get"):
+            subprocess.run(
+                ["sudo", "sh", "-c", "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq rsync"],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180, check=False,
+            )
+        elif shutil.which("dnf"):
+            subprocess.run(["sudo", "dnf", "install", "-y", "-q", "rsync"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180, check=False)
+        elif shutil.which("yum"):
+            subprocess.run(["sudo", "yum", "install", "-y", "-q", "rsync"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180, check=False)
+        if not shutil.which("rsync"):
+            raise BackupProviderError("Chưa cài đặt rsync trên máy chủ nguồn!")
+
+    def ensure_remote_rsync(self, force: bool = False) -> Dict[str, Any]:
+        if self._remote_rsync_verified and not force:
+            return self._remote_rsync_info
+        host, _, _, _, _ = self._conn_params()
+        script = (
+            "if command -v rsync >/dev/null 2>&1; then "
+            "echo \"RSYNC_OK:$(rsync --version 2>/dev/null | head -n 1)\"; "
+            "else "
+            "SUDO=\"\"; "
+            "if [ \"$(id -u)\" -ne 0 ] && command -v sudo >/dev/null 2>&1; then SUDO=\"sudo\"; fi; "
+            "if command -v apt-get >/dev/null 2>&1; then "
+            "$SUDO apt-get update -qq && $SUDO DEBIAN_FRONTEND=noninteractive apt-get install -y -qq rsync; "
+            "elif command -v dnf >/dev/null 2>&1; then "
+            "$SUDO dnf install -y -q rsync; "
+            "elif command -v yum >/dev/null 2>&1; then "
+            "$SUDO yum install -y -q rsync; "
+            "elif command -v apk >/dev/null 2>&1; then "
+            "$SUDO apk add --no-cache rsync; "
+            "elif command -v pacman >/dev/null 2>&1; then "
+            "$SUDO pacman -Sy --noconfirm rsync; "
+            "else echo 'RSYNC_NO_PKG_MGR' >&2; exit 127; fi; "
+            "if command -v rsync >/dev/null 2>&1; then "
+            "echo \"RSYNC_INSTALLED:$(rsync --version 2>/dev/null | head -n 1)\"; "
+            "else echo 'RSYNC_INSTALL_FAILED' >&2; exit 1; fi; "
+            "fi"
+        )
+        r = self._run_ssh(script, timeout=240)
+        if r.returncode != 0:
+            err = (r.stderr or r.stdout or "").strip()[:400]
+            raise BackupProviderError(f"Không thể kết nối SSH hoặc tự cài đặt rsync trên {host}: {err}")
+        out = (r.stdout or "").strip()
+        installed_now = "RSYNC_INSTALLED:" in out
+        ver = ""
+        for line in out.splitlines():
+            if line.startswith("RSYNC_INSTALLED:"):
+                ver = line.split("RSYNC_INSTALLED:", 1)[1].strip()
+                break
+            if line.startswith("RSYNC_OK:"):
+                ver = line.split("RSYNC_OK:", 1)[1].strip()
+                break
+        self._remote_rsync_verified = True
+        self._remote_rsync_info = {"installed_now": installed_now, "version": ver, "host": host}
+        return self._remote_rsync_info
+
+    def _run_rsync(
+        self,
+        src: str,
+        dst: str,
+        extra_args: Optional[List[str]] = None,
+        cgroup_cfg: Optional[Dict[str, Any]] = None,
+        bwlimit_override: str = "",
+        timeout: int = 7200,
+    ) -> subprocess.CompletedProcess:
+        tmp_dir, ssh_opts, env_prefix = self._prepare_ssh_env()
+        try:
+            bwlimit = _normalize_bwlimit((cgroup_cfg or {}).get("rclone_bwlimit") or bwlimit_override or "")
+            rsync_cmd = ["rsync", "-a", "-s", "--partial", "-e", shlex.join(ssh_opts)]
+            if bwlimit:
+                rsync_cmd.append(f"--bwlimit={bwlimit}")
+            if extra_args:
+                rsync_cmd.extend(extra_args)
+            rsync_cmd.extend([src, dst])
+            cmd = ["sudo"] + env_prefix + rsync_cmd
+            if cgroup_cfg:
+                cmd = build_cgroup_cmd(cmd, cgroup_cfg)
+            return subprocess.run(
+                cmd,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                start_new_session=True,
+                timeout=timeout,
+            )
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    def test_connection(self) -> Dict[str, Any]:
+        self._ensure_local_rsync()
+        rs_info = self.ensure_remote_rsync(force=True)
+        root = self._remote_root()
+        r = self._run_ssh(f"mkdir -p {shlex.quote(root)} && test -w {shlex.quote(root)}", timeout=30)
+        if r.returncode != 0:
+            err = (r.stderr or r.stdout or "Không có quyền ghi thư mục đích").strip()[:300]
+            raise BackupProviderError(f"Thư mục đích {root} không thể ghi: {err}")
+        host, port, user, _, _ = self._conn_params()
+        status_note = "đã tự động cài đặt rsync" if rs_info.get("installed_now") else "đã có sẵn rsync"
+        return {
+            "status": "ok",
+            "message": f"Kết nối Rsync/SSH thành công ({user}@{host}:{port}:{root}) — {status_note}!",
+            "rsync_info": rs_info,
+        }
+
+    def upload_file(self, local_path: str, remote_name: str, subfolder: str = "", **kwargs) -> Dict[str, Any]:
+        if not os.path.exists(local_path):
+            raise BackupProviderError(f"Không tìm thấy tệp cục bộ: {local_path}")
+        self._ensure_local_rsync()
+        self.ensure_remote_rsync()
+        host, _, user, _, _ = self._conn_params()
+        remote_dir = self._join_remote(subfolder)
+        remote_full = self._join_remote(subfolder, remote_name)
+        mk = self._run_ssh(f"mkdir -p {shlex.quote(remote_dir)}", timeout=30)
+        if mk.returncode != 0:
+            raise BackupProviderError(f"Không tạo được thư mục đích {remote_dir}: {(mk.stderr or mk.stdout).strip()[:300]}")
+        r = self._run_rsync(
+            local_path,
+            f"{user}@{host}:{remote_full}",
+            cgroup_cfg=kwargs.get("cgroup_cfg"),
+            bwlimit_override=kwargs.get("bwlimit") or "",
+        )
+        if r.returncode != 0:
+            raise BackupProviderError(f"Rsync/SSH upload thất bại: {(r.stderr or r.stdout).strip()[:400]}")
+        rel_id = f"{subfolder.strip('/')}/{remote_name}" if subfolder and subfolder.strip("/") else remote_name
+        return {
+            "file_id": rel_id,
+            "name": remote_name,
+            "size": os.path.getsize(local_path),
+        }
+
+    def upload_directory(self, local_dir: str, remote_rel_dir: str, exclude_patterns: Optional[List[str]] = None, **kwargs) -> Dict[str, Any]:
+        if not os.path.isdir(local_dir):
+            raise BackupProviderError(f"Không tìm thấy thư mục cục bộ: {local_dir}")
+        self._ensure_local_rsync()
+        self.ensure_remote_rsync()
+        host, _, user, _, _ = self._conn_params()
+        remote_dir = self._join_remote(remote_rel_dir)
+        mk = self._run_ssh(f"mkdir -p {shlex.quote(remote_dir)}", timeout=30)
+        if mk.returncode != 0:
+            raise BackupProviderError(f"Không tạo được thư mục đích {remote_dir}: {(mk.stderr or mk.stdout).strip()[:300]}")
+        extra_args = ["--stats"]
+        for pat in (exclude_patterns or []):
+            p_clean = str(pat).strip()
+            if p_clean:
+                extra_args.append(f"--exclude={p_clean}")
+        r = self._run_rsync(
+            local_dir.rstrip("/") + "/",
+            f"{user}@{host}:{remote_dir.rstrip('/')}/",
+            extra_args=extra_args,
+            cgroup_cfg=kwargs.get("cgroup_cfg"),
+            bwlimit_override=kwargs.get("bwlimit") or "",
+        )
+        if r.returncode not in (0, 23, 24):
+            raise BackupProviderError(f"Rsync/SSH đồng bộ thư mục thất bại: {(r.stderr or r.stdout).strip()[:400]}")
+        total_bytes = 0
+        m = re.search(r"Total file size:\s*([\d,]+)\s*bytes", r.stdout or "")
+        if m:
+            try:
+                total_bytes = int(m.group(1).replace(",", ""))
+            except Exception:
+                total_bytes = 0
+        return {
+            "file_id": remote_rel_dir.strip("/"),
+            "bytes_transferred": total_bytes,
+        }
+
+    def download_file(self, remote_file_id: str, local_path: str, **kwargs) -> bool:
+        self._ensure_local_rsync()
+        self.ensure_remote_rsync()
+        host, _, user, _, _ = self._conn_params()
+        os.makedirs(os.path.dirname(os.path.abspath(local_path)), exist_ok=True)
+        remote_full = self._join_remote(remote_file_id)
+        r = self._run_rsync(
+            f"{user}@{host}:{remote_full}",
+            local_path,
+            cgroup_cfg=kwargs.get("cgroup_cfg"),
+            bwlimit_override=kwargs.get("bwlimit") or "",
+        )
+        if r.returncode != 0:
+            raise BackupProviderError(f"Rsync/SSH tải tệp thất bại: {(r.stderr or r.stdout).strip()[:400]}")
+        return os.path.exists(local_path)
+
+    def download_directory(self, remote_rel_dir: str, local_dir: str, selected_paths: Optional[List[str]] = None, **kwargs) -> bool:
+        self._ensure_local_rsync()
+        self.ensure_remote_rsync()
+        host, _, user, _, _ = self._conn_params()
+        os.makedirs(local_dir, exist_ok=True)
+        remote_dir = self._join_remote(remote_rel_dir)
+        r = self._run_rsync(
+            f"{user}@{host}:{remote_dir.rstrip('/')}/",
+            local_dir.rstrip("/") + "/",
+            cgroup_cfg=kwargs.get("cgroup_cfg"),
+            bwlimit_override=kwargs.get("bwlimit") or "",
+        )
+        if r.returncode not in (0, 23, 24):
+            raise BackupProviderError(f"Rsync/SSH tải thư mục thất bại: {(r.stderr or r.stdout).strip()[:400]}")
+        return True
+
+    def list_directory(self, remote_rel_dir: str, subpath: str = "") -> List[Dict[str, Any]]:
+        target = self._join_remote(remote_rel_dir, subpath) if subpath else self._join_remote(remote_rel_dir)
+        r = self._run_ssh(
+            f"if [ -d {shlex.quote(target)} ]; then find {shlex.quote(target)} -mindepth 1 -maxdepth 1 -printf '%y\\t%s\\t%f\\n' 2>/dev/null; fi",
+            timeout=30,
+        )
+        if r.returncode != 0:
+            return []
+        items: List[Dict[str, Any]] = []
+        for line in (r.stdout or "").splitlines():
+            parts = line.split("\t", 2)
+            if len(parts) != 3:
+                continue
+            ftype, sz, name = parts
+            if not name or name in (".", ".."):
+                continue
+            items.append({
+                "name": name,
+                "is_dir": (ftype == "d"),
+                "size_bytes": int(sz) if sz.isdigit() else 0,
+            })
+        return items
+
+    def delete_file(self, remote_file_id: str) -> bool:
+        rel = str(remote_file_id or "").strip("/")
+        if not rel:
+            return False
+        full_p = self._join_remote(rel)
+        r = self._run_ssh(f"rm -f {shlex.quote(full_p)} {shlex.quote(full_p + '.meta.json')}", timeout=30)
+        return r.returncode == 0
+
+    def delete_directory(self, remote_rel_dir: str) -> bool:
+        rel = str(remote_rel_dir or "").strip("/")
+        if not rel:
+            return False
+        full_p = self._join_remote(rel)
+        root = self._remote_root()
+        if not full_p or full_p == "/" or full_p == root:
+            return False
+        r = self._run_ssh(f"rm -rf {shlex.quote(full_p)}", timeout=60)
+        return r.returncode == 0
+
+    def list_meta_files(self, prefix: str = "") -> List[Dict[str, Any]]:
+        base = self._join_remote(prefix) if prefix else self._remote_root()
+        r = self._run_ssh(
+            f"if [ -d {shlex.quote(base)} ]; then find {shlex.quote(base)} -type f -name '*.meta.json' -printf '%s\\t%P\\n' 2>/dev/null; fi",
+            timeout=60,
+        )
+        if r.returncode != 0:
+            return []
+        res: List[Dict[str, Any]] = []
+        pfx = prefix.strip("/")
+        for line in (r.stdout or "").splitlines():
+            parts = line.split("\t", 1)
+            if len(parts) != 2:
+                continue
+            sz, rel = parts
+            rel = rel.strip("/")
+            if not rel:
+                continue
+            full_rel = f"{pfx}/{rel}" if pfx else rel
+            res.append({
+                "path": full_rel,
+                "name": os.path.basename(full_rel),
+                "size": int(sz) if sz.isdigit() else 0,
+            })
+        return res
+
+    def read_remote_text(self, remote_ref: str) -> str:
+        full_p = self._join_remote(remote_ref)
+        r = self._run_ssh(f"cat {shlex.quote(full_p)}", timeout=30)
+        if r.returncode != 0:
+            raise BackupProviderError(f"Không đọc được {remote_ref}: {(r.stderr or r.stdout).strip()[:300]}")
+        return r.stdout
+
+
 RCLONE_SUPPORTED_TYPES = {
     "s3", "r2", "wasabi", "minio", "b2",
     "ftp", "ftps", "sftp", "ssh",
@@ -1135,6 +1513,8 @@ def get_provider(storage_type: str, config: Dict[str, Any]) -> BaseBackupProvide
     st = (storage_type or "").lower().strip()
     if st == "local":
         return LocalProvider(config)
+    if st in ("rsync_ssh", "rsync"):
+        return RsyncSSHProvider(config)
     if st == "gdrive":
         # Tương thích ngược 100%: dùng GoogleDriveProvider sẵn có (không cần rclone),
         # chuyển sang RcloneProvider nếu auth_mode == 'rclone' hoặc chỉ có rclone_token_json

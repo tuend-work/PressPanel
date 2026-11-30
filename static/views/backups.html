@@ -224,10 +224,10 @@
                                     </div>
                                     <p class="text-[11px] text-slate-400">
                                         {{ currentUser.role === 'admin'
-                                            ? 'Hỗ trợ Local, Google Drive, S3 / Cloudflare R2 / Wasabi / MinIO, FTP / FTPS, SFTP / SSH, OneDrive, Dropbox, WebDAV.'
+                                            ? 'Hỗ trợ Local, Google Drive, S3 / Cloudflare R2 / Wasabi / MinIO, FTP / FTPS, SFTP / SSH, Rsync / SSH, OneDrive, Dropbox, WebDAV.'
                                             : (isWebUser
-                                                ? 'Mặc định có sẵn Local Storage (/home/{user}/backups - cố định) và hỗ trợ thêm Google Drive, S3 / Cloudflare R2, FTP / FTPS, SFTP / SSH, OneDrive, Dropbox, WebDAV.'
-                                                : 'Tài khoản Hosting User chỉ hỗ trợ lưu trữ từ xa (không hỗ trợ Local): Google Drive, S3 / Cloudflare R2 / Wasabi / MinIO, FTP / FTPS, SFTP / SSH, OneDrive, Dropbox, WebDAV.') }}
+                                                ? 'Mặc định có sẵn Local Storage (/home/{user}/backups - cố định) và hỗ trợ thêm Google Drive, S3 / Cloudflare R2, FTP / FTPS, SFTP / SSH, Rsync / SSH, OneDrive, Dropbox, WebDAV.'
+                                                : 'Tài khoản Hosting User chỉ hỗ trợ lưu trữ từ xa (không hỗ trợ Local): Google Drive, S3 / Cloudflare R2 / Wasabi / MinIO, FTP / FTPS, SFTP / SSH, Rsync / SSH, OneDrive, Dropbox, WebDAV.') }}
                                     </p>
                                 </div>
                                 <div class="flex flex-wrap items-center gap-2">
@@ -255,14 +255,14 @@
                                     class="bg-surface-subtle p-4 rounded-xl border border-default shadow-xl space-y-2.5">
                                     <div class="flex items-center justify-between border-b border-default pb-2">
                                         <div class="flex items-center gap-2 min-w-0">
-                                            <span class="text-lg">{{ d.storage_type === 'local' ? '💾' : (d.storage_type === 'sftp' || d.storage_type === 'ssh' || d.storage_type === 'ftp' || d.storage_type === 'ftps' ? '🖥️' : '☁️') }}</span>
+                                            <span class="text-lg">{{ d.storage_type === 'local' ? '💾' : (['sftp','ssh','ftp','ftps','rsync_ssh'].includes(d.storage_type) ? '🖥️' : '☁️') }}</span>
                                             <span class="font-bold text-slate-100 text-sm truncate">{{ d.name }}</span>
                                         </div>
                                         <div class="flex items-center gap-1 shrink-0">
                                             <span v-if="d.is_default" class="px-1.5 py-0.5 rounded text-[9.5px] font-bold uppercase bg-blue-500/20 text-blue-300 border border-blue-500/30">Mặc định</span>
                                             <span v-if="d.is_default && isWebUser" class="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">🔒 Cố định</span>
                                             <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-sky-500/20 text-sky-300 border border-sky-500/30">
-                                                {{ d.storage_type }}
+                                                {{ d.storage_type === 'rsync_ssh' ? 'RSYNC/SSH' : d.storage_type }}
                                             </span>
                                         </div>
                                     </div>
@@ -1012,9 +1012,10 @@
                                     </div>
                                     <div>
                                         <label class="text-slate-300 font-medium block mb-1">Loại Destination:</label>
-                                        <select v-model="destForm.storage_type" :disabled="destEditIsDefault" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs disabled:opacity-60">
+                                        <select v-model="destForm.storage_type" @change="onDestStorageTypeChange" :disabled="destEditIsDefault" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs disabled:opacity-60">
                                             <option value="gdrive">Google Drive</option>
                                             <option v-if="currentUser.role === 'admin' || destEditIsDefault" value="local">Local (Custom Path / Ổ gắn ngoài)</option>
+                                            <option value="rsync_ssh">Rsync / SSH (Chuyển dữ liệu trực tiếp)</option>
                                             <option value="s3">AWS S3 / S3 Compatible</option>
                                             <option value="r2">Cloudflare R2</option>
                                             <option value="wasabi">Wasabi</option>
@@ -1113,8 +1114,11 @@
                                     <input type="text" v-model="destForm.base_path" placeholder="Thư mục gốc trên Bucket (VD: PressPanel)" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
                                 </template>
 
-                                <!-- FTP / FTPS / SFTP / SSH -->
-                                <template v-else-if="['ftp','ftps','sftp','ssh'].includes(destForm.storage_type)">
+                                <!-- FTP / FTPS / SFTP / SSH / Rsync-SSH -->
+                                <template v-else-if="['ftp','ftps','sftp','ssh','rsync_ssh'].includes(destForm.storage_type)">
+                                    <div v-if="destForm.storage_type === 'rsync_ssh'" class="p-2.5 rounded-lg bg-sky-950/35 border border-sky-500/30 text-[11px] text-sky-200">
+                                        🔄 <b>Rsync / SSH (Transfer Data):</b> Tự động kiểm tra và cài đặt <code>rsync</code> trên server đích qua SSH nếu chưa có, sau đó đẩy dữ liệu trực tiếp. Khuyên dùng chế độ <b>Không nén</b> bên dưới để đồng bộ nhanh nhất.
+                                    </div>
                                     <div class="grid grid-cols-3 gap-2">
                                         <div class="col-span-2">
                                             <label class="text-slate-300 block mb-1">Host / IP:</label>
@@ -1129,11 +1133,11 @@
                                         <input type="text" v-model="destForm.user" placeholder="Username" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
                                         <input type="password" v-model="destForm.password" placeholder="Password (bỏ trống nếu dùng Key)" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
                                     </div>
-                                    <div v-if="['sftp','ssh'].includes(destForm.storage_type)">
+                                    <div v-if="['sftp','ssh','rsync_ssh'].includes(destForm.storage_type)">
                                         <label class="text-slate-300 block mb-1">SSH Private Key (tùy chọn):</label>
                                         <textarea v-model="destForm.private_key" rows="3" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono text-[11px]"></textarea>
                                     </div>
-                                    <input type="text" v-model="destForm.base_path" placeholder="Thư mục lưu trữ từ xa (VD: /backups/presspanel)" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
+                                    <input type="text" v-model="destForm.base_path" placeholder="Thư mục lưu trữ từ xa (VD: /backup/presspanel)" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
                                 </template>
 
                                 <!-- WebDAV / OneDrive / Dropbox -->
