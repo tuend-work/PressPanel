@@ -977,7 +977,7 @@ async def create_website_backup(
 
             primary_storage_type = "local"
             primary_remote_id = None
-            keep_local_effective = True if has_local_dest else (bool(keep_local_copy) if keep_local_copy is not None else False)
+            keep_local_effective = has_local_dest
             uploaded_results: List[Dict[str, Any]] = []
 
             for idx_d, did in enumerate(dest_list):
@@ -992,8 +992,6 @@ async def create_website_backup(
                 dest_info = await _get_destination_row(db, did)
                 if not dest_info:
                     raise Exception(f"Không tìm thấy Destination #{did}!")
-                if keep_local_copy is None and dest_info["config"].get("keep_local") is True:
-                    keep_local_effective = True
 
                 await _notify_step(step_cb, f"Đang tải lên {dest_info['name']} ({idx_d+1}/{len(dest_list)})", 78 + min(18, idx_d * 5))
                 if run_logger:
