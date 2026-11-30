@@ -10960,7 +10960,7 @@ if ($host ~* ^www\\.(.*)$) {
                     service_account_json: '',
                     folder_id: '',
                     keep_local: true,
-                    local_path: '/mnt/backup_drive',
+                    local_path: '/backup',
                     s3_provider: '',
                     endpoint: '',
                     bucket: '',
@@ -11000,7 +11000,7 @@ if ($host ~* ^www\\.(.*)$) {
                         auth_mode: d.auth_mode || 'oauth2',
                         folder_id: d.folder_id || '',
                         keep_local: d.keep_local !== false,
-                        local_path: d.local_path || '/mnt/backup_drive',
+                        local_path: d.local_path || '/backup',
                         s3_provider: d.s3_provider || '',
                         endpoint: d.endpoint || '',
                         bucket: d.bucket || '',
@@ -11063,6 +11063,7 @@ if ($host ~* ^www\\.(.*)$) {
                     try {
                         const res = await api('/backups/destinations/test-raw', 'POST', {
                             ...destForm.value,
+                            dest_id: destEditId.value || null,
                             name: destForm.value.name || 'Test Destination'
                         });
                         if (res && res.status === 'ok') {

@@ -411,16 +411,23 @@ class GoogleDriveProvider(BaseBackupProvider):
 
 
 class LocalProvider(BaseBackupProvider):
-    """Lưu trữ bản sao lưu tại thư mục cục bộ tùy chỉnh (VD: /mnt/backups hoặc ổ cứng gắn ngoài)."""
+    """Lưu trữ bản sao lưu tại thư mục cục bộ tùy chỉnh (VD: /backup hoặc ổ cứng gắn ngoài)."""
     provider_type = "local"
 
     def _base_dir(self) -> str:
-        p = (self.config.get("local_path") or self.config.get("base_path") or "/opt/presspanel/data/backups").strip()
-        return p or "/opt/presspanel/data/backups"
+        p = (self.config.get("local_path") or self.config.get("base_path") or "/backup").strip()
+        return p or "/backup"
+
+    def _ensure_dir(self, path: str):
+        try:
+            os.makedirs(path, exist_ok=True)
+        except PermissionError:
+            subprocess.run(["sudo", "mkdir", "-p", path], check=False)
+            subprocess.run(["sudo", "chown", "-R", "presspanel:presspanel", path], check=False)
 
     def test_connection(self) -> Dict[str, Any]:
         bdir = self._base_dir()
-        os.makedirs(bdir, exist_ok=True)
+        self._ensure_dir(bdir)
         probe = os.path.join(bdir, f".pp_probe_{int(time.time())}")
         try:
             with open(probe, "w") as f:
@@ -443,7 +450,7 @@ class LocalProvider(BaseBackupProvider):
         dest_dir = self._base_dir()
         if subfolder:
             dest_dir = os.path.join(dest_dir, subfolder.strip("/"))
-        os.makedirs(dest_dir, exist_ok=True)
+        self._ensure_dir(dest_dir)
         dest_file = os.path.join(dest_dir, remote_name)
         if os.path.abspath(local_path) != os.path.abspath(dest_file):
             shutil.copy2(local_path, dest_file)

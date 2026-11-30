@@ -130,7 +130,7 @@ class Settings:
     DB_PATH: str = os.getenv("PRESSPANEL_DB_PATH", os.getenv("WPC_DB_PATH", CONF_DATA.get("database_path", f"{BASE_DIR}/data/panel.db")))
     LOGS_DIR: str = CONF_DATA.get("logs_dir", f"{BASE_DIR}/logs")
     STATIC_DIR: str = CONF_DATA.get("static_dir", f"{BASE_DIR}/static")
-    BACKUP_DIR: str = CONF_DATA.get("backup_storage_path", f"{BASE_DIR}/data/backups")
+    BACKUP_DIR: str = CONF_DATA.get("backup_storage_path", "/backup")
     
     # Tính năng
     ENABLE_CAGE: bool = CONF_DATA.get("enable_cage", "1") in ("1", "true", "yes")

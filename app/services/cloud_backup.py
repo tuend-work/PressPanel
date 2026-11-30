@@ -38,7 +38,7 @@ from app.services.backup_settings import (
 
 logger = logging.getLogger(__name__)
 
-BACKUP_LOCAL_DIR = getattr(settings, "BACKUP_DIR", "/opt/presspanel/data/backups")
+BACKUP_LOCAL_DIR = getattr(settings, "BACKUP_DIR", "/backup")
 SNAR_DIR = os.path.join(BACKUP_LOCAL_DIR, ".snar")
 
 
@@ -102,20 +102,22 @@ def _get_host_ip_folder() -> str:
 
 
 def ensure_backup_dir():
-    os.makedirs(BACKUP_LOCAL_DIR, exist_ok=True)
-    os.makedirs(SNAR_DIR, exist_ok=True)
-    try:
-        for u in ["presspanel", "wpc"]:
-            try:
-                shutil.chown(BACKUP_LOCAL_DIR, user=u, group=u)
-                shutil.chown(SNAR_DIR, user=u, group=u)
-                break
-            except Exception:
-                pass
-        os.chmod(BACKUP_LOCAL_DIR, 0o750)
-        os.chmod(SNAR_DIR, 0o750)
-    except Exception:
-        pass
+    for d in (BACKUP_LOCAL_DIR, SNAR_DIR):
+        try:
+            os.makedirs(d, exist_ok=True)
+        except PermissionError:
+            subprocess.run(["sudo", "mkdir", "-p", d], check=False)
+            subprocess.run(["sudo", "chown", "-R", "presspanel:presspanel", d], check=False)
+        try:
+            for u in ["presspanel", "wpc"]:
+                try:
+                    shutil.chown(d, user=u, group=u)
+                    break
+                except Exception:
+                    pass
+            os.chmod(d, 0o750)
+        except Exception:
+            subprocess.run(["sudo", "chmod", "750", d], check=False)
 
 
 async def ensure_backup_schema(db):
@@ -247,12 +249,22 @@ async def ensure_backup_schema(db):
 
         # Đảm bảo luôn có Destination mặc định: Local Server Storage
         c_def = await db.execute(
-            "SELECT id FROM backup_destinations WHERE is_default = 1 OR (storage_type = 'local' AND COALESCE(user_id, 0) = 0) ORDER BY id ASC LIMIT 1"
+            "SELECT id, config_json FROM backup_destinations WHERE is_default = 1 OR (storage_type = 'local' AND COALESCE(user_id, 0) = 0) ORDER BY id ASC LIMIT 1"
         )
         def_row = await c_def.fetchone()
         if def_row:
             default_local_id = int(def_row["id"])
             await db.execute("UPDATE backup_destinations SET is_default = 1 WHERE id = ?", (default_local_id,))
+            try:
+                d_cfg = json.loads(def_row["config_json"] or "{}")
+                if d_cfg.get("local_path") == "/opt/presspanel/data/backups":
+                    d_cfg["local_path"] = BACKUP_LOCAL_DIR
+                    await db.execute(
+                        "UPDATE backup_destinations SET config_json = ? WHERE id = ?",
+                        (json.dumps(d_cfg, ensure_ascii=False), default_local_id),
+                    )
+            except Exception:
+                pass
         else:
             c_ins_def = await db.execute(
                 """

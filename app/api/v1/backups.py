@@ -133,6 +133,7 @@ class BackupNoteReq(BaseModel):
 
 
 class DestinationCreateReq(BaseModel):
+    dest_id: Optional[int] = None
     name: str
     storage_type: str = "gdrive"  # local | gdrive | s3 | r2 | wasabi | minio | b2 | ftp | ftps | sftp | ssh | onedrive | dropbox | webdav
     # Google Drive fields
@@ -1234,10 +1235,29 @@ async def gdrive_exchange_code(req: GdriveExchangeCodeReq, current_user: dict = 
 
 @router.post("/destinations/test-raw")
 async def test_raw_destination(req: DestinationCreateReq, current_user: dict = Depends(get_current_user)):
-    """Kiểm tra kết nối Google Drive trước khi lưu."""
-    cfg = _build_dest_config(req)
+    """Kiểm tra kết nối Destination trước khi lưu."""
+    existing_cfg = None
+    if req.dest_id:
+        db = await get_db_connection()
+        try:
+            c = await db.execute("SELECT user_id, config_json, COALESCE(is_default, 0) as is_default FROM backup_destinations WHERE id = ?", (int(req.dest_id),))
+            row = await c.fetchone()
+            if row:
+                if current_user.get("role") != "admin" and int(row["user_id"] or 0) != int(current_user["id"]):
+                    raise HTTPException(status_code=403, detail="Bạn không có quyền kiểm tra Destination này!")
+                if int(row["is_default"] or 0) == 1:
+                    req.storage_type = "local"
+                try:
+                    existing_cfg = json.loads(row["config_json"] or "{}")
+                except Exception:
+                    existing_cfg = {}
+        finally:
+            await db.close()
+
+    stype = (req.storage_type or "gdrive").lower().strip()
+    cfg = _build_dest_config(req, existing_cfg=existing_cfg)
     try:
-        provider = get_provider("gdrive", cfg)
+        provider = get_provider(stype, cfg)
         loop = asyncio.get_event_loop()
         res = await loop.run_in_executor(None, provider.test_connection)
         return res
@@ -1249,17 +1269,17 @@ async def test_raw_destination(req: DestinationCreateReq, current_user: dict = D
 
 @router.post("/destinations")
 async def add_destination(req: DestinationCreateReq, current_user: dict = Depends(get_current_user)):
-    """Thêm điểm lưu trữ Google Drive mới (của Admin hoặc của chính User)."""
+    """Thêm điểm lưu trữ Backup mới (Local / Google Drive / S3 / R2 / FTP / SFTP...)."""
     name = (req.name or "").strip()
     if not name:
         raise HTTPException(status_code=400, detail="Vui lòng nhập tên nhận diện cho điểm lưu trữ!")
+    stype = (req.storage_type or "gdrive").lower().strip()
     cfg = _build_dest_config(req)
 
-    # Thử test connection để lấy account_email & folder_id
     status = "active"
     tested_at = None
     try:
-        provider = get_provider("gdrive", cfg)
+        provider = get_provider(stype, cfg)
         loop = asyncio.get_event_loop()
         test_res = await loop.run_in_executor(None, provider.test_connection)
         cfg["account_email"] = test_res.get("account_email", "")
@@ -1269,7 +1289,7 @@ async def add_destination(req: DestinationCreateReq, current_user: dict = Depend
             cfg["folder_id"] = test_res["folder_id"]
         tested_at = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     except BackupProviderError as e:
-        raise HTTPException(status_code=400, detail=f"Không thể kết nối Google Drive: {e}")
+        raise HTTPException(status_code=400, detail=f"Không thể kết nối {stype.upper()}: {e}")
 
     owner_id = 0 if current_user.get("role") == "admin" else int(current_user["id"])
     db = await get_db_connection()
@@ -1278,12 +1298,12 @@ async def add_destination(req: DestinationCreateReq, current_user: dict = Depend
         await db.execute(
             """
             INSERT INTO backup_destinations (name, storage_type, config_json, status, last_tested_at, user_id)
-            VALUES (?, 'gdrive', ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (name, json.dumps(cfg, ensure_ascii=False), status, tested_at, owner_id),
+            (name, stype, json.dumps(cfg, ensure_ascii=False), status, tested_at, owner_id),
         )
         await db.commit()
-        return {"status": "ok", "message": f"Đã kết nối & lưu kho lưu trữ Google Drive '{name}' thành công!"}
+        return {"status": "ok", "message": f"Đã kết nối & lưu Destination '{name}' ({stype.upper()}) thành công!"}
     finally:
         await db.close()
 
