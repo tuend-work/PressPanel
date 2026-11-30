@@ -11421,13 +11421,16 @@ if ($host ~* ^www\\.(.*)$) {
                 });
 
                 const _getDefaultBackupDestIds = () => {
-                    if (currentUser.value?.role !== 'admin') return [0];
+                    if (currentUser.value?.role !== 'admin') {
+                        const first = (backupDestinations.value || [])[0];
+                        return first ? [first.id] : [];
+                    }
                     const def = (backupDestinations.value || []).find(d => d.is_default) || (backupDestinations.value || [])[0];
                     return def ? [def.id] : [0];
                 };
 
                 const openCreateBackupModal = async () => {
-                    if (backupDestinations.value.length === 0 && (currentUser.value?.role === 'admin' || isHostingUser.value)) {
+                    if (backupDestinations.value.length === 0) {
                         await fetchBackupDestinations();
                     }
                     const defaultDomId = isWebUser.value
@@ -11438,7 +11441,7 @@ if ($host ~* ^www\\.(.*)$) {
                         domain_id: defaultDomId,
                         backup_mode: 'full',
                         max_incremental_versions: 0,
-                        destination_id: defIds[0],
+                        destination_id: defIds[0] || 0,
                         destination_ids: defIds,
                         components_all: true,
                         components: [...ALL_BACKUP_COMPONENT_KEYS]
@@ -11447,7 +11450,7 @@ if ($host ~* ^www\\.(.*)$) {
                 };
 
                 const openCreateBackupForAccount = async (acc) => {
-                    if (backupDestinations.value.length === 0 && (currentUser.value?.role === 'admin' || isHostingUser.value)) {
+                    if (backupDestinations.value.length === 0) {
                         await fetchBackupDestinations();
                     }
                     const defIds = _getDefaultBackupDestIds();
@@ -11455,7 +11458,7 @@ if ($host ~* ^www\\.(.*)$) {
                         domain_id: acc.domain_id,
                         backup_mode: 'full',
                         max_incremental_versions: 0,
-                        destination_id: defIds[0],
+                        destination_id: defIds[0] || 0,
                         destination_ids: defIds,
                         components_all: true,
                         components: [...ALL_BACKUP_COMPONENT_KEYS]
@@ -11720,7 +11723,11 @@ if ($host ~* ^www\\.(.*)$) {
                     }
                     const dids = (newBackupForm.value.destination_ids && newBackupForm.value.destination_ids.length > 0)
                         ? newBackupForm.value.destination_ids.map(x => parseInt(x))
-                        : [parseInt(newBackupForm.value.destination_id) || 0];
+                        : (currentUser.value?.role === 'admin' ? [parseInt(newBackupForm.value.destination_id) || 0] : []);
+                    if (currentUser.value?.role !== 'admin' && dids.filter(x => x > 0).length === 0) {
+                        showAlert('Vui lòng tạo và chọn ít nhất 1 Destination riêng của bạn trước khi sao lưu!');
+                        return;
+                    }
                     creatingBackup.value = true;
                     try {
                         const res = await api('/backups/create', 'POST', {
@@ -12308,11 +12315,13 @@ if ($host ~* ^www\\.(.*)$) {
                 const openAddScheduleModal = async () => {
                     scheduleEditId.value = null;
                     if (backupDestinations.value.length === 0) await fetchBackupDestinations();
-                    if (backupHostingUsers.value.length === 0) fetchBackupHostingUsers();
+                    if (currentUser.value?.role === 'admin' && backupHostingUsers.value.length === 0) fetchBackupHostingUsers();
                     const defIds = _getDefaultBackupDestIds();
                     scheduleForm.value = {
                         ..._defaultScheduleForm(),
-                        destination_id: defIds[0],
+                        target_type: isWebUser.value ? 'website' : 'all',
+                        target_id: isWebUser.value ? (currentUser.value?.web_domain_id || 0) : 0,
+                        destination_id: defIds[0] || 0,
                         destination_ids: defIds
                     };
                     showAddScheduleModal.value = true;
@@ -12341,7 +12350,7 @@ if ($host ~* ^www\\.(.*)$) {
                         components: (Array.isArray(s.components) && !s.components.includes('all') && s.components.length > 0) ? [...s.components] : [...ALL_BACKUP_COMPONENT_KEYS]
                     };
                     if (backupDestinations.value.length === 0) fetchBackupDestinations();
-                    if (backupHostingUsers.value.length === 0) fetchBackupHostingUsers();
+                    if (currentUser.value?.role === 'admin' && backupHostingUsers.value.length === 0) fetchBackupHostingUsers();
                     showAddScheduleModal.value = true;
                 };
 
@@ -12356,7 +12365,11 @@ if ($host ~* ^www\\.(.*)$) {
                     }
                     const dids = (scheduleForm.value.destination_ids && scheduleForm.value.destination_ids.length > 0)
                         ? scheduleForm.value.destination_ids.map(x => parseInt(x))
-                        : [0];
+                        : (currentUser.value?.role === 'admin' ? [0] : []);
+                    if (currentUser.value?.role !== 'admin' && dids.filter(x => x > 0).length === 0) {
+                        showAlert('Vui lòng tạo và chọn ít nhất 1 Destination riêng của bạn!');
+                        return;
+                    }
                     savingSchedule.value = true;
                     try {
                         const url = scheduleEditId.value ? ('/backups/schedules/' + scheduleEditId.value) : '/backups/schedules';
@@ -12634,7 +12647,7 @@ if ($host ~* ^www\\.(.*)$) {
                     backupSubTab.value = tab;
                     if (tab === 'accounts') {
                         fetchBackupAccounts();
-                        fetchBackupHostingUsers();
+                        if (currentUser.value?.role === 'admin') fetchBackupHostingUsers();
                     } else if (tab === 'destinations') {
                         fetchBackupDestinations();
                     } else if (tab === 'jobs') {

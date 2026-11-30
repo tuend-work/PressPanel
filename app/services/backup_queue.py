@@ -318,6 +318,7 @@ async def _create_queue_run(
     created_by_role: str,
     items: List[Dict[str, Any]],
     job_id: Optional[int] = None,
+    created_by_domain_id: int = 0,
 ) -> Dict[str, Any]:
     os.makedirs(BACKUP_LOGS_DIR, exist_ok=True)
     db = await get_db_connection()
@@ -325,10 +326,10 @@ async def _create_queue_run(
     try:
         cur = await db.execute(
             """
-            INSERT INTO backup_queue_runs (run_type, job_id, title, created_by_user_id, created_by_role, status, total_items, created_at)
-            VALUES (?, ?, ?, ?, ?, 'queued', ?, datetime('now', 'localtime'))
+            INSERT INTO backup_queue_runs (run_type, job_id, title, created_by_user_id, created_by_role, created_by_domain_id, status, total_items, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, datetime('now', 'localtime'))
             """,
-            (run_type, job_id, title, created_by_user_id, created_by_role, len(items)),
+            (run_type, job_id, title, created_by_user_id, created_by_role, int(created_by_domain_id or 0), len(items)),
         )
         run_id = cur.lastrowid
         ts_tag = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -367,7 +368,12 @@ async def _create_queue_run(
     return {"status": "ok", "run_id": run_id, "total_items": len(item_ids), "log_file": log_file}
 
 
-async def enqueue_job_run(job_id: int, triggered_by_user_id: int = 0, triggered_by_role: str = "admin") -> Dict[str, Any]:
+async def enqueue_job_run(
+    job_id: int,
+    triggered_by_user_id: int = 0,
+    triggered_by_role: str = "admin",
+    triggered_by_domain_id: int = 0,
+) -> Dict[str, Any]:
     """Đưa 1 Backup Job vào Queue và chạy nền."""
     db = await get_db_connection()
     await ensure_backup_schema(db)
@@ -377,6 +383,9 @@ async def enqueue_job_run(job_id: int, triggered_by_user_id: int = 0, triggered_
         if not sched:
             return {"status": "error", "message": "Không tìm thấy Backup Job!"}
         s = dict(sched)
+        sched_uid = int(s.get("user_id") or 0)
+        sched_dom_id = int(s.get("domain_id") or 0)
+        is_user_job = (sched_uid > 0 or sched_dom_id > 0)
 
         dest_ids: List[int] = []
         try:
@@ -385,6 +394,18 @@ async def enqueue_job_run(job_id: int, triggered_by_user_id: int = 0, triggered_
             dest_ids = []
         if not dest_ids:
             dest_ids = [int(s.get("destination_id") or 0)]
+
+        if is_user_job:
+            dest_ids = [did for did in dest_ids if did > 0]
+            if dest_ids:
+                ph_d = ",".join(["?"] * len(dest_ids))
+                c_vd = await db.execute(
+                    f"SELECT id FROM backup_destinations WHERE id IN ({ph_d}) AND user_id = ? AND COALESCE(domain_id, 0) = ? AND LOWER(storage_type) != 'local'",
+                    [*dest_ids, sched_uid, sched_dom_id],
+                )
+                dest_ids = [int(r["id"]) for r in await c_vd.fetchall()]
+            if not dest_ids:
+                return {"status": "error", "message": f"Backup Job '{s['name']}' không có Destination hợp lệ thuộc sở hữu của bạn!"}
 
         target_ids: List[int] = []
         exclude_ids: List[int] = []
@@ -410,6 +431,13 @@ async def enqueue_job_run(job_id: int, triggered_by_user_id: int = 0, triggered_
             WHERE d.is_system = 0 AND d.status = 'active'
         """
         params: List[Any] = []
+        if sched_dom_id > 0:
+            base_q += " AND d.id = ?"
+            params.append(sched_dom_id)
+        elif sched_uid > 0:
+            base_q += " AND d.user_id = ?"
+            params.append(sched_uid)
+
         if ttype == "website" and int(s.get("target_id") or 0) > 0:
             base_q += " AND d.id = ?"
             params.append(int(s["target_id"]))
@@ -417,7 +445,7 @@ async def enqueue_job_run(job_id: int, triggered_by_user_id: int = 0, triggered_
             ph = ",".join(["?"] * len(target_ids))
             base_q += f" AND d.id IN ({ph})"
             params.extend(target_ids)
-        elif ttype == "hosting_user" and target_ids:
+        elif ttype == "hosting_user" and target_ids and not is_user_job:
             ph = ",".join(["?"] * len(target_ids))
             base_q += f" AND d.user_id IN ({ph})"
             params.extend(target_ids)
@@ -451,18 +479,19 @@ async def enqueue_job_run(job_id: int, triggered_by_user_id: int = 0, triggered_
                 "max_incremental_versions": int(s.get("max_incremental_versions") or 6),
                 "components": components,
                 "retention_count": int(s.get("retention_count") or 7),
-                "keep_local_copy": bool(s.get("keep_local_copy")),
-                "created_by_role": "admin",
+                "keep_local_copy": False if is_user_job else bool(s.get("keep_local_copy")),
+                "created_by_role": "user" if is_user_job else "admin",
             },
         })
 
     return await _create_queue_run(
         run_type="job",
         title=f"Job: {s['name']}",
-        created_by_user_id=triggered_by_user_id,
-        created_by_role=triggered_by_role,
+        created_by_user_id=triggered_by_user_id or sched_uid,
+        created_by_role="user" if is_user_job else triggered_by_role,
         items=items,
         job_id=job_id,
+        created_by_domain_id=triggered_by_domain_id or sched_dom_id,
     )
 
 
@@ -478,6 +507,7 @@ async def enqueue_manual_backup(
     max_incremental_versions: int = 6,
     components: Optional[List[str]] = None,
     keep_local_copy: Optional[bool] = None,
+    created_by_domain_id: int = 0,
 ) -> Dict[str, Any]:
     items = [{
         "domain_id": domain_id,
@@ -500,6 +530,7 @@ async def enqueue_manual_backup(
         created_by_user_id=created_by_user_id,
         created_by_role=created_by_role,
         items=items,
+        created_by_domain_id=created_by_domain_id,
     )
 
 
@@ -511,6 +542,7 @@ async def enqueue_restore(
     created_by_user_id: int,
     created_by_role: str,
     payload: Dict[str, Any],
+    created_by_domain_id: int = 0,
 ) -> Dict[str, Any]:
     items = [{
         "domain_id": domain_id,
@@ -527,6 +559,7 @@ async def enqueue_restore(
         created_by_user_id=created_by_user_id,
         created_by_role=created_by_role,
         items=items,
+        created_by_domain_id=created_by_domain_id,
     )
 
 
@@ -535,6 +568,7 @@ async def enqueue_reindex(
     dest_name: str,
     created_by_user_id: int,
     created_by_role: str,
+    created_by_domain_id: int = 0,
 ) -> Dict[str, Any]:
     items = [{
         "domain_id": None,
@@ -550,6 +584,7 @@ async def enqueue_reindex(
         created_by_user_id=created_by_user_id,
         created_by_role=created_by_role,
         items=items,
+        created_by_domain_id=created_by_domain_id,
     )
 
 

@@ -30,12 +30,12 @@
                                     <span>👤 Accounts</span>
                                     <span v-if="backupAccounts.length > 0" class="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] bg-blue-600/80 text-white font-bold">{{ backupAccounts.length }}</span>
                                 </button>
-                                <button v-if="currentUser.role === 'admin' || isHostingUser" @click="switchBackupTab('destinations')"
+                                <button @click="switchBackupTab('destinations')"
                                     :class="backupSubTab === 'destinations' ? 'px-3.5 py-1.5 rounded-[7px] bg-blue-600 text-white font-medium shadow-sm flex items-center gap-1.5' : 'px-3.5 py-1.5 rounded-[7px] bg-surface-subtle text-slate-300 border border-default hover:bg-surface flex items-center gap-1.5 transition'">
                                     <span>☁️ Destinations</span>
                                     <span v-if="backupDestinations.length > 0" class="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] bg-sky-500/20 text-sky-400 font-bold border border-sky-500/30">{{ backupDestinations.length }}</span>
                                 </button>
-                                <button v-if="currentUser.role === 'admin'" @click="switchBackupTab('jobs')"
+                                <button @click="switchBackupTab('jobs')"
                                     :class="backupSubTab === 'jobs' ? 'px-3.5 py-1.5 rounded-[7px] bg-blue-600 text-white font-medium shadow-sm flex items-center gap-1.5' : 'px-3.5 py-1.5 rounded-[7px] bg-surface-subtle text-slate-300 border border-default hover:bg-surface flex items-center gap-1.5 transition'">
                                     <span>⏰ Backup Jobs</span>
                                     <span v-if="backupSchedules.length > 0" class="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] bg-amber-500/20 text-amber-400 font-bold border border-amber-500/30">{{ backupSchedules.length }}</span>
@@ -209,7 +209,7 @@
                         <!-- ========================================== -->
                         <!-- TAB 2: DESTINATIONS (MULTI-CLOUD + RCLONE + JSON) -->
                         <!-- ========================================== -->
-                        <div v-if="backupSubTab === 'destinations' && (currentUser.role === 'admin' || isHostingUser)" class="space-y-4">
+                        <div v-if="backupSubTab === 'destinations'" class="space-y-4">
                             <div class="flex flex-wrap items-center justify-between gap-3 bg-surface-subtle p-3.5 rounded-xl border border-default text-xs">
                                 <div class="space-y-1">
                                     <div class="flex flex-wrap items-center gap-2">
@@ -221,7 +221,9 @@
                                             ⚠️ Chưa cài Rclone (chỉ dùng được Local &amp; Google Drive)
                                         </span>
                                     </div>
-                                    <p class="text-[11px] text-slate-400">Hỗ trợ Local, Google Drive, S3 / Cloudflare R2 / Wasabi / MinIO, FTP / FTPS, SFTP / SSH, OneDrive, Dropbox, WebDAV.</p>
+                                    <p class="text-[11px] text-slate-400">
+                                        {{ currentUser.role === 'admin' ? 'Hỗ trợ Local, Google Drive, S3 / Cloudflare R2 / Wasabi / MinIO, FTP / FTPS, SFTP / SSH, OneDrive, Dropbox, WebDAV.' : 'Tạo điểm lưu trữ riêng của bạn: Google Drive, S3 / Cloudflare R2 / Wasabi / MinIO, FTP / FTPS, SFTP / SSH, OneDrive, Dropbox, WebDAV.' }}
+                                    </p>
                                 </div>
                                 <div class="flex flex-wrap items-center gap-2">
                                     <button v-if="!rcloneInstalled && currentUser.role === 'admin'" @click="installRcloneFromBackupTab" :disabled="installingRclone"
@@ -299,13 +301,15 @@
                         </div>
 
                         <!-- ========================================== -->
-                        <!-- TAB 3: BACKUP JOBS (ADMIN ONLY)            -->
+                        <!-- TAB 3: BACKUP JOBS (ADMIN & USER CRONJOB)  -->
                         <!-- ========================================== -->
-                        <div v-if="backupSubTab === 'jobs' && currentUser.role === 'admin'" class="space-y-4">
+                        <div v-if="backupSubTab === 'jobs'" class="space-y-4">
                             <div class="flex flex-wrap items-center justify-between gap-3 bg-surface-subtle p-3.5 rounded-xl border border-default text-xs">
                                 <div>
                                     <span class="font-bold text-white text-sm">Backup Jobs (Lịch Sao Lưu Tự Động Đa Đích)</span>
-                                    <p class="text-[11px] text-slate-400 mt-0.5">Hỗ trợ nhiều Destination cùng lúc, lọc theo Hosting User / Website / Loại trừ, chọn thành phần và xoay vòng Retention.</p>
+                                    <p class="text-[11px] text-slate-400 mt-0.5">
+                                        {{ currentUser.role === 'admin' ? 'Hỗ trợ nhiều Destination cùng lúc, lọc theo Hosting User / Website / Loại trừ, chọn thành phần và xoay vòng Retention.' : 'Tạo cronjob sao lưu tự động cho website của bạn và đẩy trực tiếp lên các Destination riêng.' }}
+                                    </p>
                                 </div>
                                 <button @click="openAddScheduleModal"
                                     class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition shadow-sm flex items-center gap-1.5">
@@ -330,9 +334,13 @@
                                         <tbody class="divide-y divide-[#1e232d] text-xs">
                                             <tr v-for="s in backupSchedules" :key="s.id" class="hover:bg-surface-subtle transition">
                                                 <td class="py-3 px-4">
-                                                    <div class="flex items-center gap-1.5">
+                                                    <div class="flex items-center gap-1.5 flex-wrap">
                                                         <span :class="s.enabled ? 'text-sky-400' : 'text-slate-500'">●</span>
                                                         <span class="font-bold text-slate-100">{{ s.name }}</span>
+                                                        <span v-if="currentUser.role === 'admin' && s.owner_label && s.owner_label !== 'Hệ thống'"
+                                                            class="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-[10px] font-medium">
+                                                            👤 {{ s.owner_label }}
+                                                        </span>
                                                     </div>
                                                     <div class="text-[10.5px] text-slate-400">{{ s.target_label }}</div>
                                                 </td>
@@ -761,6 +769,13 @@
                                             <input type="checkbox" :value="dest.id" v-model="newBackupForm.destination_ids" class="accent-blue-500">
                                             <span>{{ dest.storage_type === 'local' ? '💾' : '☁️' }} {{ dest.name }} ({{ dest.storage_type.toUpperCase() }})</span>
                                         </label>
+                                        <div v-if="backupDestinations.length === 0" class="text-[11px] text-amber-300 space-y-1.5 py-1">
+                                            <div>Bạn chưa có Destination riêng nào. Hãy tạo Destination (Google Drive, S3/R2, FTP/SFTP...) trước khi sao lưu!</div>
+                                            <button type="button" @click="showCreateBackupModal = false; switchBackupTab('destinations'); openAddDestModal();"
+                                                class="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white font-semibold">
+                                                ➕ Tạo Destination riêng
+                                            </button>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
@@ -1001,7 +1016,7 @@
                                         <label class="text-slate-300 font-medium block mb-1">Loại Destination:</label>
                                         <select v-model="destForm.storage_type" :disabled="destEditIsDefault" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs disabled:opacity-60">
                                             <option value="gdrive">Google Drive</option>
-                                            <option value="local">Local (Custom Path / Ổ gắn ngoài)</option>
+                                            <option v-if="currentUser.role === 'admin'" value="local">Local (Custom Path / Ổ gắn ngoài)</option>
                                             <option value="s3">AWS S3 / S3 Compatible</option>
                                             <option value="r2">Cloudflare R2</option>
                                             <option value="wasabi">Wasabi</option>
@@ -1240,9 +1255,12 @@
                                 <div class="grid grid-cols-2 gap-3">
                                     <div>
                                         <label class="text-slate-300 font-medium block mb-1">Phạm Vi Đối Tượng:</label>
-                                        <select v-model="scheduleForm.target_type" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200">
-                                            <option value="all">Tất cả Websites</option>
-                                            <option value="hosting_user">Theo Hosting User</option>
+                                        <div v-if="isWebUser" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-sky-300 font-mono truncate">
+                                            🌐 {{ currentUser.domain_name }}
+                                        </div>
+                                        <select v-else v-model="scheduleForm.target_type" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200">
+                                            <option value="all">{{ currentUser.role === 'admin' ? 'Tất cả Websites' : 'Tất cả Websites của tôi' }}</option>
+                                            <option v-if="currentUser.role === 'admin'" value="hosting_user">Theo Hosting User</option>
                                             <option value="selected_domains">Chọn từng Website</option>
                                             <option value="exclude_domains">Tất cả trừ Website loại trừ</option>
                                         </select>
@@ -1256,21 +1274,21 @@
                                     </div>
                                 </div>
 
-                                <div v-if="scheduleForm.target_type === 'hosting_user'" class="bg-canvas p-2.5 rounded-lg border border-default max-h-32 overflow-y-auto space-y-1">
+                                <div v-if="scheduleForm.target_type === 'hosting_user' && currentUser.role === 'admin'" class="bg-canvas p-2.5 rounded-lg border border-default max-h-32 overflow-y-auto space-y-1">
                                     <div class="text-[11px] text-slate-400 mb-1">Chọn Hosting User:</div>
                                     <label v-for="hu in backupHostingUsers" :key="hu.id" class="flex items-center gap-2 text-slate-200 cursor-pointer">
                                         <input type="checkbox" :value="hu.id" v-model="scheduleForm.target_ids" class="accent-blue-500">
                                         <span>{{ hu.username }} ({{ hu.role }})</span>
                                     </label>
                                 </div>
-                                <div v-else-if="scheduleForm.target_type === 'selected_domains'" class="bg-canvas p-2.5 rounded-lg border border-default max-h-32 overflow-y-auto space-y-1">
+                                <div v-else-if="scheduleForm.target_type === 'selected_domains' && !isWebUser" class="bg-canvas p-2.5 rounded-lg border border-default max-h-32 overflow-y-auto space-y-1">
                                     <div class="text-[11px] text-slate-400 mb-1">Chọn Websites:</div>
                                     <label v-for="d in domains" :key="d.id" class="flex items-center gap-2 text-slate-200 cursor-pointer">
                                         <input type="checkbox" :value="d.id" v-model="scheduleForm.target_ids" class="accent-blue-500">
                                         <span>{{ d.domain_name }}</span>
                                     </label>
                                 </div>
-                                <div v-else-if="scheduleForm.target_type === 'exclude_domains'" class="bg-canvas p-2.5 rounded-lg border border-default max-h-32 overflow-y-auto space-y-1">
+                                <div v-else-if="scheduleForm.target_type === 'exclude_domains' && !isWebUser" class="bg-canvas p-2.5 rounded-lg border border-default max-h-32 overflow-y-auto space-y-1">
                                     <div class="text-[11px] text-amber-300 mb-1">Chọn Website muốn LOẠI TRỪ:</div>
                                     <label v-for="d in domains" :key="d.id" class="flex items-center gap-2 text-slate-200 cursor-pointer">
                                         <input type="checkbox" :value="d.id" v-model="scheduleForm.exclude_ids" class="accent-amber-500">
@@ -1336,6 +1354,13 @@
                                             <input type="checkbox" :value="dest.id" v-model="scheduleForm.destination_ids" class="accent-blue-500">
                                             <span>{{ dest.storage_type === 'local' ? '💾' : '☁️' }} {{ dest.name }} ({{ dest.storage_type.toUpperCase() }})</span>
                                         </label>
+                                        <div v-if="backupDestinations.length === 0" class="text-[11px] text-amber-300 space-y-1.5 py-1">
+                                            <div>Bạn chưa có Destination nào. Hãy tạo Destination riêng trước khi tạo lịch sao lưu!</div>
+                                            <button type="button" @click="showAddScheduleModal = false; switchBackupTab('destinations'); openAddDestModal();"
+                                                class="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white font-semibold">
+                                                ➕ Đi tới tab Destinations
+                                            </button>
+                                        </div>
                                     </div>
                                 </div>
 

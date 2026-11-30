@@ -242,6 +242,7 @@ async def ensure_backup_schema(db):
             ("status", "TEXT DEFAULT 'active'"),
             ("last_tested_at", "DATETIME DEFAULT NULL"),
             ("user_id", "INTEGER NOT NULL DEFAULT 0"),
+            ("domain_id", "INTEGER NOT NULL DEFAULT 0"),
             ("is_default", "INTEGER NOT NULL DEFAULT 0"),
         ]:
             if col_sql[0] not in d_cols:
@@ -344,6 +345,8 @@ async def ensure_backup_schema(db):
             ("schedule_days_json", "TEXT DEFAULT '[]'"),
             ("retention_type", "TEXT NOT NULL DEFAULT 'count'"),
             ("keep_local_copy", "INTEGER NOT NULL DEFAULT 0"),
+            ("user_id", "INTEGER NOT NULL DEFAULT 0"),
+            ("domain_id", "INTEGER NOT NULL DEFAULT 0"),
         ]:
             if col_sql[0] not in s_cols:
                 await db.execute(f"ALTER TABLE backup_schedules ADD COLUMN {col_sql[0]} {col_sql[1]}")
@@ -369,6 +372,10 @@ async def ensure_backup_schema(db):
                 created_at DATETIME DEFAULT (datetime('now', 'localtime'))
             )
         """)
+        cur_qr = await db.execute("PRAGMA table_info(backup_queue_runs)")
+        qr_cols = {r[1] for r in await cur_qr.fetchall()}
+        if "created_by_domain_id" not in qr_cols:
+            await db.execute("ALTER TABLE backup_queue_runs ADD COLUMN created_by_domain_id INTEGER NOT NULL DEFAULT 0")
         await db.execute("""
             CREATE TABLE IF NOT EXISTS backup_queue_items (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1849,10 +1856,22 @@ async def execute_schedule(schedule_id: int) -> Dict[str, Any]:
             return {"status": "error", "message": "Không tìm thấy lịch sao lưu!"}
         s = dict(sched)
 
-        if s["target_type"] == "website" and int(s.get("target_id") or 0) > 0:
-            c_doms = await db.execute("SELECT id, user_id FROM domains WHERE id = ? AND is_system = 0", (s["target_id"],))
+        sched_uid = int(s.get("user_id") or 0)
+        sched_dom_id = int(s.get("domain_id") or 0)
+        is_user_job = (sched_uid > 0 or sched_dom_id > 0)
+
+        if sched_dom_id > 0:
+            c_doms = await db.execute("SELECT id, user_id FROM domains WHERE id = ? AND is_system = 0", (sched_dom_id,))
+        elif sched_uid > 0:
+            if s["target_type"] == "website" and int(s.get("target_id") or 0) > 0:
+                c_doms = await db.execute("SELECT id, user_id FROM domains WHERE id = ? AND user_id = ? AND is_system = 0", (s["target_id"], sched_uid))
+            else:
+                c_doms = await db.execute("SELECT id, user_id FROM domains WHERE user_id = ? AND is_system = 0 AND status = 'active'", (sched_uid,))
         else:
-            c_doms = await db.execute("SELECT id, user_id FROM domains WHERE is_system = 0 AND status = 'active'")
+            if s["target_type"] == "website" and int(s.get("target_id") or 0) > 0:
+                c_doms = await db.execute("SELECT id, user_id FROM domains WHERE id = ? AND is_system = 0", (s["target_id"],))
+            else:
+                c_doms = await db.execute("SELECT id, user_id FROM domains WHERE is_system = 0 AND status = 'active'")
         targets = await c_doms.fetchall()
 
         now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -1870,6 +1889,7 @@ async def execute_schedule(schedule_id: int) -> Dict[str, Any]:
             destination_id=int(s.get("destination_id") or 0),
             backup_mode=s.get("backup_mode") or "full",
             max_incremental_versions=int(s.get("max_incremental_versions") or 6),
+            created_by_role="user" if is_user_job else "admin",
         )
         if res.get("status") == "ok":
             ok_count += 1
@@ -2035,7 +2055,15 @@ async def run_due_backup_schedules_loop():
                 last_run = s.get("last_run") or ""
                 if last_run.startswith(now.strftime("%Y-%m-%d %H:%M")):
                     continue
-                asyncio.create_task(enqueue_job_run(s["id"]))
+                s_uid = int(s.get("user_id") or 0)
+                s_dom = int(s.get("domain_id") or 0)
+                s_role = "user" if (s_uid > 0 or s_dom > 0) else "admin"
+                asyncio.create_task(enqueue_job_run(
+                    s["id"],
+                    triggered_by_user_id=s_uid,
+                    triggered_by_role=s_role,
+                    triggered_by_domain_id=s_dom,
+                ))
         except asyncio.CancelledError:
             break
         except Exception as e:
