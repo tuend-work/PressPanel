@@ -298,7 +298,7 @@
                                     </button>
 
                                     <!-- Sao Lưu & Khôi Phục -->
-                                    <button v-if="currentUser.role === 'admin' || isHostingUser || isWebUser" @click="currentTab = 'backups'; backupSubTab = 'list'; fetchBackups(); fetchBackupDestinations();" :class="navClass('backups')">
+                                    <button v-if="currentUser.role === 'admin' || isHostingUser || isWebUser" @click="currentTab = 'backups'; switchBackupTab('accounts');" :class="navClass('backups')">
                                         <div class="flex items-center space-x-3">
                                             <i data-lucide="archive" class="w-4 h-4 text-slate-400 group-hover:text-slate-200 transition-colors"></i>
                                             <span>Backups & Restore</span>
@@ -9841,6 +9841,9 @@ if ($host ~* ^www\\.(.*)$) {
                         }
                         fetchCrons();
                         fetchSystemWebsites();
+                        if (currentTab.value === 'backups') {
+                            switchBackupTab(backupSubTab.value || 'accounts');
+                        }
                     }
                     refreshLucideIcons();
                     // Tự động làm mới số liệu đồng bộ trong cùng 1 nhịp mỗi 3 giây
@@ -11598,6 +11601,8 @@ if ($host ~* ^www\\.(.*)$) {
                 };
 
                 const switchBackupTab = (tab) => {
+                    const validTabs = ['accounts', 'destinations', 'jobs', 'queue', 'logs', 'settings'];
+                    if (!validTabs.includes(tab)) tab = 'accounts';
                     backupSubTab.value = tab;
                     if (tab === 'accounts') {
                         fetchBackupAccounts();
