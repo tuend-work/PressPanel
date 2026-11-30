@@ -6180,6 +6180,129 @@
                 </div>
             </div>
 
+            <!-- MODAL: UPLOAD FILES WITH DRAG & DROP + CONFLICT MODE + PROGRESS -->
+            <div v-if="showUploadModal" @click.self="!uploadingFiles && closeUploadModal()"
+                class="fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+                <div class="bg-surface border border-default rounded-[7px] max-w-2xl w-full p-5 shadow-2xl relative text-xs flex flex-col max-h-[88vh]">
+                    <!-- Header -->
+                    <div class="flex justify-between items-center mb-4 border-b border-default pb-3 shrink-0">
+                        <div class="flex items-center space-x-2.5 min-w-0">
+                            <span class="text-lg">📤</span>
+                            <div class="min-w-0">
+                                <h3 class="text-sm font-bold text-main">Upload Tệp Tin Lên Máy Chủ</h3>
+                                <p class="text-[11px] text-muted font-mono truncate">Thư mục đích: {{ fileAbsolutePath || ('/' + (fileCurrentPath || '')) }}</p>
+                            </div>
+                        </div>
+                        <button type="button" @click="closeUploadModal()" :disabled="uploadingFiles"
+                            class="text-muted hover:text-main text-xl font-bold leading-none disabled:opacity-40">&times;</button>
+                    </div>
+
+                    <!-- Dropzone -->
+                    <div @dragover.prevent="isUploadModalDragging = true"
+                         @dragleave.prevent="isUploadModalDragging = false"
+                         @drop.prevent="handleUploadModalDrop($event)"
+                         :class="['border-2 border-dashed rounded-[7px] p-5 text-center transition cursor-pointer shrink-0',
+                             isUploadModalDragging ? 'border-blue-500 bg-blue-500/10' : 'border-strong bg-surface-subtle hover:border-blue-500/60']"
+                         @click="$refs.uploadModalFileInput && $refs.uploadModalFileInput.click()">
+                        <input ref="uploadModalFileInput" type="file" multiple @change="handleUploadModalFileSelect" class="hidden" :disabled="uploadingFiles">
+                        <div class="text-2xl mb-1.5">📁</div>
+                        <div class="font-semibold text-main text-xs">Kéo &amp; thả nhiều tệp vào đây, hoặc bấm để chọn tệp</div>
+                        <div class="text-[11px] text-muted mt-1">Hỗ trợ chọn nhiều lần để thêm vào hàng đợi trước khi bấm Upload</div>
+                    </div>
+
+                    <!-- Conflict Mode -->
+                    <div class="mt-3.5 grid grid-cols-1 sm:grid-cols-2 gap-2.5 shrink-0">
+                        <label :class="['flex items-start gap-2.5 p-2.5 rounded-[7px] border cursor-pointer transition',
+                            uploadConflictMode === 'overwrite' ? 'bg-blue-500/10 border-blue-500/60' : 'bg-surface-subtle border-default hover:border-strong',
+                            uploadingFiles ? 'opacity-60 pointer-events-none' : '']">
+                            <input type="radio" v-model="uploadConflictMode" value="overwrite" :disabled="uploadingFiles" class="mt-0.5 accent-blue-500">
+                            <div>
+                                <div class="font-semibold text-main">Ghi đè (Overwrite)</div>
+                                <div class="text-[11px] text-muted">Thay thế tệp cũ nếu trùng tên trên máy chủ</div>
+                            </div>
+                        </label>
+                        <label :class="['flex items-start gap-2.5 p-2.5 rounded-[7px] border cursor-pointer transition',
+                            uploadConflictMode === 'skip' ? 'bg-blue-500/10 border-blue-500/60' : 'bg-surface-subtle border-default hover:border-strong',
+                            uploadingFiles ? 'opacity-60 pointer-events-none' : '']">
+                            <input type="radio" v-model="uploadConflictMode" value="skip" :disabled="uploadingFiles" class="mt-0.5 accent-blue-500">
+                            <div>
+                                <div class="font-semibold text-main">Bỏ qua tệp đã tồn tại (Skip)</div>
+                                <div class="text-[11px] text-muted">Giữ nguyên tệp cũ nếu đã có trên máy chủ</div>
+                            </div>
+                        </label>
+                    </div>
+
+                    <!-- Overall Progress Bar -->
+                    <div v-if="uploadQueue.length > 0" class="mt-3.5 p-3 rounded-[7px] bg-surface-subtle border border-default space-y-1.5 shrink-0">
+                        <div class="flex items-center justify-between text-[11px]">
+                            <span class="font-semibold text-main">
+                                Tiến trình tổng: {{ uploadCompletedStats.done }}/{{ uploadQueue.length }} tệp
+                                <span v-if="uploadCompletedStats.skipped > 0" class="text-amber-400 font-normal"> · Bỏ qua: {{ uploadCompletedStats.skipped }}</span>
+                                <span v-if="uploadCompletedStats.error > 0" class="text-rose-400 font-normal"> · Lỗi: {{ uploadCompletedStats.error }}</span>
+                            </span>
+                            <span class="font-mono font-bold text-blue-400">{{ uploadOverallProgress }}%</span>
+                        </div>
+                        <div class="w-full h-2.5 bg-canvas rounded-full overflow-hidden border border-default">
+                            <div class="h-full bg-blue-600 transition-all duration-200 rounded-full"
+                                 :style="{ width: uploadOverallProgress + '%' }"></div>
+                        </div>
+                    </div>
+
+                    <!-- File Queue List -->
+                    <div class="mt-3 flex-1 min-h-0 overflow-y-auto custom-scrollbar space-y-2 pr-1">
+                        <div v-if="uploadQueue.length === 0" class="py-6 text-center text-muted text-xs">
+                            Chưa có tệp nào được chọn.
+                        </div>
+                        <div v-for="(q, idx) in uploadQueue" :key="q.id"
+                             class="p-2.5 rounded-[7px] bg-surface-subtle border border-default space-y-1.5">
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="flex items-center gap-2 min-w-0">
+                                    <span class="shrink-0">📄</span>
+                                    <span class="font-mono font-medium text-main truncate" :title="q.name">{{ q.name }}</span>
+                                    <span class="text-[10px] font-mono text-muted shrink-0">({{ formatBytes(q.size) }})</span>
+                                </div>
+                                <div class="flex items-center gap-2 shrink-0">
+                                    <span v-if="q.status === 'pending'" class="text-[10px] px-2 py-0.5 rounded bg-canvas text-muted border border-default">Chờ tải</span>
+                                    <span v-else-if="q.status === 'uploading'" class="text-[10px] px-2 py-0.5 rounded bg-blue-500/15 text-blue-400 border border-blue-500/30 font-mono font-bold">{{ q.progress }}%</span>
+                                    <span v-else-if="q.status === 'done'" class="text-[10px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-semibold">✓ Hoàn tất</span>
+                                    <span v-else-if="q.status === 'skipped'" class="text-[10px] px-2 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30 font-semibold">⏭ Đã bỏ qua</span>
+                                    <span v-else-if="q.status === 'error'" class="text-[10px] px-2 py-0.5 rounded bg-rose-500/15 text-rose-400 border border-rose-500/30 font-semibold" :title="q.error">✗ Lỗi</span>
+                                    <button v-if="!uploadingFiles && q.status !== 'uploading'" type="button" @click="removeUploadQueueItem(idx)"
+                                        class="text-muted hover:text-rose-400 font-bold text-sm leading-none px-1" title="Xóa khỏi danh sách">&times;</button>
+                                </div>
+                            </div>
+                            <div v-if="q.status === 'uploading' || q.status === 'done' || q.status === 'error'"
+                                 class="w-full h-1.5 bg-canvas rounded-full overflow-hidden">
+                                <div :class="['h-full transition-all duration-150 rounded-full',
+                                    q.status === 'error' ? 'bg-rose-500' : (q.status === 'done' ? 'bg-emerald-500' : 'bg-blue-500')]"
+                                     :style="{ width: q.progress + '%' }"></div>
+                            </div>
+                            <div v-if="q.status === 'error' && q.error" class="text-[10px] text-rose-400">{{ q.error }}</div>
+                        </div>
+                    </div>
+
+                    <!-- Footer Actions -->
+                    <div class="flex items-center justify-between gap-2 pt-3 mt-3 border-t border-default shrink-0">
+                        <button type="button" @click="clearUploadQueue()" :disabled="uploadingFiles || uploadQueue.length === 0"
+                            class="px-3 py-1.5 rounded-[7px] bg-surface-subtle hover:bg-surface-hover text-sub border border-default font-medium disabled:opacity-40 transition">
+                            Xóa danh sách
+                        </button>
+                        <div class="flex items-center gap-2">
+                            <button type="button" @click="closeUploadModal()" :disabled="uploadingFiles"
+                                class="px-4 py-1.5 rounded-[7px] bg-surface-subtle hover:bg-surface-hover text-main border border-default font-medium disabled:opacity-40 transition">
+                                Đóng
+                            </button>
+                            <button type="button" @click="startUploadQueue()"
+                                :disabled="uploadingFiles || uploadQueue.filter(q => q.status === 'pending' || q.status === 'error').length === 0"
+                                class="px-4 py-1.5 rounded-[7px] bg-blue-600 hover:bg-blue-500 text-white font-semibold disabled:opacity-40 flex items-center gap-1.5 transition shadow-sm">
+                                <i :data-lucide="uploadingFiles ? 'loader' : 'upload'" :class="['w-3.5 h-3.5', uploadingFiles ? 'animate-spin' : '']"></i>
+                                <span>{{ uploadingFiles ? `Đang tải (${uploadOverallProgress}%)...` : `Upload (${uploadQueue.filter(q => q.status === 'pending' || q.status === 'error').length} tệp)` }}</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <!-- MODAL: REMOTE DOWNLOAD (SSRF HARDENED) -->
             <div v-if="showRemoteDownloadModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
                 <div class="bg-surface border border-slate-800 rounded-2xl max-w-md w-full p-5 shadow-2xl relative text-xs">

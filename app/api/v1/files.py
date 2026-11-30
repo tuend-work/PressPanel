@@ -790,16 +790,25 @@ async def upload_files(
     files: List[UploadFile] = File(...),
     current_path: str = Query(""),
     target_user: Optional[str] = Query(None),
+    conflict_mode: str = Query("overwrite"),
     current_user: dict = Depends(get_current_user),
 ):
     base_dir, work_dir = await resolve_base_and_target(current_user, target_user, current_path)
     if not os.path.isdir(work_dir):
         raise HTTPException(status_code=404, detail="Thư mục làm việc không tồn tại.")
 
+    mode = (conflict_mode or "overwrite").strip().lower()
+    if mode not in ("overwrite", "skip"):
+        mode = "overwrite"
+
     saved_files = []
+    skipped_files = []
     for f in files:
         safe_fn = _validate_single_name(os.path.basename(f.filename or ""), "Tên tệp tải lên")
         dest_path = resolve_safe_child(work_dir, safe_fn, base_dir)
+        if mode == "skip" and os.path.lexists(dest_path):
+            skipped_files.append(safe_fn)
+            continue
         tmp_dest = None
         try:
             try:
@@ -823,7 +832,10 @@ async def upload_files(
             if tmp_dest and os.path.exists(tmp_dest):
                 os.remove(tmp_dest)
 
-    return {"status": "ok", "message": f"Đã tải lên thành công {len(saved_files)} tệp tin!", "files": saved_files}
+    msg = f"Đã tải lên thành công {len(saved_files)} tệp tin!"
+    if skipped_files:
+        msg = f"Đã tải lên {len(saved_files)} tệp, bỏ qua {len(skipped_files)} tệp đã tồn tại."
+    return {"status": "ok", "message": msg, "files": saved_files, "skipped": skipped_files}
 
 
 # ==============================================================================

@@ -5769,39 +5769,175 @@ if ($host ~* ^www\\.(.*)$) {
                     }
                 };
 
-                const uploadFileList = async (files) => {
-                    if (!files || files.length === 0) return;
-                    uploadingFiles.value = true;
-                    const formData = new FormData();
-                    for (let i = 0; i < files.length; i++) {
-                        formData.append('files', files[i]);
+                // ==========================================
+                // UPLOAD MODAL (DRAG & DROP, CONFLICT MODE, PROGRESS)
+                // ==========================================
+                const showUploadModal = ref(false);
+                const uploadQueue = ref([]); // [{ id, file, name, size, status: 'pending'|'uploading'|'done'|'skipped'|'error', progress: 0, error: '' }]
+                const uploadConflictMode = ref('overwrite'); // 'overwrite' | 'skip'
+                const isUploadModalDragging = ref(false);
+                let uploadQueueUid = 1;
+
+                const uploadOverallProgress = computed(() => {
+                    if (uploadQueue.value.length === 0) return 0;
+                    const totalBytes = uploadQueue.value.reduce((acc, q) => acc + (q.size || 1), 0);
+                    const loadedBytes = uploadQueue.value.reduce((acc, q) => {
+                        const sz = q.size || 1;
+                        if (q.status === 'done' || q.status === 'skipped') return acc + sz;
+                        if (q.status === 'uploading') return acc + (sz * (q.progress || 0) / 100);
+                        return acc;
+                    }, 0);
+                    return Math.min(100, Math.round((loadedBytes / totalBytes) * 100));
+                });
+
+                const uploadCompletedStats = computed(() => {
+                    let done = 0, skipped = 0, error = 0;
+                    for (const q of uploadQueue.value) {
+                        if (q.status === 'done') done++;
+                        else if (q.status === 'skipped') skipped++;
+                        else if (q.status === 'error') error++;
                     }
-                    const targetUserParam = fileTargetUser.value ? `&target_user=${encodeURIComponent(fileTargetUser.value)}` : '';
-                    try {
-                        const res = await fetch(`/api/v1/files/upload?current_path=${encodeURIComponent(fileCurrentPath.value)}${targetUserParam}`, {
-                            method: 'POST',
-                            headers: {
-                                'Authorization': `Bearer ${token.value}`
-                            },
-                            body: formData
+                    return { done: done + skipped, skipped, error };
+                });
+
+                const addFilesToUploadQueue = (fileList) => {
+                    if (!fileList || fileList.length === 0) return;
+                    for (let i = 0; i < fileList.length; i++) {
+                        const f = fileList[i];
+                        uploadQueue.value.push({
+                            id: uploadQueueUid++,
+                            file: f,
+                            name: f.name,
+                            size: f.size || 0,
+                            status: 'pending',
+                            progress: 0,
+                            error: ''
                         });
-                        const data = await res.json();
-                        if (res.ok) {
-                            showToast(data.message || 'Tải lên tệp tin thành công!');
-                            fetchFilesList(fileCurrentPath.value);
-                        } else {
-                            showAlert('Lỗi tải lên: ' + (data.detail || 'Không thể tải lên tệp'));
+                    }
+                };
+
+                const openUploadModal = (initialFiles = null) => {
+                    if (initialFiles && initialFiles.length > 0) {
+                        addFilesToUploadQueue(initialFiles);
+                    }
+                    showUploadModal.value = true;
+                    nextTick(() => refreshLucideIcons());
+                };
+
+                const closeUploadModal = () => {
+                    if (uploadingFiles.value) return;
+                    showUploadModal.value = false;
+                    isUploadModalDragging.value = false;
+                };
+
+                const handleUploadModalFileSelect = (event) => {
+                    const files = event.target?.files;
+                    if (files && files.length > 0) {
+                        addFilesToUploadQueue(files);
+                    }
+                    if (event.target) event.target.value = '';
+                };
+
+                const handleUploadModalDrop = (event) => {
+                    isUploadModalDragging.value = false;
+                    const files = event.dataTransfer?.files;
+                    if (files && files.length > 0) {
+                        addFilesToUploadQueue(files);
+                    }
+                };
+
+                const removeUploadQueueItem = (idx) => {
+                    if (uploadingFiles.value) return;
+                    uploadQueue.value.splice(idx, 1);
+                };
+
+                const clearUploadQueue = () => {
+                    if (uploadingFiles.value) return;
+                    uploadQueue.value = [];
+                };
+
+                const _uploadSingleItemXhr = (qItem) => {
+                    return new Promise((resolve) => {
+                        const formData = new FormData();
+                        formData.append('files', qItem.file);
+                        const targetUserParam = fileTargetUser.value ? `&target_user=${encodeURIComponent(fileTargetUser.value)}` : '';
+                        const modeParam = `&conflict_mode=${encodeURIComponent(uploadConflictMode.value || 'overwrite')}`;
+                        const url = `/api/v1/files/upload?current_path=${encodeURIComponent(fileCurrentPath.value)}${targetUserParam}${modeParam}`;
+
+                        const xhr = new XMLHttpRequest();
+                        xhr.open('POST', url, true);
+                        xhr.setRequestHeader('Authorization', `Bearer ${token.value}`);
+
+                        xhr.upload.onprogress = (e) => {
+                            if (e.lengthComputable && e.total > 0) {
+                                qItem.progress = Math.min(99, Math.round((e.loaded / e.total) * 100));
+                            }
+                        };
+
+                        xhr.onload = () => {
+                            let data = {};
+                            try { data = JSON.parse(xhr.responseText || '{}'); } catch (_) {}
+                            if (xhr.status >= 200 && xhr.status < 300) {
+                                qItem.progress = 100;
+                                if (Array.isArray(data.skipped) && data.skipped.includes(qItem.name)) {
+                                    qItem.status = 'skipped';
+                                } else {
+                                    qItem.status = 'done';
+                                }
+                            } else {
+                                qItem.status = 'error';
+                                qItem.error = data.detail || `HTTP ${xhr.status}`;
+                            }
+                            resolve();
+                        };
+
+                        xhr.onerror = () => {
+                            qItem.status = 'error';
+                            qItem.error = 'Lỗi kết nối mạng khi tải tệp';
+                            resolve();
+                        };
+
+                        qItem.status = 'uploading';
+                        qItem.progress = 0;
+                        qItem.error = '';
+                        xhr.send(formData);
+                    });
+                };
+
+                const startUploadQueue = async () => {
+                    if (uploadingFiles.value) return;
+                    const targets = uploadQueue.value.filter(q => q.status === 'pending' || q.status === 'error');
+                    if (targets.length === 0) return;
+
+                    uploadingFiles.value = true;
+                    try {
+                        for (const qItem of targets) {
+                            await _uploadSingleItemXhr(qItem);
                         }
-                    } catch (e) {
-                        showAlert('Lỗi kết nối tải lên: ' + e.message);
+                        await fetchFilesList(fileCurrentPath.value);
+                        const okCount = uploadQueue.value.filter(q => q.status === 'done').length;
+                        const skipCount = uploadQueue.value.filter(q => q.status === 'skipped').length;
+                        const errCount = uploadQueue.value.filter(q => q.status === 'error').length;
+                        if (errCount === 0) {
+                            showToast(skipCount > 0 ? `Upload xong ${okCount} tệp, bỏ qua ${skipCount} tệp đã tồn tại.` : `Đã tải lên thành công ${okCount} tệp tin!`);
+                        } else {
+                            showAlert(`Upload hoàn tất: ${okCount} thành công, ${skipCount} bỏ qua, ${errCount} lỗi.`);
+                        }
                     } finally {
                         uploadingFiles.value = false;
                     }
                 };
 
+                const uploadFileList = async (files) => {
+                    if (!files || files.length === 0) return;
+                    openUploadModal(files);
+                };
+
                 const handleFileUpload = async (event) => {
                     const files = event.target.files;
-                    await uploadFileList(files);
+                    if (files && files.length > 0) {
+                        openUploadModal(files);
+                    }
                     event.target.value = '';
                 };
 
@@ -5809,7 +5945,82 @@ if ($host ~* ^www\\.(.*)$) {
                     isDraggingFiles.value = false;
                     const files = event.dataTransfer?.files;
                     if (files && files.length > 0) {
-                        await uploadFileList(files);
+                        openUploadModal(files);
+                    }
+                };
+
+                // ==========================================
+                // RIGHT-CLICK CONTEXT MENU & PROPERTIES
+                // ==========================================
+                const fileContextMenu = ref({ visible: false, x: 0, y: 0, item: null });
+                const showFilePropertiesModal = ref(false);
+                const filePropertiesItem = ref(null);
+
+                const closeFileContextMenu = () => {
+                    if (fileContextMenu.value.visible) {
+                        fileContextMenu.value.visible = false;
+                    }
+                };
+
+                const openFileContextMenu = (event, item) => {
+                    if (!item) return;
+                    const menuW = 232;
+                    const menuH = 420;
+                    const x = Math.min(event.clientX, Math.max(8, window.innerWidth - menuW - 8));
+                    const y = Math.min(event.clientY, Math.max(8, window.innerHeight - menuH - 8));
+                    fileContextMenu.value = { visible: true, x, y, item };
+                };
+
+                const ctxAction = async (action) => {
+                    const item = fileContextMenu.value.item;
+                    closeFileContextMenu();
+                    if (!item) return;
+
+                    if (action === 'open') {
+                        enterDirectory(item.name);
+                    } else if (action === 'preview') {
+                        openPreviewImage(item.name);
+                    } else if (action === 'edit') {
+                        openEditFileModal(item.name);
+                    } else if (action === 'download') {
+                        downloadSingleFile(item.name);
+                    } else if (action === 'chmod') {
+                        openChmodModal(item.name, item.mode);
+                    } else if (action === 'copy' || action === 'cut') {
+                        const targets = selectedFileNames.value.includes(item.name) && selectedFileNames.value.length > 0
+                            ? [...selectedFileNames.value]
+                            : [item.name];
+                        clipboardAction.value = action;
+                        clipboardSrcPath.value = fileCurrentPath.value;
+                        clipboardItems.value = targets;
+                        showToast(`Đã ${action === 'copy' ? 'Copy' : 'Cut'} ${targets.length} mục vào bộ nhớ tạm.`);
+                    } else if (action === 'copyPath') {
+                        const base = (fileAbsolutePath.value || '').replace(/\/+$/, '');
+                        const fullPath = `${base}/${item.name}`;
+                        try {
+                            await navigator.clipboard.writeText(fullPath);
+                            showToast('Đã copy đường dẫn: ' + fullPath);
+                        } catch (_) {
+                            showAlert(fullPath);
+                        }
+                    } else if (action === 'paste') {
+                        handlePasteClipboard();
+                    } else if (action === 'rename') {
+                        openRenameModal(item.name);
+                    } else if (action === 'compress') {
+                        if (!selectedFileNames.value.includes(item.name)) {
+                            selectedFileNames.value = [item.name];
+                        }
+                        openCompressModal();
+                    } else if (action === 'extract') {
+                        openExtractModal(item.name);
+                    } else if (action === 'size') {
+                        calculateFolderSize(item.name);
+                    } else if (action === 'properties') {
+                        filePropertiesItem.value = item;
+                        showFilePropertiesModal.value = true;
+                    } else if (action === 'delete') {
+                        requestDeleteItem(item.name);
                     }
                 };
 
@@ -9821,10 +10032,16 @@ if ($host ~* ^www\\.(.*)$) {
                     }
                 };
 
+                const onGlobalKeydown = (e) => {
+                    if (e.key === 'Escape') closeFileContextMenu();
+                };
+
                 let timer = null;
                 onMounted(() => {
                     applyThemeToDom(isDarkMode.value);
                     window.addEventListener('hashchange', onHashChange);
+                    window.addEventListener('click', closeFileContextMenu);
+                    window.addEventListener('keydown', onGlobalKeydown);
                     const savedUser = localStorage.getItem('wpc_user');
                     if (savedUser) {
                         try { currentUser.value = JSON.parse(savedUser); } catch(e){}
@@ -11642,6 +11859,8 @@ if ($host ~* ^www\\.(.*)$) {
 
                 onUnmounted(() => {
                     window.removeEventListener('hashchange', onHashChange);
+                    window.removeEventListener('click', closeFileContextMenu);
+                    window.removeEventListener('keydown', onGlobalKeydown);
                     if (timer) clearInterval(timer);
                     if (queuePollTimer) clearInterval(queuePollTimer);
                 });
@@ -11992,6 +12211,9 @@ if ($host ~* ^www\\.(.*)$) {
                     fileSortKey, fileSortOrder, filteredFiles, paginatedFiles, maxFilePages, directoryCount, fileCount,
                     sortFilesBy, handleFileSearch, calculateFolderSize, calculateTotalDirectorySize, folderSizes, totalCalculatedSize,
                     handleFileUpload, handleDropUpload, handleBatchAction, handlePasteClipboard, confirmBatchDelete, requestBatchDelete, requestDeleteItem,
+                    showUploadModal, uploadQueue, uploadConflictMode, isUploadModalDragging, uploadOverallProgress, uploadCompletedStats,
+                    openUploadModal, closeUploadModal, handleUploadModalFileSelect, handleUploadModalDrop, removeUploadQueueItem, clearUploadQueue, startUploadQueue,
+                    fileContextMenu, openFileContextMenu, closeFileContextMenu, ctxAction, showFilePropertiesModal, filePropertiesItem,
                     showDeleteConfirmModal, deleteConfirmItems, deleteUseRecycleBin, deleteIsSingle, confirmDeleteExecution,
                     handleBatchChmod, handleFixPermissions, copyFileAbsPath,
                     showRecycleBinModal, recycleBinItems, recycleBinCount, loadingRecycleBin, fetchRecycleBinCount, fetchRecycleBinList, openRecycleBinModal, restoreRecycleItem, emptyRecycleBinAction,
