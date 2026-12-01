@@ -4797,7 +4797,9 @@ geo $limit_rate {
                     const winHost = (typeof window !== 'undefined' && window.location && window.location.hostname) ? window.location.hostname : '';
                     const validWinHost = (winHost && winHost !== 'localhost' && !/^\d+\.\d+\.\d+\.\d+$/.test(winHost)) ? winHost : '';
                     panelSslForm.value.le_domain = net.panel_domain || hn || net.suggested_auto_domain || validWinHost || '';
-                    panelSslForm.value.le_email = currentUser.value?.email || '';
+                    const rawEmail = (currentUser.value?.email || '').trim().toLowerCase();
+                    const reservedEmailRe = /@(?:localhost|example\.(?:com|org|net)|.*\.(?:local|localhost|internal|lan|home|corp|invalid|test|example))$/;
+                    panelSslForm.value.le_email = (rawEmail && !reservedEmailRe.test(rawEmail)) ? rawEmail : '';
                     showPanelSslModal.value = true;
                 };
 

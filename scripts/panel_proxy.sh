@@ -708,6 +708,23 @@ EOF_HOOK
     chmod 755 "$hook_file" 2>/dev/null || true
 }
 
+is_reserved_email() {
+    local em
+    em=$(echo "${1:-}" | tr '[:upper:]' '[:lower:]' | tr -d ' \r\n')
+    [ -z "$em" ] && return 0
+    if [[ "$em" =~ ^[^@]+@([^@]+)$ ]]; then
+        local edom="${BASH_REMATCH[1]}"
+        case "$edom" in
+            *.local|*.localhost|*.internal|*.lan|*.home|*.corp|*.invalid|*.test|*.example|localhost|example.com|example.org|example.net)
+                return 0
+                ;;
+        esac
+    else
+        return 0
+    fi
+    return 1
+}
+
 issue_letsencrypt_cert() {
     local domain="$1"
     local email="${2:-}"
@@ -722,7 +739,9 @@ issue_letsencrypt_cert() {
         echo "[-] Let's Encrypt does not issue certificates for raw IP addresses." >&2
         exit 1
     fi
-    [ -z "$email" ] && email="admin@${domain}"
+    if is_reserved_email "$email"; then
+        email=""
+    fi
 
     open_http80_port
     local certbot_bin=""
@@ -745,15 +764,31 @@ issue_letsencrypt_cert() {
         mode_flag="standalone"
     else
         mode_flag="webroot"
-        if echo "$port80_proc" | grep -qiE "litespeed|lshttpd|openlitespeed" || [ -f /usr/local/lsws/conf/httpd_config.conf ]; then
+        local server_hint="$port80_proc"
+        if ! echo "$server_hint" | grep -qiE "litespeed|lshttpd|openlitespeed|nginx|openresty|apache2|httpd"; then
+            local hdr_srv=""
+            hdr_srv=$(curl -sSI --max-time 3 http://127.0.0.1/ 2>/dev/null | grep -i '^Server:' | head -n1 || true)
+            [ -n "$hdr_srv" ] && server_hint="$hdr_srv"
+        fi
+
+        if echo "$server_hint" | grep -qiE "litespeed|lshttpd|openlitespeed"; then
             chosen_webroot=$(configure_ols_acme_vhost "$domain" "$acme_webroot" || true)
-        fi
-        if [ -z "$chosen_webroot" ] && { echo "$port80_proc" | grep -qiE "nginx|openresty" || command -v nginx &>/dev/null; }; then
+        elif echo "$server_hint" | grep -qiE "nginx|openresty"; then
             chosen_webroot=$(configure_nginx_acme_vhost "$domain" "$acme_webroot" || true)
-        fi
-        if [ -z "$chosen_webroot" ] && { echo "$port80_proc" | grep -qiE "apache2|httpd" || [ -d /etc/apache2 ] || [ -d /etc/httpd ]; }; then
+        elif echo "$server_hint" | grep -qiE "apache2|httpd"; then
             chosen_webroot=$(configure_apache_acme_alias "$domain" "$acme_webroot" || true)
         fi
+
+        if [ -z "$chosen_webroot" ]; then
+            if [ -f /usr/local/lsws/conf/httpd_config.conf ] && ! echo "$server_hint" | grep -qiE "nginx|openresty|apache2|httpd"; then
+                chosen_webroot=$(configure_ols_acme_vhost "$domain" "$acme_webroot" || true)
+            elif command -v nginx &>/dev/null && ! echo "$server_hint" | grep -qiE "litespeed|lshttpd|openlitespeed|apache2|httpd"; then
+                chosen_webroot=$(configure_nginx_acme_vhost "$domain" "$acme_webroot" || true)
+            elif { [ -d /etc/apache2 ] || [ -d /etc/httpd ]; } && ! echo "$server_hint" | grep -qiE "litespeed|lshttpd|openlitespeed|nginx|openresty"; then
+                chosen_webroot=$(configure_apache_acme_alias "$domain" "$acme_webroot" || true)
+            fi
+        fi
+
         if [ -z "$chosen_webroot" ]; then
             local cand
             for cand in "$acme_webroot" /usr/local/lsws/Example/html /var/www/html /usr/share/nginx/html; do
@@ -770,7 +805,12 @@ issue_letsencrypt_cert() {
         fi
     fi
 
-    local cb_args=(certonly --non-interactive --agree-tos -m "$email" --cert-name "$domain" -d "$domain" --keep-until-expiring)
+    local cb_args=(certonly --non-interactive --agree-tos --cert-name "$domain" -d "$domain" --keep-until-expiring)
+    if [ -n "$email" ]; then
+        cb_args+=(-m "$email")
+    else
+        cb_args+=(--register-unsafely-without-email)
+    fi
     if [ "$mode_flag" = "standalone" ]; then
         cb_args+=(--standalone)
     else

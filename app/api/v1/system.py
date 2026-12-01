@@ -3900,16 +3900,22 @@ async def manage_panel_ssl(payload: dict, current_user: dict = Depends(get_curre
 
     elif action == "letsencrypt":
         domain = str(payload.get("domain", "")).strip().lower()
-        email = str(payload.get("email", "")).strip() or f"admin@{domain or 'presspanel.org'}"
+        email = str(payload.get("email", "")).strip().lower()
         if re.match(r"^\d+\.\d+\.\d+\.\d+$", domain):
             raise HTTPException(status_code=400, detail="Let's Encrypt does not issue certificates for raw IP addresses")
         if not domain or not re.match(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z]{2,}$", domain):
             raise HTTPException(status_code=400, detail="A valid public domain name is required for Let's Encrypt")
-        if not re.match(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$", email):
-            raise HTTPException(status_code=400, detail="A valid notification email address is required")
+        if email:
+            if not re.match(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$", email):
+                raise HTTPException(status_code=400, detail="A valid notification email address is required")
+            email_domain = email.rsplit("@", 1)[1]
+            reserved_suffixes = (".local", ".localhost", ".internal", ".lan", ".home", ".corp", ".invalid", ".test", ".example")
+            if email_domain in ("localhost", "example.com", "example.org", "example.net") or email_domain.endswith(reserved_suffixes):
+                email = ""
 
         try:
-            rc, out, err = await _run_proxy_script("issue-le", domain, email, timeout=180)
+            le_args = ["issue-le", domain] + ([email] if email else [])
+            rc, out, err = await _run_proxy_script(*le_args, timeout=180)
         except subprocess.TimeoutExpired:
             raise HTTPException(status_code=408, detail="Let's Encrypt issuance timed out. Verify port 80 and DNS connectivity.")
 
