@@ -568,7 +568,7 @@ if [ -d "/usr/local/lsws/conf/vhosts" ]; then
         sed -i -E 's|/usr/local/lsws/lsphp\{\{[^}]+\}\}/bin/lsphp|/usr/local/lsws/lsphp82/bin/lsphp|g' "$vh_conf" 2>/dev/null || true
 
         # Kiểm tra binary lsphp trong file cấu hình, nếu không tồn tại thì tự động fallback về binary có sẵn
-        curr_lsphp=$(grep -E '^[[:space:]]*path[[:space:]]+' "$vh_conf" | awk '{print $2}' | head -n 1)
+        curr_lsphp=$(grep -E '^[[:space:]]*path[[:space:]]+' "$vh_conf" 2>/dev/null | awk '{print $2; exit}' || true)
         if [ -n "$curr_lsphp" ] && [ ! -x "$curr_lsphp" ]; then
             for fb in 84 83 82 81 74; do
                 if [ -x "/usr/local/lsws/lsphp${fb}/bin/lsphp" ]; then
@@ -786,7 +786,7 @@ done
 # Bổ sung EnvironmentFile, RuntimeDirectory, Restart vào các file systemd template service nếu còn thiếu
 for tpl in /etc/systemd/system/presspanel-php*-fpm@.service /etc/systemd/system/wpc-php*-fpm@.service; do
     [ -f "$tpl" ] || continue
-    pver=$(echo "$tpl" | grep -o -E '[0-9]+\.[0-9]+' | head -1)
+    pver=$(echo "$tpl" | grep -o -E '[0-9]+\.[0-9]+' 2>/dev/null | head -n 1 || true)
     if [ -n "$pver" ]; then
         if ! grep -q "EnvironmentFile" "$tpl"; then
             sed -i "/\[Service\]/a EnvironmentFile=-\/etc\/php\/${pver}\/fpm\/users\/%i.env" "$tpl" 2>/dev/null || true
@@ -841,12 +841,14 @@ NEW_VER=$(cat "$INSTALL_DIR/VERSION" 2>/dev/null || echo "latest")
 PANEL_PORT=$(grep -E "^port=" "$INSTALL_DIR/conf/presspanel.conf" 2>/dev/null | cut -d'=' -f2 | tr -d ' \r\n' || grep -E "^port=" "$INSTALL_DIR/conf/wpc.conf" 2>/dev/null | cut -d'=' -f2 | tr -d ' \r\n' || echo "8888")
 SSL_FLAG=$(grep -E "^ssl=" "$INSTALL_DIR/conf/presspanel.conf" 2>/dev/null | cut -d'=' -f2 | tr -d ' \r\n' || echo "0")
 SCHEME="http"
-[ "$SSL_FLAG" = "1" ] || [ "$SSL_FLAG" = "true" ] && SCHEME="https"
+if [ "$SSL_FLAG" = "1" ] || [ "$SSL_FLAG" = "true" ]; then
+    SCHEME="https"
+fi
 
-echo "[+] Đang khởi động lại dịch vụ PressPanel Control Panel (presspanel.service)..."
 systemctl daemon-reload 2>/dev/null || true
-systemctl stop wpc 2>/dev/null || true
-systemctl restart presspanel 2>/dev/null || true
+if [ -f /etc/systemd/system/wpc.service ] && [ ! -L /etc/systemd/system/wpc.service ]; then
+    systemctl stop wpc 2>/dev/null || true
+fi
 
 CRED_FILE="$INSTALL_DIR/data/.install_credentials.txt"
 INIT_URI=""
@@ -890,7 +892,9 @@ else
 fi
 
 IS_WSL=0
-grep -qiE "microsoft|wsl" /proc/version 2>/dev/null && IS_WSL=1
+if grep -qiE "microsoft|wsl" /proc/version 2>/dev/null; then
+    IS_WSL=1
+fi
 
 echo ""
 echo -e "\033[36m┌──────────────────────────────────────────────────────────────────┐\033[0m"
@@ -909,4 +913,14 @@ echo -e "\033[36m│\033[0m  \033[33mLưu ý:\033[0m Mở cổng ${PANEL_PORT} (
 echo -e "\033[36m│\033[0m  truy cập từ Internet. Lệnh quản trị CLI: \033[1mpresspanel\033[0m"
 echo -e "\033[36m└──────────────────────────────────────────────────────────────────┘\033[0m"
 echo ""
+echo "[+] Đang khởi động lại dịch vụ PressPanel Control Panel (presspanel.service)..."
+if grep -qE '(presspanel|wpc)\.service' /proc/$$/cgroup 2>/dev/null; then
+    if command -v systemd-run &>/dev/null; then
+        systemd-run --no-block --collect --unit="presspanel-post-update-$$" /bin/bash -c "sleep 2 && systemctl restart presspanel" >/dev/null 2>&1 || systemctl restart --no-block presspanel 2>/dev/null || true
+    else
+        systemctl restart --no-block presspanel 2>/dev/null || true
+    fi
+else
+    systemctl restart presspanel 2>/dev/null || true
+fi
 exit 0

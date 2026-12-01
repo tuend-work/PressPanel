@@ -3807,6 +3807,8 @@ async def manage_panel_ssl(payload: dict, current_user: dict = Depends(get_curre
             ["sudo", "/bin/bash", proxy_script, *args],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=timeout,
         )
         return res.returncode, res.stdout or "", res.stderr or ""
@@ -3821,125 +3823,131 @@ async def manage_panel_ssl(payload: dict, current_user: dict = Depends(get_curre
             return True
         return False
 
-    if action == "toggle":
-        enable = bool(payload.get("enabled", True))
-        _update_conf_key("ssl", "1" if enable else "0")
-        await _set_system_settings_kv({"panel_ssl_enabled": "true" if enable else "false"})
-        rc, out, err = await _run_proxy_script("sync")
-        if rc != 0:
-            raise HTTPException(status_code=500, detail=_extract_ssl_error_detail(out, err, "Failed to sync Panel proxy"))
-        restart_required = _needs_restart(out, include_uvicorn_ssl=False)
-        if restart_required:
-            _schedule_panel_restart()
-        return {
-            "status": "ok",
-            "message": f"Panel HTTPS {'enabled' if enable else 'disabled'}.",
-            "ssl": _parse_panel_ssl_info(),
-            "restart_required": restart_required,
-        }
-
-    elif action == "regen_selfsigned":
-        _update_conf_key("ssl", "1")
-        await _set_system_settings_kv({"panel_ssl_enabled": "true", "panel_ssl_type": "selfsigned"})
-        rc, out, err = await _run_proxy_script("regen-selfsigned")
-        if rc != 0:
-            raise HTTPException(status_code=500, detail=_extract_ssl_error_detail(out, err, "Failed to regenerate self-signed SSL"))
-        restart_required = _needs_restart(out, include_uvicorn_ssl=True)
-        if restart_required:
-            _schedule_panel_restart()
-        return {
-            "status": "ok",
-            "message": "Self-signed certificate regenerated and applied.",
-            "ssl": _parse_panel_ssl_info(),
-            "restart_required": restart_required,
-        }
-
-    elif action == "custom":
-        cert_pem = str(payload.get("cert_pem", "")).strip()
-        key_pem = str(payload.get("key_pem", "")).strip()
-        if "BEGIN CERTIFICATE" not in cert_pem or "PRIVATE KEY" not in key_pem:
-            raise HTTPException(status_code=400, detail="Valid PEM certificate and private key are required")
-
-        tmp_crt = f"/tmp/pp_custom_crt_{int(time.time())}.pem"
-        tmp_key = f"/tmp/pp_custom_key_{int(time.time())}.pem"
-        try:
-            with open(tmp_crt, "w", encoding="utf-8") as f:
-                f.write(cert_pem + "\n")
-            with open(tmp_key, "w", encoding="utf-8") as f:
-                f.write(key_pem + "\n")
-            os.chmod(tmp_crt, 0o600)
-            os.chmod(tmp_key, 0o600)
-
-            chk = await asyncio.to_thread(
-                subprocess.run,
-                ["openssl", "x509", "-in", tmp_crt, "-noout"],
-                capture_output=True,
-                text=True,
-            )
-            if chk.returncode != 0:
-                raise HTTPException(status_code=400, detail="Invalid X.509 certificate PEM")
-
-            rc, out, err = await _run_proxy_script("install-custom", tmp_crt, tmp_key)
+    try:
+        if action == "toggle":
+            enable = bool(payload.get("enabled", True))
+            _update_conf_key("ssl", "1" if enable else "0")
+            await _set_system_settings_kv({"panel_ssl_enabled": "true" if enable else "false"})
+            rc, out, err = await _run_proxy_script("sync")
             if rc != 0:
-                raise HTTPException(status_code=400, detail=_extract_ssl_error_detail(out, err, "Custom SSL installation failed"))
-        finally:
-            for p in (tmp_crt, tmp_key):
-                if os.path.exists(p):
-                    os.remove(p)
+                raise HTTPException(status_code=500, detail=_extract_ssl_error_detail(out, err, "Failed to sync Panel proxy"))
+            restart_required = _needs_restart(out, include_uvicorn_ssl=False)
+            if restart_required:
+                _schedule_panel_restart()
+            return {
+                "status": "ok",
+                "message": f"Panel HTTPS {'enabled' if enable else 'disabled'}.",
+                "ssl": _parse_panel_ssl_info(),
+                "restart_required": restart_required,
+            }
 
-        await _set_system_settings_kv({"panel_ssl_enabled": "true", "panel_ssl_type": "custom"})
-        restart_required = _needs_restart(out, include_uvicorn_ssl=True)
-        if restart_required:
-            _schedule_panel_restart()
-        return {
-            "status": "ok",
-            "message": "Custom SSL certificate installed for Panel.",
-            "ssl": _parse_panel_ssl_info(),
-            "restart_required": restart_required,
-        }
+        elif action == "regen_selfsigned":
+            _update_conf_key("ssl", "1")
+            await _set_system_settings_kv({"panel_ssl_enabled": "true", "panel_ssl_type": "selfsigned"})
+            rc, out, err = await _run_proxy_script("regen-selfsigned")
+            if rc != 0:
+                raise HTTPException(status_code=500, detail=_extract_ssl_error_detail(out, err, "Failed to regenerate self-signed SSL"))
+            restart_required = _needs_restart(out, include_uvicorn_ssl=True)
+            if restart_required:
+                _schedule_panel_restart()
+            return {
+                "status": "ok",
+                "message": "Self-signed certificate regenerated and applied.",
+                "ssl": _parse_panel_ssl_info(),
+                "restart_required": restart_required,
+            }
 
-    elif action == "letsencrypt":
-        domain = str(payload.get("domain", "")).strip().lower()
-        email = str(payload.get("email", "")).strip().lower()
-        if re.match(r"^\d+\.\d+\.\d+\.\d+$", domain):
-            raise HTTPException(status_code=400, detail="Let's Encrypt does not issue certificates for raw IP addresses")
-        if not domain or not re.match(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z]{2,}$", domain):
-            raise HTTPException(status_code=400, detail="A valid public domain name is required for Let's Encrypt")
-        if email:
-            if not re.match(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$", email):
-                raise HTTPException(status_code=400, detail="A valid notification email address is required")
-            email_domain = email.rsplit("@", 1)[1]
-            reserved_suffixes = (".local", ".localhost", ".internal", ".lan", ".home", ".corp", ".invalid", ".test", ".example")
-            if email_domain in ("localhost", "example.com", "example.org", "example.net") or email_domain.endswith(reserved_suffixes):
-                email = ""
+        elif action == "custom":
+            cert_pem = str(payload.get("cert_pem", "")).strip()
+            key_pem = str(payload.get("key_pem", "")).strip()
+            if "BEGIN CERTIFICATE" not in cert_pem or "PRIVATE KEY" not in key_pem:
+                raise HTTPException(status_code=400, detail="Valid PEM certificate and private key are required")
 
-        try:
-            le_args = ["issue-le", domain] + ([email] if email else [])
-            rc, out, err = await _run_proxy_script(*le_args, timeout=180)
-        except subprocess.TimeoutExpired:
-            raise HTTPException(status_code=408, detail="Let's Encrypt issuance timed out. Verify port 80 and DNS connectivity.")
+            tmp_crt = f"/tmp/pp_custom_crt_{int(time.time())}.pem"
+            tmp_key = f"/tmp/pp_custom_key_{int(time.time())}.pem"
+            try:
+                with open(tmp_crt, "w", encoding="utf-8") as f:
+                    f.write(cert_pem + "\n")
+                with open(tmp_key, "w", encoding="utf-8") as f:
+                    f.write(key_pem + "\n")
+                os.chmod(tmp_crt, 0o600)
+                os.chmod(tmp_key, 0o600)
 
-        if rc != 0:
-            detail = _extract_ssl_error_detail(out, err, "Let's Encrypt issuance failed")
-            raise HTTPException(status_code=400, detail=f"Let's Encrypt failed: {detail}")
+                chk = await asyncio.to_thread(
+                    subprocess.run,
+                    ["openssl", "x509", "-in", tmp_crt, "-noout"],
+                    capture_output=True,
+                    text=True,
+                )
+                if chk.returncode != 0:
+                    raise HTTPException(status_code=400, detail="Invalid X.509 certificate PEM")
 
-        await _set_system_settings_kv({
-            "panel_domain": domain,
-            "panel_ssl_enabled": "true",
-            "panel_ssl_type": "letsencrypt",
-        })
-        restart_required = _needs_restart(out, include_uvicorn_ssl=True)
-        if restart_required:
-            _schedule_panel_restart()
-        return {
-            "status": "ok",
-            "message": f"Let's Encrypt SSL installed for {domain}.",
-            "panel_domain": domain,
-            "ssl": _parse_panel_ssl_info(),
-            "restart_required": restart_required,
-        }
+                rc, out, err = await _run_proxy_script("install-custom", tmp_crt, tmp_key)
+                if rc != 0:
+                    raise HTTPException(status_code=400, detail=_extract_ssl_error_detail(out, err, "Custom SSL installation failed"))
+            finally:
+                for p in (tmp_crt, tmp_key):
+                    if os.path.exists(p):
+                        os.remove(p)
 
-    raise HTTPException(status_code=400, detail="Unknown SSL action")
+            await _set_system_settings_kv({"panel_ssl_enabled": "true", "panel_ssl_type": "custom"})
+            restart_required = _needs_restart(out, include_uvicorn_ssl=True)
+            if restart_required:
+                _schedule_panel_restart()
+            return {
+                "status": "ok",
+                "message": "Custom SSL certificate installed for Panel.",
+                "ssl": _parse_panel_ssl_info(),
+                "restart_required": restart_required,
+            }
+
+        elif action == "letsencrypt":
+            domain = str(payload.get("domain", "")).strip().lower()
+            email = str(payload.get("email", "")).strip().lower()
+            if re.match(r"^\d+\.\d+\.\d+\.\d+$", domain):
+                raise HTTPException(status_code=400, detail="Let's Encrypt does not issue certificates for raw IP addresses")
+            if not domain or not re.match(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z]{2,}$", domain):
+                raise HTTPException(status_code=400, detail="A valid public domain name is required for Let's Encrypt")
+            if email:
+                if not re.match(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$", email):
+                    raise HTTPException(status_code=400, detail="A valid notification email address is required")
+                email_domain = email.rsplit("@", 1)[1]
+                reserved_suffixes = (".local", ".localhost", ".internal", ".lan", ".home", ".corp", ".invalid", ".test", ".example")
+                if email_domain in ("localhost", "example.com", "example.org", "example.net") or email_domain.endswith(reserved_suffixes):
+                    email = ""
+
+            try:
+                le_args = ["issue-le", domain] + ([email] if email else [])
+                rc, out, err = await _run_proxy_script(*le_args, timeout=180)
+            except subprocess.TimeoutExpired:
+                raise HTTPException(status_code=408, detail="Let's Encrypt issuance timed out. Verify port 80 and DNS connectivity.")
+
+            if rc != 0:
+                detail = _extract_ssl_error_detail(out, err, "Let's Encrypt issuance failed")
+                raise HTTPException(status_code=400, detail=f"Let's Encrypt failed: {detail}")
+
+            await _set_system_settings_kv({
+                "panel_domain": domain,
+                "panel_ssl_enabled": "true",
+                "panel_ssl_type": "letsencrypt",
+            })
+            restart_required = _needs_restart(out, include_uvicorn_ssl=True)
+            if restart_required:
+                _schedule_panel_restart()
+            return {
+                "status": "ok",
+                "message": f"Let's Encrypt SSL installed for {domain}.",
+                "panel_domain": domain,
+                "ssl": _parse_panel_ssl_info(),
+                "restart_required": restart_required,
+            }
+
+        raise HTTPException(status_code=400, detail="Unknown SSL action")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Panel SSL action '%s' failed", action)
+        raise HTTPException(status_code=500, detail=f"Panel SSL error ({type(exc).__name__}): {exc}")
 
 
 @router.post("/admin-settings/sync-time")

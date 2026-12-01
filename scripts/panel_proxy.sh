@@ -157,10 +157,11 @@ stop_panel_nginx() {
 }
 
 nginx_has_http3() {
-    local bin
+    local bin v_out
     bin=$(command -v nginx || echo "")
     [ -x "$bin" ] || return 1
-    "$bin" -V 2>&1 | grep -q "http_v3_module"
+    v_out=$("$bin" -V 2>&1 || true)
+    [[ "$v_out" == *"http_v3_module"* ]]
 }
 
 detect_nginx_user() {
@@ -554,6 +555,10 @@ PY_OLS_ACME
     local target_docroot=""
     target_docroot=$(printf '%s\n' "$result" | awk -F: '/^(EXISTING_DOCROOT|ACME_DOCROOT):/{sub(/^[^:]+:/,""); print; exit}')
     [ -n "$target_docroot" ] || target_docroot="$acme_webroot"
+
+    if id lsadm &>/dev/null && [ -d /usr/local/lsws/conf/vhosts/presspanel_acme ]; then
+        chown -R lsadm:lsadm /usr/local/lsws/conf/vhosts/presspanel_acme 2>/dev/null || true
+    fi
 
     /usr/local/lsws/bin/lswsctrl reload >/dev/null 2>&1 || systemctl reload lsws >/dev/null 2>&1 || systemctl reload lshttpd >/dev/null 2>&1 || true
     sleep 1
