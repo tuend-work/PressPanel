@@ -5,12 +5,6 @@
      @drop.prevent="handleDropUpload($event)"
      class="relative space-y-4 max-w-7xl mx-auto font-sans text-xs pb-10">
 
-    <ui-page-header
-        title="Trình quản lý tệp tin"
-        description="Duyệt thư mục, chỉnh sửa mã nguồn, nén/giải nén và phân quyền an toàn trên máy chủ."
-        icon="folder-open">
-    </ui-page-header>
-
     <!-- DRAG & DROP OVERLAY -->
     <div v-if="isDraggingFiles"
          class="fixed inset-0 z-modal bg-blue-950/70 backdrop-blur-sm border-4 border-dashed border-blue-400 flex items-center justify-center pointer-events-none">

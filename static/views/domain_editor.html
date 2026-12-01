@@ -1,20 +1,14 @@
                 <!-- VIEW: TRANG CHỈNH SỬA WEB APPLICATION (MODIFY WEB APP - WHM STYLE) -->
                 <div v-if="currentTab === 'domain_editor'" class="space-y-4 max-w-7xl mx-auto pb-12">
-                    <!-- UNIFIED PAGE HEADER -->
-                    <div class="ui-page-header">
-                        <div class="ui-page-header-left">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex items-center gap-2 min-w-0">
                             <button type="button" @click="closeDomainEditor" class="ui-btn ui-btn-outline ui-btn-sm">
                                 <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
                                 <span>Quay lại</span>
                             </button>
-                            <div class="min-w-0">
-                                <h1 class="ui-h1 truncate">
-                                    Modify Web Application: <span class="text-primary font-mono">{{ selectedEditDomain?.domain_name }}</span>
-                                </h1>
-                                <p class="ui-page-desc">Chỉnh sửa PHP, Website Plan, giới hạn tài nguyên riêng &amp; quyền SSH</p>
-                            </div>
+                            <span class="ui-badge ui-badge-info font-mono truncate">{{ selectedEditDomain?.domain_name }}</span>
                         </div>
-                        <div class="ui-page-header-actions">
+                        <div class="flex items-center gap-2">
                             <button type="button" @click="closeDomainEditor" class="ui-btn ui-btn-outline ui-btn-sm">Hủy</button>
                             <button type="button" @click="handleSaveDomainEdit" :disabled="savingDomainEdit" class="ui-btn ui-btn-primary ui-btn-sm">
                                 {{ savingDomainEdit ? 'Đang Lưu...' : 'Lưu Modify Web App' }}

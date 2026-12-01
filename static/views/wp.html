@@ -1,30 +1,14 @@
 <div v-if="currentTab === 'wp' || (currentTab === 'domains' && domainCategoryFilter === 'wordpress')" class="space-y-4 max-w-7xl mx-auto pb-12">
-    <!-- UNIFIED PAGE HEADER -->
-    <div class="ui-page-header">
-        <div class="ui-page-header-left">
-            <span class="ui-page-icon">
-                <i data-lucide="layers" class="w-4 h-4" stroke-width="1.75"></i>
-            </span>
-            <div class="min-w-0">
-                <div class="flex items-center gap-2 flex-wrap">
-                    <h1 class="ui-h1 truncate">WordPress Manager</h1>
-                    <span class="ui-badge ui-badge-info font-mono">PressPanel Engine</span>
-                </div>
-                <p class="ui-page-desc">1-Click Magic Login SSO, Direct ZIP Reinstall, Lockdown bất biến &amp; WPC Optimize MU-Plugins</p>
-            </div>
-        </div>
-
-        <div v-if="currentUser.role === 'admin'" class="ui-page-header-actions">
-            <div class="flex items-center gap-1 bg-surface-subtle p-1 rounded-lg border border-default">
-                <button type="button" @click="wpMainTab = 'sites'" :class="['px-3 py-1 text-xs font-semibold rounded-md transition flex items-center gap-1.5', wpMainTab === 'sites' ? 'bg-primary text-white shadow-sm' : 'text-sub hover:text-main']">
-                    <i data-lucide="globe" class="w-3.5 h-3.5"></i>
-                    <span>Tất cả Website ({{ wpInstances.length }})</span>
-                </button>
-                <button type="button" @click="openGlobalPluginsTab()" :class="['px-3 py-1 text-xs font-semibold rounded-md transition flex items-center gap-1.5', wpMainTab === 'global_plugins' ? 'bg-primary text-white shadow-sm' : 'text-sub hover:text-main']">
-                    <i data-lucide="plug" class="w-3.5 h-3.5"></i>
-                    <span>Plugins Toàn Server</span>
-                </button>
-            </div>
+    <div v-if="currentUser.role === 'admin'" class="flex items-center justify-end">
+        <div class="flex items-center gap-1 bg-surface-subtle p-1 rounded-lg border border-default">
+            <button type="button" @click="wpMainTab = 'sites'" :class="['px-3 py-1 text-xs font-semibold rounded-md transition flex items-center gap-1.5', wpMainTab === 'sites' ? 'bg-primary text-white shadow-sm' : 'text-sub hover:text-main']">
+                <i data-lucide="globe" class="w-3.5 h-3.5"></i>
+                <span>Tất cả Website ({{ wpInstances.length }})</span>
+            </button>
+            <button type="button" @click="openGlobalPluginsTab()" :class="['px-3 py-1 text-xs font-semibold rounded-md transition flex items-center gap-1.5', wpMainTab === 'global_plugins' ? 'bg-primary text-white shadow-sm' : 'text-sub hover:text-main']">
+                <i data-lucide="plug" class="w-3.5 h-3.5"></i>
+                <span>Plugins Toàn Server</span>
+            </button>
         </div>
     </div>
 

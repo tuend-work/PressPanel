@@ -1,20 +1,14 @@
                 <!-- VIEW: TRANG CHỈNH SỬA HOSTING USER (MODIFY USER - WHM STYLE) -->
                 <div v-if="currentTab === 'user_editor'" class="space-y-4 max-w-7xl mx-auto pb-12">
-                    <!-- UNIFIED PAGE HEADER -->
-                    <div class="ui-page-header">
-                        <div class="ui-page-header-left">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex items-center gap-2 min-w-0">
                             <button type="button" @click="closeUserEditor" class="ui-btn ui-btn-outline ui-btn-sm">
                                 <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
                                 <span>Quay lại</span>
                             </button>
-                            <div class="min-w-0">
-                                <h1 class="ui-h1 truncate">
-                                    Modify User: <span class="text-primary font-mono">@{{ editingCustomer.username }}</span>
-                                </h1>
-                                <p class="ui-page-desc">Chỉnh sửa thông tin tài khoản, giới hạn tài nguyên &amp; MySQL Resource Controller</p>
-                            </div>
+                            <span class="ui-badge ui-badge-info font-mono truncate">@{{ editingCustomer.username }}</span>
                         </div>
-                        <div class="ui-page-header-actions">
+                        <div class="flex items-center gap-2">
                             <button type="button" @click="closeUserEditor" class="ui-btn ui-btn-outline ui-btn-sm">Hủy</button>
                             <button type="button" @click="handleSaveCustomerEdit" :disabled="savingCustomerEdit" class="ui-btn ui-btn-primary ui-btn-sm">
                                 {{ savingCustomerEdit ? 'Đang Lưu...' : 'Lưu Modify User' }}

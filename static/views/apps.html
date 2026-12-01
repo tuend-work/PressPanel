@@ -1,27 +1,4 @@
                     <div v-if="currentTab === 'apps'" class="space-y-4 max-w-7xl mx-auto">
-                        <!-- UNIFIED PAGE HEADER -->
-                        <div class="ui-page-header">
-                            <div class="ui-page-header-left">
-                                <span class="ui-page-icon">
-                                    <i data-lucide="store" class="w-4 h-4" stroke-width="1.75"></i>
-                                </span>
-                                <div class="min-w-0">
-                                    <h1 class="ui-h1 truncate">Kho Ứng Dụng (App Store)</h1>
-                                    <p class="ui-page-desc">Quản lý và triển khai các dịch vụ máy chủ, cơ sở dữ liệu, PHP runtimes và công cụ hệ thống</p>
-                                </div>
-                            </div>
-                            <div class="ui-page-header-actions text-xs">
-                                <button @click="appsCategory = 'installed'"
-                                    class="ui-btn ui-btn-secondary ui-btn-sm"
-                                    title="Bấm để lọc nhanh ứng dụng đã cài đặt">
-                                    Đã cài: <b class="text-emerald-500 font-bold">{{ installedAppsCount }}</b> / {{ appsList.length }} ứng dụng
-                                </button>
-                                <button @click="fetchAppsList" class="ui-btn ui-btn-outline ui-btn-sm" title="Làm mới trạng thái">
-                                    <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
-                                </button>
-                            </div>
-                        </div>
-
                         <!-- Filter Tabs & Quick Search -->
                         <div class="flex flex-wrap items-center justify-between gap-3 border-b border-default pb-3 text-xs">
                             <div class="flex flex-wrap gap-1.5">
@@ -50,10 +27,15 @@
                                     Tools
                                 </button>
                             </div>
-                            <div class="relative w-full sm:w-64">
-                                <input type="text" v-model="appsSearchQuery" placeholder="Tìm ứng dụng, phiên bản..."
-                                    class="w-full pl-8 pr-3 py-1.5 rounded-lg bg-surface-subtle border border-default text-slate-200 placeholder-slate-500 text-xs focus:outline-none focus:border-blue-500">
-                                <i data-lucide="search" class="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-500"></i>
+                            <div class="flex items-center gap-2 w-full sm:w-auto">
+                                <div class="relative flex-1 sm:w-64">
+                                    <input type="text" v-model="appsSearchQuery" placeholder="Tìm ứng dụng, phiên bản..."
+                                        class="w-full pl-8 pr-3 py-1.5 rounded-lg bg-surface-subtle border border-default text-slate-200 placeholder-slate-500 text-xs focus:outline-none focus:border-blue-500">
+                                    <i data-lucide="search" class="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-500"></i>
+                                </div>
+                                <button @click="fetchAppsList" class="ui-btn ui-btn-outline ui-btn-sm shrink-0" title="Làm mới trạng thái">
+                                    <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                                </button>
                             </div>
                         </div>
 

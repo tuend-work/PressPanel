@@ -1,22 +1,7 @@
 <div v-if="currentTab === 'crons'" class="space-y-4 max-w-7xl mx-auto">
-    <!-- UNIFIED PAGE HEADER -->
-    <div class="ui-page-header">
-        <div class="ui-page-header-left">
-            <span class="ui-page-icon">
-                <i data-lucide="clock" class="w-4 h-4" stroke-width="1.75"></i>
-            </span>
-            <div class="min-w-0">
-                <div class="flex items-center gap-2 flex-wrap">
-                    <h1 class="ui-h1 truncate">Quản Lý Cronjob (Lập Lịch Tác Vụ)</h1>
-                    <span class="ui-badge ui-badge-neutral font-mono">{{ cronJobs.length }} Tác vụ</span>
-                </div>
-                <p class="ui-page-desc">
-                    Tự động hóa chạy lệnh WP-Cron, PHP CLI hoặc Shell Script trong môi trường Cage cách ly an toàn theo từng Web User.
-                </p>
-            </div>
-        </div>
-
-        <div class="ui-page-header-actions">
+    <!-- Toolbar Filters & Search -->
+    <div class="flex flex-wrap items-center justify-between gap-3 p-3 rounded-2xl bg-slate-900/60 border border-slate-800/80 shadow-sm text-xs">
+        <div class="flex flex-wrap items-center gap-2">
             <button @click="openAddCronModal()" class="ui-btn ui-btn-primary ui-btn-sm">
                 <i data-lucide="plus" class="w-4 h-4"></i>
                 <span>Thêm Cronjob Mới</span>
@@ -24,13 +9,6 @@
             <button @click="fetchCronJobs()" class="ui-btn ui-btn-outline ui-btn-sm" title="Làm mới danh sách">
                 <i data-lucide="refresh-cw" class="w-3.5 h-3.5" :class="{'animate-spin': loadingCrons}"></i>
             </button>
-        </div>
-    </div>
-
-    <!-- Toolbar Filters & Search -->
-    <div class="flex flex-wrap items-center justify-between gap-3 p-3 rounded-2xl bg-slate-900/60 border border-slate-800/80 shadow-sm text-xs">
-        <div class="flex items-center gap-2">
-            <span class="text-slate-400 font-medium">Lọc trạng thái:</span>
             <select v-model="cronFilterStatus"
                 class="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-700/60 text-slate-300 dark:text-slate-200 focus:outline-none font-medium">
                 <option value="all">Tất cả ({{ cronJobs.length }})</option>

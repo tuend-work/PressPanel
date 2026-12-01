@@ -1,20 +1,14 @@
                 <!-- VIEW: TRANG TẠO / CHỈNH SỬA GÓI DỊCH VỤ (SERVICE PLAN EDITOR - WHM STYLE) -->
                 <div v-if="currentTab === 'plan_editor'" class="space-y-4 max-w-7xl mx-auto pb-12">
-                    <!-- UNIFIED PAGE HEADER -->
-                    <div class="ui-page-header">
-                        <div class="ui-page-header-left">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex items-center gap-2 min-w-0">
                             <button type="button" @click="closePlanEditor" class="ui-btn ui-btn-outline ui-btn-sm">
                                 <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
                                 <span>Quay lại</span>
                             </button>
-                            <div class="min-w-0">
-                                <h1 class="ui-h1 truncate">
-                                    {{ planEditorMode === 'edit' ? 'Chỉnh sửa Gói: ' + (editPlanForm.name || '') : 'Tạo Gói Dịch Vụ Mới' }}
-                                </h1>
-                                <p class="ui-page-desc">Cấu hình tài nguyên theo từng nhóm (chọn giá trị cụ thể hoặc Unlimited)</p>
-                            </div>
+                            <span class="ui-badge ui-badge-info font-mono truncate">{{ planEditorMode === 'edit' ? (editPlanForm.name || '') : 'Gói dịch vụ mới' }}</span>
                         </div>
-                        <div class="ui-page-header-actions">
+                        <div class="flex items-center gap-2">
                             <button type="button" @click="closePlanEditor" class="ui-btn ui-btn-outline ui-btn-sm">Hủy</button>
                             <button type="button" @click="planEditorMode === 'edit' ? handleUpdatePlan() : handleAddPlan()"
                                 :disabled="creatingPlan || updatingPlan" class="ui-btn ui-btn-primary ui-btn-sm">

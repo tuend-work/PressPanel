@@ -1,10 +1,4 @@
 <div v-if="['resellers', 'seo', 'tools_settings', 'laravel', 'nodejs'].includes(currentTab)" class="space-y-6 max-w-7xl mx-auto">
-    <ui-page-header
-        :title="currentTab.replace('_', ' ').toUpperCase()"
-        description="Mô đun quản trị đồng bộ theo chuẩn hệ thống PressPanel."
-        icon="layers">
-    </ui-page-header>
-
     <ui-empty-state
         icon="zap"
         :title="currentTab.replace('_', ' ')"

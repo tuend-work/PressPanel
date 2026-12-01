@@ -1,27 +1,5 @@
                     <!-- View: Backups & Restore (JetBackup-style 6-Tab Architecture) -->
                     <div v-if="currentTab === 'backups'" class="space-y-4 max-w-7xl mx-auto">
-                        <!-- UNIFIED PAGE HEADER -->
-                        <div class="ui-page-header">
-                            <div class="ui-page-header-left">
-                                <span class="ui-page-icon">
-                                    <i data-lucide="archive" class="w-4 h-4" stroke-width="1.75"></i>
-                                </span>
-                                <div class="min-w-0">
-                                    <h1 class="ui-h1 truncate">Sao Lưu &amp; Khôi Phục (Backups &amp; Restore)</h1>
-                                    <p class="ui-page-desc">
-                                        <span v-if="isWebUser">Quản lý bản sao lưu của website <b>{{ currentUser.domain_name }}</b>, khôi phục từng phần và theo dõi tiến trình.</span>
-                                        <span v-else>Quản lý Accounts, đa Destination (Rclone: S3/R2/FTP/SFTP/Google Drive), Backup Jobs, Queue 2 cấp, Logs &amp; cgroupv2 Settings.</span>
-                                    </p>
-                                </div>
-                            </div>
-                            <div class="ui-page-header-actions">
-                                <button @click="refreshCurrentBackupTab" class="ui-btn ui-btn-outline ui-btn-sm" title="Làm mới dữ liệu">
-                                    <i data-lucide="refresh-cw" :class="{'animate-spin': loadingAccounts || loadingDestinations || loadingSchedules || loadingQueue || loadingBackupLogs}" class="w-3.5 h-3.5"></i>
-                                    <span>Làm mới</span>
-                                </button>
-                            </div>
-                        </div>
-
                         <!-- Sub Navigation 6 Tabs -->
                         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-default pb-2.5 text-xs">
                             <div class="flex flex-wrap gap-1.5">
@@ -54,6 +32,10 @@
                                     <span>⚙️ Settings</span>
                                 </button>
                             </div>
+                            <button @click="refreshCurrentBackupTab" class="ui-btn ui-btn-outline ui-btn-sm shrink-0" title="Làm mới dữ liệu">
+                                <i data-lucide="refresh-cw" :class="{'animate-spin': loadingAccounts || loadingDestinations || loadingSchedules || loadingQueue || loadingBackupLogs}" class="w-3.5 h-3.5"></i>
+                                <span>Làm mới</span>
+                            </button>
                         </div>
 
                         <!-- ========================================== -->

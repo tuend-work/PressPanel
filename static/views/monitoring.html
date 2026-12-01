@@ -1,85 +1,64 @@
 <div v-if="currentTab === 'monitoring'" class="space-y-4 max-w-7xl mx-auto">
-    <!-- 1. UNIFIED PAGE HEADER -->
-    <div class="ui-page-header">
-        <div class="ui-page-header-left">
-            <span class="ui-page-icon">
-                <i data-lucide="activity" class="w-4 h-4" stroke-width="1.75"></i>
-            </span>
-            <div class="min-w-0">
-                <div class="flex items-center gap-2 flex-wrap">
-                    <h1 class="ui-h1 truncate">Resource Monitor &amp; Analytics</h1>
-                    <span class="ui-badge font-mono uppercase"
-                        :class="currentUser.role === 'admin' ? 'ui-badge-info' : (isWebUser ? 'ui-badge-success' : 'ui-badge-info')">
-                        {{ currentUser.role === 'admin' ? 'Admin Full Scope' : (isWebUser ? 'Website Isolated Scope' : 'Hosting Scope') }}
-                    </span>
-                </div>
-                <p class="ui-page-desc">
-                    Theo dõi mức tiêu thụ CPU, RAM, Disk và lưu lượng IP truy cập theo thời gian thực.
-                </p>
-            </div>
+    <!-- Filter Controls -->
+    <div class="flex flex-wrap items-center justify-end gap-2">
+        <!-- 1. Dropdown Lọc Target (User / Website theo quyền RBAC) -->
+        <div class="relative flex-1 sm:flex-initial">
+            <select v-model="selectedMonitorTarget" @change="fetchResourceMonitorData"
+                class="ui-select ui-select-sm w-full sm:w-auto font-mono">
+                <option v-if="currentUser.role === 'admin'" value="server">Toàn bộ Máy Chủ (Server-wide)</option>
+                
+                <!-- Nhóm Users (Chỉ Admin) -->
+                <optgroup v-if="currentUser.role === 'admin' && monitorData?.filters?.users?.length" label="--- Theo Từng User ---">
+                    <option v-for="u in monitorData.filters.users" :key="'u_' + u.id" :value="'user_' + u.id">
+                        User: {{ u.username }} ({{ u.role }})
+                    </option>
+                </optgroup>
+
+                <!-- Nhóm Websites (Admin hoặc Hosting User) -->
+                <optgroup v-if="monitorData?.filters?.domains?.length" :label="isWebUser ? '--- Website của bạn ---' : '--- Theo Từng Website ---'">
+                    <option v-for="d in monitorData.filters.domains" :key="'d_' + d.id" :value="'domain_' + d.id">
+                        {{ d.domain_name }}
+                    </option>
+                </optgroup>
+            </select>
         </div>
 
-        <!-- Filter Controls -->
-        <div class="ui-page-header-actions w-full lg:w-auto">
-            <!-- 1. Dropdown Lọc Target (User / Website theo quyền RBAC) -->
-            <div class="relative flex-1 sm:flex-initial">
-                <select v-model="selectedMonitorTarget" @change="fetchResourceMonitorData"
-                    class="ui-select ui-select-sm w-full sm:w-auto font-mono">
-                    <option v-if="currentUser.role === 'admin'" value="server">🖥️ Toàn bộ Máy Chủ (Server-wide)</option>
-                    
-                    <!-- Nhóm Users (Chỉ Admin) -->
-                    <optgroup v-if="currentUser.role === 'admin' && monitorData?.filters?.users?.length" label="--- Theo Từng User ---">
-                        <option v-for="u in monitorData.filters.users" :key="'u_' + u.id" :value="'user_' + u.id">
-                            👤 User: {{ u.username }} ({{ u.role }})
-                        </option>
-                    </optgroup>
-
-                    <!-- Nhóm Websites (Admin hoặc Hosting User) -->
-                    <optgroup v-if="monitorData?.filters?.domains?.length" :label="isWebUser ? '--- Website của bạn ---' : '--- Theo Từng Website ---'">
-                        <option v-for="d in monitorData.filters.domains" :key="'d_' + d.id" :value="'domain_' + d.id">
-                            🌐 {{ d.domain_name }}
-                        </option>
-                    </optgroup>
-                </select>
+        <!-- 2. Chu kỳ biểu đồ (Selectbox gọn gàng) -->
+        <div class="relative flex items-center">
+            <div class="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-primary">
+                <i data-lucide="clock" class="w-3.5 h-3.5"></i>
             </div>
-
-            <!-- 2. Chu kỳ biểu đồ (Selectbox gọn gàng) -->
-            <div class="relative flex items-center">
-                <div class="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-primary">
-                    <i data-lucide="clock" class="w-3.5 h-3.5"></i>
-                </div>
-                <select v-model="monitorTimeRange" @change="fetchResourceMonitorData"
-                    class="ui-select ui-select-sm pl-7 pr-8 w-auto font-semibold cursor-pointer"
-                    title="Chọn chu kỳ thời gian hiển thị">
-                    <option value="1m">1 Phút</option>
-                    <option value="15m">15 Phút</option>
-                    <option value="30m">30 Phút (Mặc định)</option>
-                    <option value="1h">1 Giờ</option>
-                    <option value="24h">24 Giờ</option>
-                    <option value="7d">7 Ngày</option>
-                    <option value="14d">14 Ngày</option>
-                    <option value="30d">30 Ngày</option>
-                    <option value="60d">60 Ngày</option>
-                    <option value="90d">90 Ngày</option>
-                </select>
-            </div>
-
-            <!-- 3. Nút Cấu hình Lưu Trữ Lịch Sử DB -->
-            <button v-if="currentUser.role === 'admin'" @click="openMetricsSettingsModal"
-                class="ui-btn ui-btn-outline ui-btn-sm"
-                title="Cấu hình lưu trữ lịch sử chi tiết từng phút vào Database SQLite">
-                <i data-lucide="database" class="w-3.5 h-3.5"></i>
-                <span class="hidden sm:inline">Cấu hình DB</span>
-            </button>
-
-            <!-- 4. Nút Refresh -->
-            <button @click="fetchResourceMonitorData" :disabled="loadingMonitor"
-                class="ui-btn ui-btn-outline ui-btn-sm"
-                title="Làm mới dữ liệu">
-                <i data-lucide="refresh-cw" class="w-3.5 h-3.5" :class="loadingMonitor ? 'animate-spin text-primary' : ''"></i>
-                <span class="hidden sm:inline">Làm mới</span>
-            </button>
+            <select v-model="monitorTimeRange" @change="fetchResourceMonitorData"
+                class="ui-select ui-select-sm pl-7 pr-8 w-auto font-semibold cursor-pointer"
+                title="Chọn chu kỳ thời gian hiển thị">
+                <option value="1m">1 Phút</option>
+                <option value="15m">15 Phút</option>
+                <option value="30m">30 Phút (Mặc định)</option>
+                <option value="1h">1 Giờ</option>
+                <option value="24h">24 Giờ</option>
+                <option value="7d">7 Ngày</option>
+                <option value="14d">14 Ngày</option>
+                <option value="30d">30 Ngày</option>
+                <option value="60d">60 Ngày</option>
+                <option value="90d">90 Ngày</option>
+            </select>
         </div>
+
+        <!-- 3. Nút Cấu hình Lưu Trữ Lịch Sử DB -->
+        <button v-if="currentUser.role === 'admin'" @click="openMetricsSettingsModal"
+            class="ui-btn ui-btn-outline ui-btn-sm"
+            title="Cấu hình lưu trữ lịch sử chi tiết từng phút vào Database SQLite">
+            <i data-lucide="database" class="w-3.5 h-3.5"></i>
+            <span class="hidden sm:inline">Cấu hình DB</span>
+        </button>
+
+        <!-- 4. Nút Refresh -->
+        <button @click="fetchResourceMonitorData" :disabled="loadingMonitor"
+            class="ui-btn ui-btn-outline ui-btn-sm"
+            title="Làm mới dữ liệu">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5" :class="loadingMonitor ? 'animate-spin text-primary' : ''"></i>
+            <span class="hidden sm:inline">Làm mới</span>
+        </button>
     </div>
 
     <!-- 2. 4 THẺ TÀI NGUYÊN TỔNG QUAN (CARDS) -->
