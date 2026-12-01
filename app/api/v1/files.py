@@ -108,6 +108,56 @@ def check_is_dir_privileged(path: str) -> bool:
     return False
 
 
+def check_exists_privileged(path: str) -> bool:
+    try:
+        if os.path.exists(path) or os.path.islink(path):
+            return True
+    except Exception:
+        pass
+    if platform.system() == "Linux":
+        try:
+            res = subprocess.run(["sudo", "test", "-e", path, "-o", "-L", path], check=False)
+            if res.returncode == 0:
+                return True
+        except Exception:
+            pass
+    return False
+
+
+def check_is_symlink_privileged(path: str) -> bool:
+    try:
+        if os.path.islink(path):
+            return True
+    except Exception:
+        pass
+    if platform.system() == "Linux":
+        try:
+            res = subprocess.run(["sudo", "test", "-L", path], check=False)
+            if res.returncode == 0:
+                return True
+        except Exception:
+            pass
+    return False
+
+
+def _mode_str_to_octal(mode_str: str) -> str:
+    """Chuyển chuỗi quyền 'drwxr-xr-x' từ ls -la thành 3 chữ số octal (vd '755')."""
+    if not mode_str or len(mode_str) < 10:
+        return "755" if (mode_str or "").startswith("d") else "644"
+    perms = mode_str[1:10]
+    digits = []
+    for i in range(0, 9, 3):
+        val = 0
+        if perms[i] == "r":
+            val += 4
+        if perms[i + 1] == "w":
+            val += 2
+        if perms[i + 2] in ("x", "s", "t"):
+            val += 1
+        digits.append(str(val))
+    return "".join(digits)
+
+
 def _validate_single_name(name: str, label: str = "Tên mục") -> str:
     """Đảm bảo tên file/folder đơn lẻ không chứa path traversal hay ký tự nguy hiểm."""
     clean = (name or "").strip()
@@ -221,25 +271,34 @@ def resolve_safe_subitem(work_dir: str, rel_name: str, base_dir: str) -> str:
 
 
 def sync_owner(path: str):
-    """Đồng bộ owner:group chuẩn xác với user sở hữu thư mục /home/<user>."""
+    """Đồng bộ owner:group chuẩn xác với user sở hữu thư mục /home/<user> hoặc thư mục cha."""
     try:
         m = re.match(r"^/home/([^/]+)", os.path.abspath(path))
         if m:
             u = m.group(1)
             subprocess.run(["sudo", "chown", "-R", f"{u}:{u}", path], check=False)
         else:
-            parent = os.path.dirname(path) if not os.path.isdir(path) else os.path.dirname(path.rstrip("/\\"))
-            if os.path.exists(parent):
-                st = os.stat(parent)
-                subprocess.run(["sudo", "chown", "-R", f"{st.st_uid}:{st.st_gid}", path], check=False)
+            parent = os.path.dirname(path.rstrip("/\\")) or "/"
+            if check_exists_privileged(parent):
+                try:
+                    st = os.stat(parent)
+                    subprocess.run(["sudo", "chown", "-R", f"{st.st_uid}:{st.st_gid}", path], check=False)
+                except Exception:
+                    if platform.system() == "Linux":
+                        p_st = subprocess.run(
+                            ["sudo", "stat", "-c", "%u:%g", parent],
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False,
+                        )
+                        if p_st.returncode == 0 and ":" in (p_st.stdout or ""):
+                            subprocess.run(["sudo", "chown", "-R", p_st.stdout.strip(), path], check=False)
     except Exception:
         pass
 
 
 def get_recycle_bin_dir(base_dir: str) -> str:
-    """Tạo/lấy thư mục .recycle_bin bên trong base_dir của user (nếu admin ở /home thì không dùng chung)."""
+    """Tạo/lấy thư mục .recycle_bin bên trong base_dir của user (nếu admin ở / hoặc /home thì dùng thư mục riêng)."""
     real_base = os.path.realpath(base_dir)
-    if real_base == "/home":
+    if real_base in ("/", "/home"):
         r_dir = "/tmp/presspanel_admin_recycle_bin"
     else:
         r_dir = os.path.join(real_base, ".recycle_bin")
@@ -411,6 +470,8 @@ async def list_files(
     include_subdir: bool = Query(False, description="Tìm đệ quy thư mục con"),
     current_user: dict = Depends(get_current_user),
 ):
+    is_admin = current_user.get("role") == "admin"
+    resp_target_user = (target_user or "") if is_admin else (target_user or current_user["username"])
     base_dir, target_dir = await resolve_base_and_target(current_user, target_user, path)
     if not os.path.exists(target_dir) and not check_is_dir_privileged(target_dir):
         if path == "":
@@ -424,7 +485,7 @@ async def list_files(
                 "current_path": path,
                 "absolute_path": target_dir,
                 "base_dir": base_dir,
-                "target_user": target_user or current_user["username"],
+                "target_user": resp_target_user,
             }
 
     # Search across subdirectories
@@ -433,6 +494,52 @@ async def list_files(
         matched_items = []
         max_results = 200
         count = 0
+        if platform.system() == "Linux" and is_admin and not os.access(target_dir, os.R_OK):
+            try:
+                f_proc = subprocess.run(
+                    ["sudo", "find", target_dir, "-maxdepth", "6", "-iname", f"*{q}*"],
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=15, check=False,
+                )
+                for line in (f_proc.stdout or "").splitlines():
+                    full_p = line.strip()
+                    if not full_p or full_p == target_dir:
+                        continue
+                    rel_p = os.path.relpath(full_p, target_dir).replace("\\", "/")
+                    if any(seg in SKIP_WALK_DIRS for seg in rel_p.split("/")):
+                        continue
+                    is_d = check_is_dir_privileged(full_p)
+                    low = full_p.lower()
+                    ext = os.path.splitext(low)[1]
+                    matched_items.append({
+                        "name": rel_p,
+                        "is_dir": is_d,
+                        "is_symlink": check_is_symlink_privileged(full_p),
+                        "link_target": "",
+                        "symlink_safe": True,
+                        "size": 0,
+                        "size_formatted": None if is_d else "0 B",
+                        "modified": int(time.time()),
+                        "mode": "755" if is_d else "644",
+                        "owner": "root",
+                        "pmsn_owner": ("755" if is_d else "644") + " / root",
+                        "protected": _is_protected_item(os.path.basename(full_p), os.path.dirname(rel_p)),
+                        "is_archive": (not is_d) and low.endswith(ARCHIVE_EXTS),
+                        "is_image": (not is_d) and ext in IMAGE_EXTS,
+                    })
+                    count += 1
+                    if count >= max_results:
+                        break
+                sorted_items = sorted(matched_items, key=lambda x: (not x["is_dir"], x["name"].lower()))
+                return {
+                    "items": sorted_items,
+                    "current_path": path,
+                    "absolute_path": target_dir,
+                    "base_dir": base_dir,
+                    "target_user": resp_target_user,
+                    "is_search": True,
+                }
+            except Exception:
+                pass
         for root, dirs, files in os.walk(target_dir):
             dirs[:] = [d for d in dirs if d not in SKIP_WALK_DIRS]
             rel_dir = os.path.relpath(root, target_dir)
@@ -513,7 +620,7 @@ async def list_files(
             "current_path": path,
             "absolute_path": target_dir,
             "base_dir": base_dir,
-            "target_user": target_user or current_user["username"],
+            "target_user": resp_target_user,
             "is_search": True,
         }
 
@@ -573,8 +680,8 @@ async def list_files(
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
             )
             if proc.returncode == 0:
-                lines = proc.stdout.strip().split("\n")
-                for line in lines[1:]:
+                lines = [ln for ln in proc.stdout.strip().split("\n") if ln.strip() and not ln.startswith("total ")]
+                for line in lines:
                     parts = line.split()
                     if len(parts) >= 7:
                         mode_str = parts[0]
@@ -596,7 +703,7 @@ async def list_files(
                             full_target = link_target if link_target.startswith("/") else os.path.join(target_dir, link_target)
                             try:
                                 Path(os.path.realpath(full_target)).relative_to(Path(base_dir))
-                                if os.path.isdir(os.path.realpath(full_target)):
+                                if check_is_dir_privileged(full_target):
                                     is_directory = True
                             except Exception:
                                 symlink_safe = False
@@ -611,7 +718,7 @@ async def list_files(
                         except ValueError:
                             mtime = 0
 
-                        mode_code = "755" if is_directory else "644"
+                        mode_code = _mode_str_to_octal(mode_str)
                         low = clean_name.lower()
                         ext = os.path.splitext(low)[1]
                         items.append({
@@ -630,6 +737,10 @@ async def list_files(
                             "is_archive": (not is_directory) and low.endswith(ARCHIVE_EXTS),
                             "is_image": (not is_directory) and ext in IMAGE_EXTS,
                         })
+            else:
+                raise HTTPException(status_code=403, detail="Không có quyền truy cập thư mục này trên máy chủ.")
+        except HTTPException:
+            raise
         except Exception:
             raise HTTPException(status_code=403, detail="Không có quyền truy cập thư mục này trên máy chủ.")
 
@@ -639,7 +750,7 @@ async def list_files(
         "current_path": path,
         "absolute_path": target_dir,
         "base_dir": base_dir,
-        "target_user": target_user or current_user["username"],
+        "target_user": resp_target_user,
     }
 
 
@@ -656,7 +767,7 @@ async def get_file_content(
     raw_bytes: Optional[bytes] = None
     tail_notice = b""
     LOG_TAIL_BYTES = 512 * 1024
-    MAX_SAFE_EDIT_BYTES = 1024 * 1024
+    MAX_SAFE_EDIT_BYTES = MAX_EDIT_FILE_BYTES
     is_log_file = file_path.lower().endswith(".log")
     try:
         sz = os.path.getsize(file_path)
@@ -718,12 +829,27 @@ async def save_file_content(
     current_user: dict = Depends(get_current_user),
 ):
     _, file_path = await resolve_base_and_target(current_user, req.target_user, req.path, allow_root_self=False)
+    existed = check_exists_privileged(file_path)
     try:
         with open(file_path, "w", encoding="utf-8") as f:
             f.write(req.content)
-        sync_owner(file_path)
+        if not existed or file_path.startswith("/home/"):
+            sync_owner(file_path)
         return {"status": "ok", "message": "Đã lưu nội dung tệp tin thành công!"}
     except Exception:
+        if existed and platform.system() == "Linux":
+            proc_tee = subprocess.run(
+                ["sudo", "tee", file_path],
+                input=req.content.encode("utf-8"),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                check=False,
+            )
+            if proc_tee.returncode == 0:
+                if file_path.startswith("/home/"):
+                    sync_owner(file_path)
+                return {"status": "ok", "message": "Đã lưu nội dung tệp tin thành công!"}
+            raise HTTPException(status_code=403, detail="Không có quyền ghi tệp tin này.")
         tmp_fd, tmp_save_path = tempfile.mkstemp(prefix="pp_edit_", suffix=".tmp")
         try:
             with os.fdopen(tmp_fd, "w", encoding="utf-8") as ftmp:
@@ -803,7 +929,7 @@ async def upload_files(
     current_user: dict = Depends(get_current_user),
 ):
     base_dir, work_dir = await resolve_base_and_target(current_user, target_user, current_path)
-    if not os.path.isdir(work_dir):
+    if not check_is_dir_privileged(work_dir):
         raise HTTPException(status_code=404, detail="Thư mục làm việc không tồn tại.")
 
     mode = (conflict_mode or "overwrite").strip().lower()
@@ -815,7 +941,7 @@ async def upload_files(
     for f in files:
         safe_fn = _validate_single_name(os.path.basename(f.filename or ""), "Tên tệp tải lên")
         dest_path = resolve_safe_child(work_dir, safe_fn, base_dir)
-        if mode == "skip" and os.path.lexists(dest_path):
+        if mode == "skip" and check_exists_privileged(dest_path):
             skipped_files.append(safe_fn)
             continue
         tmp_dest = None
@@ -862,19 +988,32 @@ async def calculate_size(
     else:
         target_path = resolve_safe_subitem(work_dir, req.name, base_dir)
 
-    if not os.path.exists(target_path):
+    if not check_exists_privileged(target_path):
         raise HTTPException(status_code=404, detail="Không tìm thấy mục chỉ định.")
 
     total_bytes = 0
-    if os.path.isfile(target_path):
-        total_bytes = os.path.getsize(target_path)
+    if check_is_file_privileged(target_path):
+        try:
+            total_bytes = os.path.getsize(target_path)
+        except Exception:
+            if platform.system() == "Linux":
+                p_sz = subprocess.run(["sudo", "stat", "-c", "%s", target_path], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False)
+                if p_sz.returncode == 0 and (p_sz.stdout or "").strip().isdigit():
+                    total_bytes = int(p_sz.stdout.strip())
     else:
         try:
             proc = subprocess.run(["du", "-sb", target_path], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=15)
             if proc.returncode == 0 and proc.stdout.strip():
                 total_bytes = int(proc.stdout.split()[0])
             else:
-                raise RuntimeError("du fallback")
+                if platform.system() == "Linux":
+                    proc_s = subprocess.run(["sudo", "du", "-sb", target_path], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=15)
+                    if proc_s.returncode == 0 and proc_s.stdout.strip():
+                        total_bytes = int(proc_s.stdout.split()[0])
+                    else:
+                        raise RuntimeError("du fallback")
+                else:
+                    raise RuntimeError("du fallback")
         except Exception:
             for root, _, fls in os.walk(target_path):
                 for fl in fls:
@@ -1008,10 +1147,10 @@ async def batch_delete_files(
         src = resolve_safe_subitem(work_dir, item_name, base_dir)
         if os.path.basename(src) == ".recycle_bin" or os.path.realpath(src) == os.path.realpath(base_dir):
             continue
-        if not os.path.exists(src) and not os.path.islink(src):
+        if not check_exists_privileged(src):
             continue
 
-        is_d = os.path.isdir(src) and not os.path.islink(src)
+        is_d = check_is_dir_privileged(src) and not check_is_symlink_privileged(src)
         if req.use_recycle_bin:
             ts = int(time.time() * 1000)
             base_n = os.path.basename(src)
@@ -1061,11 +1200,11 @@ async def delete_file_or_dir(
     base_dir, target_path = await resolve_base_and_target(current_user, req.target_user, req.path, allow_root_self=False)
     if os.path.basename(target_path) == ".recycle_bin":
         raise HTTPException(status_code=403, detail="Không thể xóa trực tiếp thư mục .recycle_bin.")
-    if not os.path.exists(target_path) and not os.path.islink(target_path):
+    if not check_exists_privileged(target_path):
         raise HTTPException(status_code=404, detail="Mục cần xóa không tồn tại.")
 
     item_base = os.path.basename(target_path)
-    is_d = os.path.isdir(target_path) and not os.path.islink(target_path)
+    is_d = check_is_dir_privileged(target_path) and not check_is_symlink_privileged(target_path)
 
     if req.use_recycle_bin:
         recycle_dir = get_recycle_bin_dir(base_dir)
@@ -1138,8 +1277,11 @@ async def restore_from_recycle_bin(
     dest = item.get("original_path") or ""
     _assert_within_base(dest, base_dir, follow_symlinks=False)
 
-    os.makedirs(os.path.dirname(dest), exist_ok=True)
-    if os.path.exists(dest):
+    try:
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+    except PermissionError:
+        subprocess.run(["sudo", "mkdir", "-p", os.path.dirname(dest)], check=False)
+    if check_exists_privileged(dest):
         dest = f"{dest}.restored_{int(time.time())}"
 
     try:
@@ -1193,9 +1335,9 @@ async def rename_item(
         raise HTTPException(status_code=403, detail="Không thể đổi tên liên quan đến .recycle_bin.")
     new_p = resolve_safe_child(old_parent, clean_new, base_dir)
 
-    if not os.path.exists(old_p) and not os.path.islink(old_p):
+    if not check_exists_privileged(old_p):
         raise HTTPException(status_code=404, detail="Tệp tin nguồn không tồn tại.")
-    if os.path.exists(new_p):
+    if check_exists_privileged(new_p):
         raise HTTPException(status_code=400, detail="Tên mới đã tồn tại trên thư mục.")
 
     try:
@@ -1223,12 +1365,12 @@ async def chmod_item(
 
     base_dir, work_dir = await resolve_base_and_target(current_user, req.target_user, req.current_path)
     target = resolve_safe_subitem(work_dir, req.name, base_dir)
-    if not os.path.exists(target):
+    if not check_exists_privileged(target):
         raise HTTPException(status_code=404, detail="Mục chỉ định không tồn tại.")
 
     try:
         mode_val = int(clean_mode, 8)
-        if req.recursive and os.path.isdir(target):
+        if req.recursive and check_is_dir_privileged(target):
             proc = subprocess.run(["sudo", "chmod", "-R", clean_mode, target], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             if proc.returncode != 0:
                 raise Exception(proc.stderr or "sudo chmod -R failed")
@@ -1252,11 +1394,13 @@ async def fix_directory_permissions(
 ):
     """Chuẩn hóa nhanh quyền an toàn web chuẩn (Thư mục 755, Tệp tin 644) & sync owner trong thư mục hiện tại."""
     base_dir, work_dir = await resolve_base_and_target(current_user, req.target_user, req.current_path)
-    if not os.path.isdir(work_dir):
+    if not check_is_dir_privileged(work_dir):
         raise HTTPException(status_code=404, detail="Thư mục không tồn tại.")
 
-    if os.path.realpath(work_dir) == "/home":
-        raise HTTPException(status_code=403, detail="Vui lòng chọn vào thư mục website cụ thể thay vì toàn bộ /home.")
+    real_work = os.path.realpath(work_dir)
+    protected_sys_roots = {"/", "/home", "/etc", "/usr", "/var", "/bin", "/sbin", "/lib", "/lib64", "/root", "/boot", "/proc", "/sys", "/dev", "/opt"}
+    if real_work in protected_sys_roots:
+        raise HTTPException(status_code=403, detail="Không được phép chạy Chuẩn hóa quyền (755/644) trên thư mục hệ thống gốc!")
 
     try:
         subprocess.run(["sudo", "find", work_dir, "-type", "d", "-exec", "chmod", "755", "{}", "+"], check=False, timeout=60)
@@ -1368,11 +1512,12 @@ async def paste_items(
         src = resolve_safe_subitem(src_work_dir, item, base_dir)
         item_base = _validate_single_name(os.path.basename(src), "Tên mục")
         dest = resolve_safe_child(dest_work_dir, item_base, base_dir)
-        if not os.path.exists(src):
+        if not check_exists_privileged(src):
             continue
         if os.path.realpath(src) == os.path.realpath(dest):
             continue
-        if os.path.isdir(src) and os.path.realpath(dest).startswith(os.path.realpath(src) + os.sep):
+        src_is_dir = check_is_dir_privileged(src)
+        if src_is_dir and os.path.realpath(dest).startswith(os.path.realpath(src) + os.sep):
             raise HTTPException(status_code=400, detail=f"Không thể dán thư mục '{item_base}' vào chính thư mục con của nó!")
 
         try:
@@ -1383,15 +1528,15 @@ async def paste_items(
                     subprocess.run(["sudo", "mv", src, dest], check=True)
             else:
                 try:
-                    if os.path.isdir(src):
+                    if src_is_dir:
                         shutil.copytree(src, dest, symlinks=False, dirs_exist_ok=True)
                     else:
                         shutil.copy2(src, dest, follow_symlinks=False)
                 except PermissionError:
-                    if os.path.isdir(src):
-                        subprocess.run(["sudo", "cp", "-r", src, dest], check=True)
+                    if src_is_dir:
+                        subprocess.run(["sudo", "cp", "-a", src, dest], check=True)
                     else:
-                        subprocess.run(["sudo", "cp", src, dest], check=True)
+                        subprocess.run(["sudo", "cp", "-p", src, dest], check=True)
 
             sync_owner(dest)
             pasted += 1
@@ -1448,7 +1593,7 @@ async def compress_files(
         raise HTTPException(status_code=400, detail="Vui lòng chọn ít nhất một tệp hoặc thư mục để nén.")
 
     base_dir, work_dir = await resolve_base_and_target(current_user, req.target_user, req.current_path)
-    if not os.path.isdir(work_dir):
+    if not check_is_dir_privileged(work_dir):
         raise HTTPException(status_code=404, detail="Thư mục làm việc không tồn tại.")
 
     archive_name = _validate_single_name(req.archive_name.strip(), "Tên tệp nén")
@@ -1466,33 +1611,47 @@ async def compress_files(
     os.close(tmp_fd)
 
     try:
-        if req.format == "zip":
-            with zipfile.ZipFile(target_dest, "w", zipfile.ZIP_DEFLATED) as zf:
-                for item_name in req.items:
-                    item_full = resolve_safe_subitem(work_dir, item_name, base_dir)
-                    if os.path.islink(item_full):
-                        continue
-                    if os.path.isdir(item_full):
-                        for root, dirs, files in os.walk(item_full, followlinks=False):
-                            dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(root, d))]
-                            for f in files:
-                                f_path = os.path.join(root, f)
-                                if os.path.islink(f_path):
-                                    continue
-                                _assert_within_base(f_path, base_dir, follow_symlinks=True)
-                                arcname = os.path.relpath(f_path, work_dir)
-                                zf.write(f_path, arcname)
-                    elif os.path.isfile(item_full):
-                        zf.write(item_full, os.path.relpath(item_full, work_dir))
-        else:
-            mode = "w:gz" if req.format in ("tar.gz", "tgz", "gz") else "w"
-            with tarfile.open(target_dest, mode) as tf:
-                for item_name in req.items:
-                    item_full = resolve_safe_subitem(work_dir, item_name, base_dir)
-                    if os.path.islink(item_full):
-                        continue
-                    if os.path.exists(item_full):
-                        tf.add(item_full, arcname=os.path.relpath(item_full, work_dir))
+        try:
+            if req.format == "zip":
+                with zipfile.ZipFile(target_dest, "w", zipfile.ZIP_DEFLATED) as zf:
+                    for item_name in req.items:
+                        item_full = resolve_safe_subitem(work_dir, item_name, base_dir)
+                        if os.path.islink(item_full):
+                            continue
+                        if os.path.isdir(item_full):
+                            for root, dirs, files in os.walk(item_full, followlinks=False):
+                                dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(root, d))]
+                                for f in files:
+                                    f_path = os.path.join(root, f)
+                                    if os.path.islink(f_path):
+                                        continue
+                                    _assert_within_base(f_path, base_dir, follow_symlinks=True)
+                                    arcname = os.path.relpath(f_path, work_dir)
+                                    zf.write(f_path, arcname)
+                        elif os.path.isfile(item_full):
+                            zf.write(item_full, os.path.relpath(item_full, work_dir))
+            else:
+                mode = "w:gz" if req.format in ("tar.gz", "tgz", "gz") else "w"
+                with tarfile.open(target_dest, mode) as tf:
+                    for item_name in req.items:
+                        item_full = resolve_safe_subitem(work_dir, item_name, base_dir)
+                        if os.path.islink(item_full):
+                            continue
+                        if os.path.exists(item_full):
+                            tf.add(item_full, arcname=os.path.relpath(item_full, work_dir))
+        except PermissionError:
+            if platform.system() != "Linux" or current_user.get("role") != "admin":
+                raise
+            safe_rel_items = [os.path.relpath(resolve_safe_subitem(work_dir, it, base_dir), work_dir) for it in req.items]
+            if req.format == "zip":
+                cmd = ["sudo", "zip", "-r", target_dest, "--"] + safe_rel_items
+            elif req.format in ("tar.gz", "tgz", "gz"):
+                cmd = ["sudo", "tar", "-czf", target_dest, "-C", work_dir, "--"] + safe_rel_items
+            else:
+                cmd = ["sudo", "tar", "-cf", target_dest, "-C", work_dir, "--"] + safe_rel_items
+            proc_arc = subprocess.run(cmd, cwd="/" if req.format != "zip" else work_dir, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False)
+            if proc_arc.returncode != 0:
+                raise HTTPException(status_code=500, detail=f"Lỗi nén tệp: {(proc_arc.stderr or proc_arc.stdout).strip()}")
 
         try:
             shutil.move(target_dest, archive_full_path)
@@ -1830,7 +1989,7 @@ async def search_file_content(
     current_user: dict = Depends(get_current_user),
 ):
     _, work_dir = await resolve_base_and_target(current_user, req.target_user, req.current_path)
-    if not os.path.isdir(work_dir):
+    if not check_is_dir_privileged(work_dir):
         raise HTTPException(status_code=404, detail="Thư mục làm việc không tồn tại.")
 
     query = req.query.strip()
@@ -1842,7 +2001,8 @@ async def search_file_content(
 
     # 1. grep trên Linux với "--" chống Argument Injection
     try:
-        cmd = ["grep", "-rnI"]
+        need_sudo_grep = (platform.system() == "Linux" and current_user.get("role") == "admin" and not os.access(work_dir, os.R_OK))
+        cmd = ["sudo", "grep", "-rnI"] if need_sudo_grep else ["grep", "-rnI"]
         if not req.case_sensitive:
             cmd.append("-i")
         cmd.extend([
@@ -1854,16 +2014,25 @@ async def search_file_content(
             "-m", "5",
             "--",
             query,
-            ".",
+            work_dir if need_sudo_grep else ".",
         ])
-        proc = subprocess.run(cmd, cwd=work_dir, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=10)
+        proc = subprocess.run(
+            cmd,
+            cwd="/" if need_sudo_grep else work_dir,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=10,
+        )
         if proc.returncode in (0, 1) and proc.stdout:
+            prefix_strip = work_dir.rstrip("/") + "/"
             for line in proc.stdout.strip().split("\n"):
                 if not line.strip():
                     continue
                 parts = line.split(":", 2)
                 if len(parts) >= 3:
-                    fpath = parts[0].lstrip("./")
+                    fpath = parts[0]
+                    if need_sudo_grep and fpath.startswith(prefix_strip):
+                        fpath = fpath[len(prefix_strip):]
+                    else:
+                        fpath = fpath.lstrip("./")
                     try:
                         lineno = int(parts[1])
                     except ValueError:

@@ -152,9 +152,8 @@ async def terminal_websocket(
     await db.close()
 
     # Tìm đường dẫn script cage_terminal
-    cage_script = "/opt/presspanel/scripts/cage_terminal.sh" if os.path.exists("/opt/presspanel/scripts/cage_terminal.sh") else "/opt/presspanel/scripts/cage_terminal.sh"
+    cage_script = "/opt/presspanel/scripts/cage_terminal.sh"
     if not os.path.exists(cage_script):
-        # Thử đường dẫn trong workspace dev
         dev_cage = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__)))), "scripts", "cage_terminal.sh")
         if os.path.exists(dev_cage):
             cage_script = dev_cage
@@ -163,8 +162,15 @@ async def terminal_websocket(
         home_dir = "/root" if os.path.exists("/root") else "/"
         if os.getuid() == 0:
             shell_cmd = ["/bin/bash", "--login"]
+            spawn_cwd = home_dir if (os.path.isdir(home_dir) and os.access(home_dir, os.X_OK)) else "/"
         else:
-            shell_cmd = ["sudo", "-n", "-u", "root", "/bin/bash", "--login"]
+            shell_cmd = [
+                "sudo", "-n", "-u", "root", "-H",
+                "env", "TERM=xterm-256color", "LANG=en_US.UTF-8",
+                "HOME=/root", "USER=root", "LOGNAME=root", "SHELL=/bin/bash",
+                "/bin/bash", "-c", "cd /root 2>/dev/null || cd /; exec /bin/bash --login",
+            ]
+            spawn_cwd = "/"
     else:
         home_dir = f"/home/{target_username}" if os.path.exists(f"/home/{target_username}") else "/"
         if os.path.exists(cage_script):
@@ -173,11 +179,11 @@ async def terminal_websocket(
             else:
                 shell_cmd = ["sudo", "-n", cage_script, target_username]
         else:
-            # Fallback trực tiếp nếu không có cage_script
             if os.getuid() == 0:
                 shell_cmd = ["su", "-s", "/bin/bash", "-", target_username]
             else:
                 shell_cmd = ["sudo", "-n", "-u", target_username, "/bin/bash", "--login"]
+        spawn_cwd = home_dir if (os.path.isdir(home_dir) and os.access(home_dir, os.X_OK)) else "/"
 
     # Mở PTY (Pseudo-Terminal)
     try:
@@ -225,7 +231,7 @@ async def terminal_websocket(
             stdin=slave_fd,
             stdout=slave_fd,
             stderr=slave_fd,
-            cwd=home_dir if os.path.exists(home_dir) else "/",
+            cwd=spawn_cwd,
             env=env,
             preexec_fn=_setup_child_terminal(slave_fd),
             close_fds=True

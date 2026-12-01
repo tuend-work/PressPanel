@@ -6770,7 +6770,7 @@ if ($host ~* ^www\\.(.*)$) {
                             const data = await res.json();
                             filesList.value = data.items || [];
                             fileAbsolutePath.value = data.absolute_path || '';
-                            if (data.target_user && !fileTargetUser.value) {
+                            if (currentUser.value?.role !== 'admin' && data.target_user && !fileTargetUser.value) {
                                 fileTargetUser.value = data.target_user;
                             }
                             if (fileCurrentPage.value > maxFilePages.value) {
@@ -6810,6 +6810,39 @@ if ($host ~* ^www\\.(.*)$) {
                 const navigateBreadcrumb = (index) => {
                     const parts = pathParts.value.slice(0, index + 1);
                     fetchFilesList(parts.join('/'));
+                };
+
+                const navigateFileAddressBar = (rawInput) => {
+                    const val = (rawInput || '').trim();
+                    const isAdmin = currentUser.value?.role === 'admin';
+                    if (isAdmin) {
+                        if (!val || val === '/') {
+                            fileTargetUser.value = '';
+                            fetchFilesList('');
+                            return;
+                        }
+                        if (fileTargetUser.value) {
+                            const userHome = '/home/' + fileTargetUser.value;
+                            if (val === userHome || val.startsWith(userHome + '/')) {
+                                fetchFilesList(val.slice(userHome.length).replace(/^\/+/, ''));
+                                return;
+                            }
+                        }
+                        if (val.startsWith('/')) {
+                            fileTargetUser.value = '';
+                            fetchFilesList(val.replace(/^\/+/, ''));
+                            return;
+                        }
+                        fetchFilesList(val.replace(/^\/+/, ''));
+                        return;
+                    }
+                    const ownUser = currentUser.value?.username || '';
+                    const ownPrefix = '/home/' + ownUser;
+                    if (val === ownPrefix || val.startsWith(ownPrefix + '/')) {
+                        fetchFilesList(val.slice(ownPrefix.length).replace(/^\/+/, ''));
+                    } else {
+                        fetchFilesList(val.replace(/^\/+/, ''));
+                    }
                 };
 
                 const detectEditorLanguage = (fileName) => {
@@ -7679,34 +7712,53 @@ if ($host ~* ^www\\.(.*)$) {
                 };
 
                 const openFileManager = (path = '') => {
-                    currentTab.value = 'files';
+                    const wasFiles = currentTab.value === 'files';
                     const isAdmin = currentUser.value?.role === 'admin';
                     const ownUser = currentUser.value?.username || '';
-                    if (path) {
+                    let targetSubpath = '';
+
+                    if (isAdmin) {
+                        if (!path) {
+                            fileTargetUser.value = '';
+                            targetSubpath = '';
+                        } else if (path.startsWith('/')) {
+                            fileTargetUser.value = '';
+                            targetSubpath = path.replace(/^\/+/, '');
+                        } else if (!path.includes('/')) {
+                            fileTargetUser.value = path;
+                            targetSubpath = '';
+                        } else {
+                            fileTargetUser.value = '';
+                            targetSubpath = path.replace(/^\/+/, '');
+                        }
+                    } else if (path) {
                         const match = path.match(/\/home\/([^\/]+)\/?(.*)/);
                         if (match) {
-                            if (!isAdmin && match[1] !== ownUser) {
+                            if (match[1] !== ownUser) {
                                 showAlert('Bạn chỉ có quyền quản lý tệp tin của chính user hiện tại. Hãy dùng chức năng Login as Web App User để truy cập tệp của Web Application.');
                                 fileTargetUser.value = '';
-                                fetchFilesList('');
-                                return;
-                            }
-                            fileTargetUser.value = isAdmin ? match[1] : '';
-                            fetchFilesList(match[2] || '');
-                            return;
-                        } else if (!path.includes('/')) {
-                            if (!isAdmin && path !== ownUser) {
+                                targetSubpath = '';
+                            } else {
                                 fileTargetUser.value = '';
-                                fetchFilesList('');
-                                return;
+                                targetSubpath = match[2] || '';
                             }
-                            fileTargetUser.value = isAdmin ? path : '';
-                            fetchFilesList('');
-                            return;
+                        } else if (!path.includes('/')) {
+                            fileTargetUser.value = '';
+                            targetSubpath = '';
+                        } else {
+                            fileTargetUser.value = '';
+                            targetSubpath = path.replace(/^\/+/, '');
                         }
+                    } else {
+                        fileTargetUser.value = '';
+                        targetSubpath = '';
                     }
-                    fileTargetUser.value = '';
-                    fetchFilesList('');
+
+                    fileCurrentPath.value = targetSubpath;
+                    currentTab.value = 'files';
+                    if (wasFiles) {
+                        fetchFilesList(targetSubpath);
+                    }
                 };
 
                 // ==========================================
@@ -7799,7 +7851,7 @@ if ($host ~* ^www\\.(.*)$) {
                     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
                     const wsUrl = `${protocol}//${window.location.host}/api/v1/terminal/ws?${wsQuery}`;
                     
-                    xtermInstance.writeln('\x1b[36m⚡ Đang kết nối phiên SSH Terminal an toàn cho tài khoản ' + terminalTargetUser.value + '...\x1b[0m\r\n');
+                    xtermInstance.writeln('\x1b[36mĐang kết nối phiên SSH Terminal an toàn cho tài khoản ' + terminalTargetUser.value + '...\x1b[0m\r\n');
 
                     terminalSocket = new WebSocket(wsUrl);
 
@@ -13437,7 +13489,7 @@ if ($host ~* ^www\\.(.*)$) {
                     openCompressModal, confirmCompressFiles,
                     showEditFileModal, editingFileName, editingFilePath, editingFileContent, savingFile,
                     showCreateItemModal, newItemType, newItemName,
-                    fetchFilesList, enterDirectory, goUpDirectory, navigateBreadcrumb,
+                    fetchFilesList, enterDirectory, goUpDirectory, navigateBreadcrumb, navigateFileAddressBar,
                     openEditFileModal, saveFileContent, closeEditFileModal, reloadEditorFile,
                     editorUndo, editorRedo, openEditorSearch, promptEditorGotoLine, toggleEditorFullscreen, toggleEditorTabSize, formatEditorContent,
                     openCreateItemModal, confirmCreateItem,
