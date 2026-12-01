@@ -903,3 +903,98 @@ html.light #pp-splash-tagline {
         transition-duration: 150ms;
     }
 }
+
+/* Post-login Login -> Sidebar Brand FLIP Glide */
+body.pp-brand-flying #pp-sidebar-brand-target {
+    visibility: hidden !important;
+}
+
+#pp-brand-fly-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    pointer-events: none;
+}
+
+#pp-brand-fly-item {
+    position: fixed;
+    left: 0;
+    top: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    transform-origin: center center;
+    will-change: transform, opacity;
+}
+
+.pp-fly-logo-box {
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    overflow: hidden;
+    flex-shrink: 0;
+    box-shadow: 0 8px 24px rgba(37, 99, 235, 0.35);
+}
+
+.pp-fly-logo-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.pp-fly-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.pp-fly-title-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    line-height: 1;
+}
+
+.pp-fly-name {
+    font-family: 'Black Ops One', 'Black Ops One Local', cursive, sans-serif;
+    font-size: 16px;
+    font-weight: 400;
+    letter-spacing: 0.025em;
+    color: #ffffff;
+    white-space: nowrap;
+}
+
+html.light .pp-fly-name {
+    color: #0f172a;
+}
+
+.pp-fly-badge {
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 9.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    line-height: 1;
+    padding: 2px 6px;
+    border-radius: 9999px;
+    color: #60a5fa;
+    background-color: rgba(59, 130, 246, 0.12);
+    border: 1px solid rgba(59, 130, 246, 0.3);
+    flex-shrink: 0;
+}
+
+.pp-fly-tagline {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    line-height: 1.25;
+    margin-top: 2px;
+    color: #94a3b8;
+    white-space: nowrap;
+}
+
+html.light .pp-fly-tagline {
+    color: #475569;
+}

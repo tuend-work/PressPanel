@@ -185,20 +185,23 @@
     <div id="app" v-cloak class="min-h-screen flex flex-col transition-colors duration-200">
         <!-- 1. MÀN HÌNH ĐĂNG NHẬP (KHI CHƯA AUTH) -->
         <div v-if="!token" class="min-h-screen flex flex-col justify-between p-4 sm:p-8 bg-[#0a111c]">
-            <header class="max-w-7xl mx-auto w-full flex items-center justify-between">
-                <div id="pp-login-brand-target" class="flex items-center space-x-3">
-                    <div class="w-10 h-10 rounded-[10px] flex items-center justify-center text-white shadow-lg overflow-hidden shrink-0">
-                        <img :src="whiteLabelConfig.logo_url || '/static/img/logo.png'" alt="Logo" class="w-full h-full object-cover block">
-                    </div>
-                    <div class="flex flex-col">
-                        <span class="brand-wordmark text-2xl text-white leading-none">{{ whiteLabelConfig.brand_name || 'PressPanel' }}</span>
-                        <span class="text-xs text-blue-400 font-semibold tracking-wide mt-0.5">{{ whiteLabelConfig.tagline || 'Enterprise Web Control Panel' }}</span>
+            <main class="max-w-md w-full mx-auto my-auto py-8 flex flex-col items-center">
+                <div class="mb-7 flex justify-center w-full">
+                    <div id="pp-login-brand-target" class="inline-flex items-center gap-2.5 select-none">
+                        <div class="w-[42px] h-[42px] rounded-[10px] flex items-center justify-center shrink-0 overflow-hidden shadow-lg shadow-blue-500/20">
+                            <img :src="whiteLabelConfig.logo_url || '/static/img/logo.png'" alt="Logo" class="w-full h-full object-cover block">
+                        </div>
+                        <div class="flex flex-col min-w-0">
+                            <span class="text-white leading-none flex items-center gap-1.5">
+                                <span class="brand-wordmark text-[20px] whitespace-nowrap">{{ whiteLabelConfig.brand_name || 'PressPanel' }}</span>
+                                <span v-if="whiteLabelConfig.show_pro_badge !== false" class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/30 font-bold uppercase tracking-wider shrink-0 leading-none">{{ whiteLabelConfig.badge_text || 'PRO' }}</span>
+                            </span>
+                            <span class="text-[12px] tracking-tight text-slate-400 font-medium leading-tight mt-0.5 whitespace-nowrap">{{ whiteLabelConfig.tagline || 'Enterprise Web Control Panel' }}</span>
+                        </div>
                     </div>
                 </div>
-            </header>
 
-            <main class="max-w-md w-full mx-auto my-auto py-8">
-                <div class="glass rounded-2xl p-6 sm:p-8 shadow-2xl relative">
+                <div class="glass rounded-2xl p-6 sm:p-8 shadow-2xl relative w-full">
                     <div class="mb-6 text-center">
                         <h2 class="text-2xl font-bold text-white tracking-tight">Sign In</h2>
                         <p class="text-xs text-slate-400 mt-1">Access {{ whiteLabelConfig.brand_name || 'PressPanel' }} Server Control Panel</p>
@@ -3108,6 +3111,125 @@ geo $limit_rate {
                     }
                 };
 
+                const prepareLoginBrandFlight = (wlCfg) => {
+                    try {
+                        const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                        if (reducedMotion) return null;
+                        const loginBrandEl = document.getElementById('pp-login-brand-target');
+                        if (!loginBrandEl) return null;
+                        const fromRect = loginBrandEl.getBoundingClientRect();
+                        if (fromRect.width <= 0 || fromRect.height <= 0) return null;
+
+                        const oldLayer = document.getElementById('pp-brand-fly-layer');
+                        if (oldLayer && oldLayer.parentNode) oldLayer.parentNode.removeChild(oldLayer);
+
+                        const layer = document.createElement('div');
+                        layer.id = 'pp-brand-fly-layer';
+                        layer.setAttribute('aria-hidden', 'true');
+
+                        const item = document.createElement('div');
+                        item.id = 'pp-brand-fly-item';
+
+                        const logoBox = document.createElement('div');
+                        logoBox.className = 'pp-fly-logo-box';
+                        const logoImg = document.createElement('img');
+                        logoImg.className = 'pp-fly-logo-img';
+                        logoImg.src = (wlCfg && wlCfg.logo_url) ? wlCfg.logo_url : '/static/img/logo.png';
+                        logoImg.alt = (wlCfg && wlCfg.brand_name) ? wlCfg.brand_name : 'PressPanel';
+                        logoBox.appendChild(logoImg);
+
+                        const textWrap = document.createElement('div');
+                        textWrap.className = 'pp-fly-text';
+
+                        const titleRow = document.createElement('div');
+                        titleRow.className = 'pp-fly-title-row';
+
+                        const nameEl = document.createElement('span');
+                        nameEl.className = 'pp-fly-name';
+                        nameEl.textContent = (wlCfg && wlCfg.brand_name) ? wlCfg.brand_name : 'PressPanel';
+                        titleRow.appendChild(nameEl);
+
+                        if (!wlCfg || wlCfg.show_pro_badge !== false) {
+                            const badgeEl = document.createElement('span');
+                            badgeEl.className = 'pp-fly-badge';
+                            badgeEl.textContent = (wlCfg && wlCfg.badge_text) ? wlCfg.badge_text : 'PRO';
+                            titleRow.appendChild(badgeEl);
+                        }
+
+                        const tagEl = document.createElement('span');
+                        tagEl.className = 'pp-fly-tagline';
+                        tagEl.textContent = (wlCfg && wlCfg.tagline) ? wlCfg.tagline : 'Enterprise Web Control Panel';
+
+                        textWrap.appendChild(titleRow);
+                        textWrap.appendChild(tagEl);
+                        item.appendChild(logoBox);
+                        item.appendChild(textWrap);
+                        layer.appendChild(item);
+                        document.body.appendChild(layer);
+
+                        const baseW = item.offsetWidth || 180;
+                        const baseH = item.offsetHeight || 34;
+                        const fromCx = fromRect.left + fromRect.width / 2;
+                        const fromCy = fromRect.top + fromRect.height / 2;
+                        const fromScale = Math.min(1.6, Math.max(0.8, fromRect.height / baseH));
+                        const startTx = fromCx - baseW / 2;
+                        const startTy = fromCy - baseH / 2;
+
+                        item.style.transform = `translate3d(${startTx.toFixed(1)}px, ${startTy.toFixed(1)}px, 0) scale(${fromScale.toFixed(3)})`;
+                        document.body.classList.add('pp-brand-flying');
+
+                        let cleaned = false;
+                        let safetyTimer = null;
+                        const cleanup = () => {
+                            if (cleaned) return;
+                            cleaned = true;
+                            if (safetyTimer) {
+                                clearTimeout(safetyTimer);
+                                safetyTimer = null;
+                            }
+                            document.body.classList.remove('pp-brand-flying');
+                            if (layer.parentNode) layer.parentNode.removeChild(layer);
+                        };
+                        safetyTimer = setTimeout(cleanup, 2000);
+
+                        return () => {
+                            nextTick(() => {
+                                requestAnimationFrame(() => requestAnimationFrame(() => {
+                                    try {
+                                        const targetEl = document.getElementById('pp-sidebar-brand-target');
+                                        const tr = targetEl ? targetEl.getBoundingClientRect() : null;
+                                        if (!targetEl || !tr || tr.width <= 0 || tr.height <= 0 || tr.left < 0 || tr.right > window.innerWidth) {
+                                            item.style.transition = 'opacity 220ms ease';
+                                            item.style.opacity = '0';
+                                            setTimeout(cleanup, 230);
+                                            return;
+                                        }
+                                        const toCx = tr.left + tr.width / 2;
+                                        const toCy = tr.top + tr.height / 2;
+                                        const toScale = Math.min(1.5, Math.max(0.7, tr.height / baseH));
+                                        const endTx = toCx - baseW / 2;
+                                        const endTy = toCy - baseH / 2;
+
+                                        void item.offsetWidth;
+                                        item.style.transition = 'transform 640ms cubic-bezier(0.22, 1, 0.36, 1)';
+                                        item.style.transform = `translate3d(${endTx.toFixed(1)}px, ${endTy.toFixed(1)}px, 0) scale(${toScale.toFixed(3)})`;
+
+                                        item.addEventListener('transitionend', (e) => {
+                                            if (e.target === item && e.propertyName === 'transform') cleanup();
+                                        }, { once: true });
+                                        setTimeout(cleanup, 720);
+                                    } catch (err) {
+                                        cleanup();
+                                    }
+                                }));
+                            });
+                        };
+                    } catch (err) {
+                        document.body.classList.remove('pp-brand-flying');
+                        return null;
+                    }
+                };
+
                 const handleLogin = async () => {
                     loggingIn.value = true;
                     loginError.value = '';
@@ -3119,6 +3241,7 @@ geo $limit_rate {
                         });
                         const data = await res.json();
                         if (res.ok) {
+                            const launchBrandFlight = prepareLoginBrandFlight(whiteLabelConfig.value || {});
                             token.value = data.access_token;
                             currentUser.value = { username: data.username, role: data.role };
                             localStorage.setItem('wpc_token', data.access_token);
@@ -3126,6 +3249,7 @@ geo $limit_rate {
                             const initialTab = getTabFromHash();
                             currentTab.value = initialTab;
                             window.location.hash = initialTab;
+                            if (launchBrandFlight) launchBrandFlight();
                             fetchDomains();
                             if (data.role === 'admin' || data.role === 'reseller') {
                                 fetchCustomers();
