@@ -216,11 +216,11 @@
                                         </div>
                                     </button>
 
-                                    <!-- 2. Resource Monitor -->
+                                    <!-- 2. Resource Manager -->
                                     <button @click="currentTab = 'monitoring'; fetchResourceMonitorData();" :class="navClass('monitoring')">
                                         <div class="flex items-center space-x-3">
                                             <i data-lucide="activity" class="w-4 h-4 text-slate-400 group-hover:text-slate-200 transition-colors"></i>
-                                            <span>Resource Monitor</span>
+                                            <span>Resource Manager</span>
                                         </div>
                                         <span class="w-1.5 h-1.5 rounded-full bg-blue-500/80"></span>
                                     </button>
@@ -2354,12 +2354,22 @@ geo $limit_rate {
                 });
                 const timeLabels = ref(['21:09:35', '21:09:41', '21:09:49', '21:09:56', '21:10:02']);
 
-                // --- RESOURCE MONITOR & ANALYTICS STATE ---
-                const activeMonitorSubTab = ref('charts');
+                // --- RESOURCE MANAGER & ANALYTICS STATE ---
+                const activeMonitorSubTab = ref('cpu');
                 const monitorTimeRange = ref('30m');
                 const selectedMonitorTarget = ref('server');
                 const loadingMonitor = ref(false);
                 const monitorData = ref(null);
+                const processFilterUser = ref('');
+                const processSearchQuery = ref('');
+                const processSortBy = ref('cpu');
+                const processList = ref([]);
+                const processUsersList = ref([]);
+                const loadingProcesses = ref(false);
+                const killingPid = ref(null);
+                const showProcessDetailModal = ref(false);
+                const selectedProcessDetail = ref(null);
+                const loadingProcessDetail = ref(false);
 
                 // Cấu hình Lưu trữ Lịch sử Resource Metrics vào Database
                 const showMetricsSettingsModal = ref(false);
@@ -2469,6 +2479,12 @@ geo $limit_rate {
                         if (res.ok) {
                             const data = await res.json();
                             monitorData.value = data;
+                            if (Array.isArray(data.processes)) {
+                                processList.value = data.processes;
+                            }
+                            if (Array.isArray(data.available_process_users)) {
+                                processUsersList.value = data.available_process_users;
+                            }
                             if (currentUser.value?.role !== 'admin') {
                                 if (data.target?.domain_id) {
                                     selectedMonitorTarget.value = 'domain_' + data.target.domain_id;
@@ -2534,6 +2550,152 @@ geo $limit_rate {
                     const peak = Math.max(...pIn, ...pOut, 0);
                     return peak > 50 ? Math.ceil(peak * 1.15) : 100;
                 });
+
+                const getLoadMaxVal = computed(() => {
+                    const cores = Number(monitorData.value?.metrics?.cpu?.cores || 2);
+                    const ts = monitorData.value?.time_series || {};
+                    const peak = Math.max(
+                        ...(ts.load_1m || [0]),
+                        ...(ts.load_5m || [0]),
+                        ...(ts.load_15m || [0]),
+                        0
+                    );
+                    const baseMin = Math.max(2.0, cores);
+                    return Number(Math.max(baseMin, peak * 1.25).toFixed(1));
+                });
+
+                const getSwapMaxMb = computed(() => {
+                    const swTot = Number(monitorData.value?.metrics?.ram?.swap_total_mb || 0);
+                    const ts = monitorData.value?.time_series || {};
+                    const peakSw = Math.max(...(ts.swap_mb || [0]), 0);
+                    const peakCa = Math.max(...(ts.cached_mb || [0]), 0);
+                    return Math.max(512, swTot, Math.ceil(Math.max(peakSw, peakCa) * 1.2));
+                });
+
+                const getDiskIoMaxVal = computed(() => {
+                    const ts = monitorData.value?.time_series || {};
+                    const peak = Math.max(
+                        ...(ts.disk_read_kb || [0]),
+                        ...(ts.disk_write_kb || [0]),
+                        0
+                    );
+                    return peak > 100 ? Math.ceil(peak * 1.25) : 200;
+                });
+
+                const filteredMonitorProcesses = computed(() => {
+                    let list = processList.value || [];
+                    if (processFilterUser.value) {
+                        list = list.filter(p => String(p.user) === String(processFilterUser.value));
+                    }
+                    if (processSearchQuery.value && processSearchQuery.value.trim()) {
+                        const q = processSearchQuery.value.trim().toLowerCase();
+                        list = list.filter(p =>
+                            String(p.pid || '').includes(q) ||
+                            String(p.user || '').toLowerCase().includes(q) ||
+                            String(p.command || '').toLowerCase().includes(q)
+                        );
+                    }
+                    const sBy = processSortBy.value || 'cpu';
+                    const sorted = [...list];
+                    sorted.sort((a, b) => {
+                        if (sBy === 'mem' || sBy === 'rss') {
+                            return Number(b.rss_mb || b.mem_pct || 0) - Number(a.rss_mb || a.mem_pct || 0);
+                        }
+                        if (sBy === 'pid') {
+                            return Number(a.pid || 0) - Number(b.pid || 0);
+                        }
+                        return Number(b.cpu_pct || 0) - Number(a.cpu_pct || 0);
+                    });
+                    return sorted;
+                });
+
+                const fetchProcessesList = async () => {
+                    loadingProcesses.value = true;
+                    try {
+                        let qp = `sort_by=${encodeURIComponent(processSortBy.value || 'cpu')}&limit=200`;
+                        if (processFilterUser.value) {
+                            qp += `&process_user=${encodeURIComponent(processFilterUser.value)}`;
+                        }
+                        if (processSearchQuery.value && processSearchQuery.value.trim()) {
+                            qp += `&search=${encodeURIComponent(processSearchQuery.value.trim())}`;
+                        }
+                        const res = await fetch(`/api/v1/system/processes?${qp}`, {
+                            headers: { 'Authorization': `Bearer ${token.value}` }
+                        });
+                        if (res.ok) {
+                            const data = await res.json();
+                            processList.value = data.processes || [];
+                            if (Array.isArray(data.users) && data.users.length) {
+                                processUsersList.value = data.users;
+                            }
+                        }
+                    } catch (e) {
+                        console.error('Lỗi tải danh sách tiến trình:', e);
+                    } finally {
+                        loadingProcesses.value = false;
+                        refreshLucideIcons();
+                    }
+                };
+
+                const openProcessDetail = async (procRow) => {
+                    if (!procRow || !procRow.pid) return;
+                    showProcessDetailModal.value = true;
+                    loadingProcessDetail.value = true;
+                    selectedProcessDetail.value = { ...procRow, cmdline: procRow.command };
+                    refreshLucideIcons();
+                    try {
+                        const res = await fetch(`/api/v1/system/processes/${encodeURIComponent(procRow.pid)}`, {
+                            headers: { 'Authorization': `Bearer ${token.value}` }
+                        });
+                        const data = await res.json();
+                        if (res.ok && data.process) {
+                            selectedProcessDetail.value = data.process;
+                        } else if (data.detail) {
+                            showAlert(data.detail);
+                            showProcessDetailModal.value = false;
+                        }
+                    } catch (e) {
+                        showAlert('Không thể tải chi tiết tiến trình: ' + (e.message || e));
+                    } finally {
+                        loadingProcessDetail.value = false;
+                        refreshLucideIcons();
+                    }
+                };
+
+                const killProcess = async (procRow, sig = 'TERM') => {
+                    if (!procRow || !procRow.pid) return;
+                    const pidStr = String(procRow.pid);
+                    const sigUpper = String(sig || 'TERM').toUpperCase();
+                    const actionLabel = sigUpper === 'KILL' ? 'Force Kill (SIGKILL -9)' : 'Dừng tiến trình (SIGTERM -15)';
+                    if (!await uiConfirm(`Xác nhận ${actionLabel} cho PID ${pidStr} (${procRow.user || 'unknown'}: ${(procRow.command || '').slice(0, 60)})?`)) {
+                        return;
+                    }
+                    killingPid.value = pidStr;
+                    try {
+                        const res = await fetch(`/api/v1/system/processes/${encodeURIComponent(pidStr)}/kill`, {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Authorization': `Bearer ${token.value}`
+                            },
+                            body: JSON.stringify({ signal: sigUpper })
+                        });
+                        const data = await res.json();
+                        if (res.ok) {
+                            showAlert(data.message || `Đã gửi tín hiệu tới PID ${pidStr}.`);
+                            if (showProcessDetailModal.value && selectedProcessDetail.value && String(selectedProcessDetail.value.pid) === pidStr) {
+                                showProcessDetailModal.value = false;
+                            }
+                            await fetchProcessesList();
+                        } else {
+                            showAlert('Lỗi: ' + (data.detail || 'Không thể dừng tiến trình'));
+                        }
+                    } catch (e) {
+                        showAlert('Lỗi kết nối: ' + (e.message || e));
+                    } finally {
+                        killingPid.value = null;
+                    }
+                };
 
                 const onChartMouseMove = (e, chartType) => {
                     if (!monitorData.value || !monitorData.value.time_series) return;
@@ -2637,6 +2799,30 @@ geo $limit_rate {
                             ? monitorData.value.time_series.pps_out[idx] : 0;
                         items.push({ name: 'Gói nhận (In)', color: '#10b981', val: ppsIn + ' PPS', rawVal: ppsIn });
                         items.push({ name: 'Gói gửi (Out)', color: '#f59e0b', val: ppsOut + ' PPS', rawVal: ppsOut });
+                    } else if (chartType === 'load') {
+                        const l1 = (monitorData.value.time_series.load_1m && monitorData.value.time_series.load_1m[idx] !== undefined) ? monitorData.value.time_series.load_1m[idx] : 0;
+                        const l5 = (monitorData.value.time_series.load_5m && monitorData.value.time_series.load_5m[idx] !== undefined) ? monitorData.value.time_series.load_5m[idx] : 0;
+                        const l15 = (monitorData.value.time_series.load_15m && monitorData.value.time_series.load_15m[idx] !== undefined) ? monitorData.value.time_series.load_15m[idx] : 0;
+                        items.push({ name: 'Load 1 phút', color: '#10b981', val: Number(l1).toFixed(2), rawVal: l1 });
+                        items.push({ name: 'Load 5 phút', color: '#38bdf8', val: Number(l5).toFixed(2), rawVal: l5 });
+                        items.push({ name: 'Load 15 phút', color: '#f59e0b', val: Number(l15).toFixed(2), rawVal: l15 });
+                    } else if (chartType === 'cpu_breakdown') {
+                        const cu = (monitorData.value.time_series.cpu_user && monitorData.value.time_series.cpu_user[idx] !== undefined) ? monitorData.value.time_series.cpu_user[idx] : 0;
+                        const cs = (monitorData.value.time_series.cpu_system && monitorData.value.time_series.cpu_system[idx] !== undefined) ? monitorData.value.time_series.cpu_system[idx] : 0;
+                        const cio = (monitorData.value.time_series.cpu_iowait && monitorData.value.time_series.cpu_iowait[idx] !== undefined) ? monitorData.value.time_series.cpu_iowait[idx] : 0;
+                        items.push({ name: 'User Space', color: '#38bdf8', val: Number(cu).toFixed(1) + '%', rawVal: cu });
+                        items.push({ name: 'Kernel System', color: '#f43f5e', val: Number(cs).toFixed(1) + '%', rawVal: cs });
+                        items.push({ name: 'I/O Wait', color: '#f59e0b', val: Number(cio).toFixed(1) + '%', rawVal: cio });
+                    } else if (chartType === 'swap') {
+                        const sw = (monitorData.value.time_series.swap_mb && monitorData.value.time_series.swap_mb[idx] !== undefined) ? monitorData.value.time_series.swap_mb[idx] : 0;
+                        const ca = (monitorData.value.time_series.cached_mb && monitorData.value.time_series.cached_mb[idx] !== undefined) ? monitorData.value.time_series.cached_mb[idx] : 0;
+                        items.push({ name: 'SWAP Đã Dùng', color: '#a855f7', val: Math.round(sw) + ' MB', rawVal: sw });
+                        items.push({ name: 'Page Cache & Buffers', color: '#10b981', val: Math.round(ca) + ' MB', rawVal: ca });
+                    } else if (chartType === 'disk_io') {
+                        const dr = (monitorData.value.time_series.disk_read_kb && monitorData.value.time_series.disk_read_kb[idx] !== undefined) ? monitorData.value.time_series.disk_read_kb[idx] : 0;
+                        const dw = (monitorData.value.time_series.disk_write_kb && monitorData.value.time_series.disk_write_kb[idx] !== undefined) ? monitorData.value.time_series.disk_write_kb[idx] : 0;
+                        items.push({ name: 'Đọc Đĩa (Read)', color: '#10b981', val: Number(dr).toFixed(1) + ' KB/s', rawVal: dr });
+                        items.push({ name: 'Ghi Đĩa (Write)', color: '#f59e0b', val: Number(dw).toFixed(1) + ' KB/s', rawVal: dw });
                     }
 
                     const tooltipLeft = mouseX > (rect.width * 0.6) ? Math.max(10, mouseX - 220) : (mouseX + 15);
@@ -2740,7 +2926,7 @@ geo $limit_rate {
                         dashboard: 'Tổng quan hệ thống',
                         domains: 'Web Application',
                         databases: 'Quản lý Cơ sở dữ liệu (Databases)',
-                        monitoring: 'Giám sát Tài nguyên (Resource Monitor)',
+                        monitoring: 'Quản lý Tài nguyên (Resource Manager)',
                         wp: 'WordPress Toolkit',
                         files: 'Trình quản lý tệp tin',
                         apps: 'Kho ứng dụng (App Store)',
@@ -10826,6 +11012,13 @@ if ($host ~* ^www\\.(.*)$) {
                     xFrameOptions: 'SAMEORIGIN'
                 });
 
+                watch(activeMonitorSubTab, (sub) => {
+                    if (sub === 'processes') {
+                        fetchProcessesList();
+                    }
+                    nextTick(() => refreshLucideIcons());
+                });
+
                 const openWebsiteSecurityModal = (domain) => {
                     selectedSecurityDomain.value = domain;
                     const vhost = getDomainVhostSettings(domain.id);
@@ -10867,6 +11060,9 @@ if ($host ~* ^www\\.(.*)$) {
                     }
                     if (newTab === 'files') {
                         fetchFilesList(fileCurrentPath.value || '');
+                    }
+                    if (newTab === 'monitoring') {
+                        fetchResourceMonitorData();
                     }
                     if (newTab === 'profile') {
                         fetchUserProfile();
@@ -13569,10 +13765,14 @@ if ($host ~* ^www\\.(.*)$) {
                     fetchWebsiteLogs, clearWebsiteLogs,
                     showWebsiteSecurityModal, selectedSecurityDomain, savingWebsiteSecurity,
                     websiteSecuritySettings, openWebsiteSecurityModal, saveWebsiteSecurity,
-                    // Resource Monitor
+                    // Resource Manager
                     activeMonitorSubTab, monitorTimeRange, selectedMonitorTarget, loadingMonitor, monitorData,
                     fetchResourceMonitorData, generateSvgLinePath, generateSvgAreaPath,
-                    chartHover, getSvgPointY, getCpuMaxVal, getRamMaxMb, getDiskMaxGb, getBwMaxVal, getPpsMaxVal, onChartMouseMove, onChartMouseLeave,
+                    chartHover, getSvgPointY, getCpuMaxVal, getRamMaxMb, getDiskMaxGb, getBwMaxVal, getPpsMaxVal,
+                    getLoadMaxVal, getSwapMaxMb, getDiskIoMaxVal, onChartMouseMove, onChartMouseLeave,
+                    processFilterUser, processSearchQuery, processSortBy, processList, processUsersList, loadingProcesses,
+                    killingPid, showProcessDetailModal, selectedProcessDetail, loadingProcessDetail,
+                    filteredMonitorProcesses, fetchProcessesList, openProcessDetail, killProcess,
                     // Metrics History DB Retention Settings
                     showMetricsSettingsModal, savingMetricsSettings, clearingMetricsHistory, metricsConfig,
                     fetchMetricsSettings, openMetricsSettingsModal, handleSaveMetricsSettings, handleClearMetricsHistory,

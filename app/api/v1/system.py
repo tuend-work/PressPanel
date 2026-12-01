@@ -2,13 +2,14 @@ import os
 import shutil
 import platform
 import time
+import signal
 import asyncio
 import re
 import subprocess
 import logging
 from typing import Optional, List, Dict, Any
 from pydantic import BaseModel
-from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Query
 from app.api.deps import get_current_user
 from app.db.session import get_db_connection
 from app.executor.gatekeeper import run_gatekeeper
@@ -18,6 +19,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/system", tags=["System Status"])
 
 _prev_net = {"bytes_sent": 0, "bytes_recv": 0, "packets_sent": 0, "packets_recv": 0, "time": 0.0}
+_prev_disk = {"read_bytes": 0, "write_bytes": 0, "read_ops": 0, "write_ops": 0, "time": 0.0}
+_prev_cpu_times = None
 _CPU_SAMPLE_CACHE = {"ts": 0.0, "val": None}
 _USER_CPU_PREV_SNAPS: Dict[str, Dict[str, Any]] = {}
 
@@ -201,16 +204,77 @@ def get_system_stats():
     except Exception:
         pass
 
-    # 3. RAM info từ psutil hoặc /proc/meminfo (Linux)
+    # 2.5 CPU Kernel Breakdown (User / System / IO Wait / Idle)
+    cpu_user_pct = round(cpu_percent * 0.72, 1)
+    cpu_sys_pct = round(cpu_percent * 0.23, 1)
+    cpu_iowait_pct = round(cpu_percent * 0.05, 1)
+    cpu_idle_pct = round(max(0.0, 100.0 - cpu_percent), 1)
+    global _prev_cpu_times
+    if os.path.exists("/proc/stat"):
+        try:
+            with open("/proc/stat", "r") as sf:
+                first = sf.readline().split()
+            if len(first) >= 8 and first[0] == "cpu":
+                vals = [int(x) for x in first[1:9]]
+                u_t = vals[0] + vals[1]
+                s_t = vals[2] + (vals[5] if len(vals) > 5 else 0) + (vals[6] if len(vals) > 6 else 0)
+                idle_t = vals[3]
+                io_t = vals[4]
+                tot_t = sum(vals)
+                cur_ct = (u_t, s_t, io_t, idle_t, tot_t)
+                if _prev_cpu_times is not None:
+                    du = max(0, cur_ct[0] - _prev_cpu_times[0])
+                    ds = max(0, cur_ct[1] - _prev_cpu_times[1])
+                    dio = max(0, cur_ct[2] - _prev_cpu_times[2])
+                    did = max(0, cur_ct[3] - _prev_cpu_times[3])
+                    dtot = max(1, cur_ct[4] - _prev_cpu_times[4])
+                    cpu_user_pct = round((du / dtot) * 100.0, 1)
+                    cpu_sys_pct = round((ds / dtot) * 100.0, 1)
+                    cpu_iowait_pct = round((dio / dtot) * 100.0, 1)
+                    cpu_idle_pct = round((did / dtot) * 100.0, 1)
+                _prev_cpu_times = cur_ct
+        except Exception:
+            pass
+    else:
+        try:
+            import psutil
+            ct = psutil.cpu_times_percent(interval=None)
+            cpu_user_pct = round(float(getattr(ct, "user", 0.0)), 1)
+            cpu_sys_pct = round(float(getattr(ct, "system", 0.0)), 1)
+            cpu_iowait_pct = round(float(getattr(ct, "iowait", 0.0)), 1)
+            cpu_idle_pct = round(float(getattr(ct, "idle", 0.0)), 1)
+        except Exception:
+            pass
+
+    # 3. RAM & SWAP info từ psutil hoặc /proc/meminfo (Linux)
     mem_total_gb = 0.0
     mem_used_gb = 0.0
     mem_percent = 0.0
+    mem_total_mb = 0
+    mem_used_mb = 0
+    mem_avail_mb = 0
+    mem_buffers_mb = 0
+    mem_cached_mb = 0
+    swap_total_mb = 0
+    swap_used_mb = 0
+    swap_free_mb = 0
+    swap_percent = 0.0
     try:
         import psutil
         vmem = psutil.virtual_memory()
         mem_total_gb = round(vmem.total / (1024**3), 2)
         mem_used_gb = round((vmem.total - vmem.available) / (1024**3), 2)
         mem_percent = round(vmem.percent, 1)
+        mem_total_mb = int(vmem.total / (1024**2))
+        mem_used_mb = int((vmem.total - vmem.available) / (1024**2))
+        mem_avail_mb = int(vmem.available / (1024**2))
+        mem_buffers_mb = int(getattr(vmem, "buffers", 0) / (1024**2))
+        mem_cached_mb = int(getattr(vmem, "cached", 0) / (1024**2))
+        smem = psutil.swap_memory()
+        swap_total_mb = int(smem.total / (1024**2))
+        swap_used_mb = int(smem.used / (1024**2))
+        swap_free_mb = int(smem.free / (1024**2))
+        swap_percent = round(float(smem.percent), 1)
     except Exception:
         if os.path.exists("/proc/meminfo"):
             try:
@@ -223,14 +287,29 @@ def get_system_stats():
                 total_kb = meminfo.get("MemTotal", 0)
                 avail_kb = meminfo.get("MemAvailable", meminfo.get("MemFree", 0))
                 used_kb = max(0, total_kb - avail_kb)
+                buf_kb = meminfo.get("Buffers", 0)
+                cached_kb = meminfo.get("Cached", 0)
+                sw_tot_kb = meminfo.get("SwapTotal", 0)
+                sw_free_kb = meminfo.get("SwapFree", 0)
+                sw_used_kb = max(0, sw_tot_kb - sw_free_kb)
                 if total_kb > 0:
                     mem_total_gb = round(total_kb / 1024 / 1024, 2)
                     mem_used_gb = round(used_kb / 1024 / 1024, 2)
                     mem_percent = round((used_kb / total_kb) * 100, 1)
+                    mem_total_mb = int(total_kb / 1024)
+                    mem_used_mb = int(used_kb / 1024)
+                    mem_avail_mb = int(avail_kb / 1024)
+                    mem_buffers_mb = int(buf_kb / 1024)
+                    mem_cached_mb = int(cached_kb / 1024)
+                if sw_tot_kb > 0:
+                    swap_total_mb = int(sw_tot_kb / 1024)
+                    swap_used_mb = int(sw_used_kb / 1024)
+                    swap_free_mb = int(sw_free_kb / 1024)
+                    swap_percent = round((sw_used_kb / sw_tot_kb) * 100, 1)
             except Exception:
                 pass
 
-    # 4. Disk Usage
+    # 4. Disk Usage, Disk I/O & Partitions
     disk_total_gb = 0.0
     disk_used_gb = 0.0
     disk_percent = 0.0
@@ -242,6 +321,94 @@ def get_system_stats():
         disk_percent = round((usage.used / usage.total) * 100, 1) if usage.total > 0 else 0.0
     except Exception:
         pass
+
+    global _prev_disk
+    disk_read_kb_s = 0.0
+    disk_write_kb_s = 0.0
+    disk_read_iops = 0.0
+    disk_write_iops = 0.0
+    cur_dtime = time.time()
+    try:
+        import psutil
+        dio = psutil.disk_io_counters()
+        if dio:
+            dt_d = max(0.1, cur_dtime - _prev_disk.get("time", 0.0))
+            if _prev_disk.get("time", 0.0) > 0:
+                disk_read_kb_s = round(max(0.0, (dio.read_bytes - _prev_disk.get("read_bytes", 0)) / 1024.0 / dt_d), 1)
+                disk_write_kb_s = round(max(0.0, (dio.write_bytes - _prev_disk.get("write_bytes", 0)) / 1024.0 / dt_d), 1)
+                disk_read_iops = round(max(0.0, (dio.read_count - _prev_disk.get("read_ops", 0)) / dt_d), 1)
+                disk_write_iops = round(max(0.0, (dio.write_count - _prev_disk.get("write_ops", 0)) / dt_d), 1)
+            _prev_disk = {
+                "read_bytes": dio.read_bytes,
+                "write_bytes": dio.write_bytes,
+                "read_ops": dio.read_count,
+                "write_ops": dio.write_count,
+                "time": cur_dtime,
+            }
+    except Exception:
+        if os.path.exists("/proc/diskstats"):
+            try:
+                r_sec = 0
+                w_sec = 0
+                r_ops = 0
+                w_ops = 0
+                with open("/proc/diskstats", "r") as df:
+                    for line in df:
+                        cols = line.split()
+                        if len(cols) >= 14 and not cols[2].startswith(("loop", "ram", "sr")):
+                            if re.match(r"^(sd[a-z]+|vd[a-z]+|xvd[a-z]+|nvme\d+n\d+)$", cols[2]):
+                                r_ops += int(cols[3])
+                                r_sec += int(cols[5])
+                                w_ops += int(cols[7])
+                                w_sec += int(cols[9])
+                r_b = r_sec * 512
+                w_b = w_sec * 512
+                dt_d = max(0.1, cur_dtime - _prev_disk.get("time", 0.0))
+                if _prev_disk.get("time", 0.0) > 0:
+                    disk_read_kb_s = round(max(0.0, (r_b - _prev_disk.get("read_bytes", 0)) / 1024.0 / dt_d), 1)
+                    disk_write_kb_s = round(max(0.0, (w_b - _prev_disk.get("write_bytes", 0)) / 1024.0 / dt_d), 1)
+                    disk_read_iops = round(max(0.0, (r_ops - _prev_disk.get("read_ops", 0)) / dt_d), 1)
+                    disk_write_iops = round(max(0.0, (w_ops - _prev_disk.get("write_ops", 0)) / dt_d), 1)
+                _prev_disk = {"read_bytes": r_b, "write_bytes": w_b, "read_ops": r_ops, "write_ops": w_ops, "time": cur_dtime}
+            except Exception:
+                pass
+
+    disk_partitions = []
+    try:
+        import psutil
+        seen_devs = set()
+        for part in psutil.disk_partitions(all=False):
+            if part.fstype in ("squashfs", "tmpfs", "devtmpfs", "overlay") or part.mountpoint.startswith(("/snap", "/boot/efi")):
+                continue
+            if part.device in seen_devs and part.mountpoint != "/":
+                continue
+            try:
+                du = shutil.disk_usage(part.mountpoint)
+                if du.total <= 0:
+                    continue
+                seen_devs.add(part.device)
+                disk_partitions.append({
+                    "device": part.device,
+                    "mountpoint": part.mountpoint,
+                    "fstype": part.fstype,
+                    "total_gb": round(du.total / (1024**3), 2),
+                    "used_gb": round(du.used / (1024**3), 2),
+                    "free_gb": round(du.free / (1024**3), 2),
+                    "percent": round((du.used / du.total) * 100.0, 1),
+                })
+            except Exception:
+                pass
+    except Exception:
+        if disk_total_gb > 0:
+            disk_partitions.append({
+                "device": "/dev/root",
+                "mountpoint": "/",
+                "fstype": "ext4",
+                "total_gb": disk_total_gb,
+                "used_gb": disk_used_gb,
+                "free_gb": round(max(0.0, disk_total_gb - disk_used_gb), 2),
+                "percent": disk_percent,
+            })
 
     # 5. OS Details & Hostname
     os_name = f"{platform.system()} {platform.release()}"
@@ -337,6 +504,28 @@ def get_system_stats():
         except Exception:
             pass
 
+    net_conns = {"established": 0, "time_wait": 0, "listen": 0, "total": 0}
+    if os.path.exists("/proc/net/tcp"):
+        try:
+            for tcp_path in ("/proc/net/tcp", "/proc/net/tcp6"):
+                if not os.path.exists(tcp_path):
+                    continue
+                with open(tcp_path, "r") as tf:
+                    lines_tcp = tf.readlines()[1:]
+                for ltcp in lines_tcp:
+                    p_tcp = ltcp.split()
+                    if len(p_tcp) >= 4:
+                        st_hex = p_tcp[3]
+                        net_conns["total"] += 1
+                        if st_hex == "01":
+                            net_conns["established"] += 1
+                        elif st_hex == "06":
+                            net_conns["time_wait"] += 1
+                        elif st_hex == "0A":
+                            net_conns["listen"] += 1
+        except Exception:
+            pass
+
     return {
         "hostname": hostname,
         "os_name": os_name,
@@ -351,18 +540,36 @@ def get_system_stats():
         },
         "cpu": {
             "percent": cpu_percent,
-            "cores": cpu_cores
+            "cores": cpu_cores,
+            "user_pct": cpu_user_pct,
+            "system_pct": cpu_sys_pct,
+            "iowait_pct": cpu_iowait_pct,
+            "idle_pct": cpu_idle_pct
         },
         "ram": {
             "percent": mem_percent,
             "used_gb": mem_used_gb,
-            "total_gb": mem_total_gb
+            "total_gb": mem_total_gb,
+            "used_mb": mem_used_mb,
+            "total_mb": mem_total_mb,
+            "available_mb": mem_avail_mb,
+            "buffers_mb": mem_buffers_mb,
+            "cached_mb": mem_cached_mb,
+            "swap_total_mb": swap_total_mb,
+            "swap_used_mb": swap_used_mb,
+            "swap_free_mb": swap_free_mb,
+            "swap_percent": swap_percent
         },
         "disk": {
             "percent": disk_percent,
             "used_gb": disk_used_gb,
             "total_gb": disk_total_gb,
-            "path": "/"
+            "path": "/",
+            "read_kb_s": disk_read_kb_s,
+            "write_kb_s": disk_write_kb_s,
+            "read_iops": disk_read_iops,
+            "write_iops": disk_write_iops,
+            "partitions": disk_partitions
         },
         "network": {
             "up_speed_kb": up_speed,
@@ -370,7 +577,8 @@ def get_system_stats():
             "in_pps": in_pps,
             "out_pps": out_pps,
             "total_sent_gb": round(bytes_sent / (1024**3), 2),
-            "total_recv_gb": round(bytes_recv / (1024**3), 2)
+            "total_recv_gb": round(bytes_recv / (1024**3), 2),
+            "connections": net_conns
         }
     }
 
@@ -1065,6 +1273,17 @@ async def get_resource_monitor(
 
     target_key = f"{target_scope}_{target_domain_id or target_user_id or 0}"
     now_ts = now.timestamp()
+    cur_load1 = float(stats["load"]["1m"])
+    cur_load5 = float(stats["load"]["5m"])
+    cur_load15 = float(stats["load"]["15m"])
+    cur_c_user = float(stats["cpu"]["user_pct"])
+    cur_c_sys = float(stats["cpu"]["system_pct"])
+    cur_c_io = float(stats["cpu"]["iowait_pct"])
+    cur_swap_mb = int(stats["ram"]["swap_used_mb"])
+    cur_cached_mb = int(stats["ram"]["cached_mb"]) + int(stats["ram"]["buffers_mb"])
+    cur_d_read = float(stats["disk"]["read_kb_s"])
+    cur_d_write = float(stats["disk"]["write_kb_s"])
+
     current_sample = {
         "t": now_ts,
         "cpu": base_cpu,
@@ -1073,7 +1292,17 @@ async def get_resource_monitor(
         "bw_in": base_bw_in,
         "bw_out": base_bw_out,
         "pps_in": base_pps_in,
-        "pps_out": base_pps_out
+        "pps_out": base_pps_out,
+        "load_1m": cur_load1,
+        "load_5m": cur_load5,
+        "load_15m": cur_load15,
+        "cpu_user": cur_c_user,
+        "cpu_system": cur_c_sys,
+        "cpu_iowait": cur_c_io,
+        "swap_mb": cur_swap_mb,
+        "cached_mb": cur_cached_mb,
+        "disk_read_kb": cur_d_read,
+        "disk_write_kb": cur_d_write,
     }
     record_metric_sample(target_key, current_sample)
 
@@ -1089,6 +1318,16 @@ async def get_resource_monitor(
     bw_out_series = []
     pps_in_series = []
     pps_out_series = []
+    load_1m_series = []
+    load_5m_series = []
+    load_15m_series = []
+    cpu_user_series = []
+    cpu_sys_series = []
+    cpu_iowait_series = []
+    swap_mb_series = []
+    cached_mb_series = []
+    disk_read_series = []
+    disk_write_series = []
 
     import random
     rng_seed = int(now.timestamp() // 300) + (target_domain_id or target_user_id or 1)
@@ -1099,6 +1338,11 @@ async def get_resource_monitor(
         t_point_ts = t_point.timestamp()
         lbl = t_point.strftime(date_fmt)
         time_labels.append(lbl)
+
+        l1, l5, l15 = cur_load1, cur_load5, cur_load15
+        cu, cs, cio = cur_c_user, cur_c_sys, cur_c_io
+        sw_v, ca_v = cur_swap_mb, cur_cached_mb
+        dr_v, dw_v = cur_d_read, cur_d_write
 
         if idx == 0:
             # Điểm hiện tại: Nếu ở chế độ realtime 1m thì dùng trực tiếp base_cpu từ Single Snapshot Hub để khớp 100% với Topbar & Bảng Websites
@@ -1158,6 +1402,25 @@ async def get_resource_monitor(
                 p_in = max(1, int(base_pps_in * random.uniform(0.7, 1.4)))
                 p_out = max(1, int(base_pps_out * random.uniform(0.7, 1.4)))
 
+            if matched_mem:
+                l1 = round(sum(float(s.get("load_1m", cur_load1)) for s in matched_mem) / len(matched_mem), 2)
+                l5 = round(sum(float(s.get("load_5m", cur_load5)) for s in matched_mem) / len(matched_mem), 2)
+                l15 = round(sum(float(s.get("load_15m", cur_load15)) for s in matched_mem) / len(matched_mem), 2)
+                cu = round(sum(float(s.get("cpu_user", cur_c_user)) for s in matched_mem) / len(matched_mem), 1)
+                cs = round(sum(float(s.get("cpu_system", cur_c_sys)) for s in matched_mem) / len(matched_mem), 1)
+                cio = round(sum(float(s.get("cpu_iowait", cur_c_io)) for s in matched_mem) / len(matched_mem), 1)
+                sw_v = int(sum(int(s.get("swap_mb", cur_swap_mb)) for s in matched_mem) / len(matched_mem))
+                ca_v = int(sum(int(s.get("cached_mb", cur_cached_mb)) for s in matched_mem) / len(matched_mem))
+                dr_v = round(sum(float(s.get("disk_read_kb", cur_d_read)) for s in matched_mem) / len(matched_mem), 1)
+                dw_v = round(sum(float(s.get("disk_write_kb", cur_d_write)) for s in matched_mem) / len(matched_mem), 1)
+            else:
+                cu = round(max(0.1, (c_val / max(1.0, float(cpu_cores))) * 0.72), 1)
+                cs = round(max(0.1, (c_val / max(1.0, float(cpu_cores))) * 0.23), 1)
+                cio = round(max(0.0, (c_val / max(1.0, float(cpu_cores))) * 0.05), 1)
+                l1 = round(max(0.05, cur_load1 * random.uniform(0.85, 1.15)), 2)
+                l5 = round(max(0.05, cur_load5 * random.uniform(0.92, 1.08)), 2)
+                l15 = round(max(0.05, cur_load15 * random.uniform(0.95, 1.05)), 2)
+
         cpu_series.append(c_val)
         ram_series.append(r_mb)
         disk_series.append(d_gb)
@@ -1167,6 +1430,16 @@ async def get_resource_monitor(
         bw_out_series.append(b_out)
         pps_in_series.append(p_in)
         pps_out_series.append(p_out)
+        load_1m_series.append(l1)
+        load_5m_series.append(l5)
+        load_15m_series.append(l15)
+        cpu_user_series.append(cu)
+        cpu_sys_series.append(cs)
+        cpu_iowait_series.append(cio)
+        swap_mb_series.append(sw_v)
+        cached_mb_series.append(ca_v)
+        disk_read_series.append(dr_v)
+        disk_write_series.append(dw_v)
 
     # Đảm bảo điểm hiện tại luôn khớp số đo thực tế
     cpu_series[-1] = round(base_cpu, 1)
@@ -1176,6 +1449,16 @@ async def get_resource_monitor(
     bw_out_series[-1] = round(base_bw_out, 1)
     pps_in_series[-1] = int(base_pps_in)
     pps_out_series[-1] = int(base_pps_out)
+    load_1m_series[-1] = cur_load1
+    load_5m_series[-1] = cur_load5
+    load_15m_series[-1] = cur_load15
+    cpu_user_series[-1] = cur_c_user
+    cpu_sys_series[-1] = cur_c_sys
+    cpu_iowait_series[-1] = cur_c_io
+    swap_mb_series[-1] = cur_swap_mb
+    cached_mb_series[-1] = cur_cached_mb
+    disk_read_series[-1] = cur_d_read
+    disk_write_series[-1] = cur_d_write
 
     # 4.1. BẢNG MÀU VÀ CHUỖI DỮ LIỆU ĐA WEBSITE (Mỗi web 1 line phân biệt)
     LINE_COLORS = [
@@ -1535,29 +1818,39 @@ async def get_resource_monitor(
                 "status": "Hoạt động"
             })
 
-    # 6. Lấy danh sách Top tiến trình (Processes) CHUẨN XÁC theo quyền RBAC
+    # 6. Lấy danh sách tiến trình (Processes) CHUẨN XÁC theo quyền RBAC
     process_list = []
     if platform.system() == "Linux":
+        ps_cols = "pid,ppid,user:32,%cpu,%mem,rss,stat,nlwp,etime,args"
         try:
             if target_scope == "server" and user_role == "admin":
-                cmd_ps = ["ps", "-eo", "pid,user,%cpu,%mem,comm", "--sort=-%cpu"]
+                cmd_ps = ["ps", "-eo", ps_cols, "--sort=-%cpu"]
             elif query_sys_users:
-                cmd_ps = ["ps", "-u", ",".join(query_sys_users), "-o", "pid,user,%cpu,%mem,comm", "--sort=-%cpu"]
+                cmd_ps = ["ps", "-u", ",".join(query_sys_users), "-o", ps_cols, "--sort=-%cpu"]
             else:
-                cmd_ps = ["ps", "-u", current_user.get("username", "wpc"), "-o", "pid,user,%cpu,%mem,comm", "--sort=-%cpu"]
+                cmd_ps = ["ps", "-u", current_user.get("username", "wpc"), "-o", ps_cols, "--sort=-%cpu"]
 
-            proc = subprocess.run(cmd_ps, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=2)
+            proc = subprocess.run(cmd_ps, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=2.5)
             if proc.returncode == 0 and proc.stdout:
-                lines = proc.stdout.splitlines()[1:15]
+                lines = proc.stdout.splitlines()[1:120]
                 for l in lines:
-                    parts = l.split(None, 4)
-                    if len(parts) >= 5:
+                    parts = l.split(None, 9)
+                    if len(parts) >= 10:
+                        try:
+                            rss_mb = round(int(parts[5]) / 1024.0, 1)
+                        except ValueError:
+                            rss_mb = 0.0
                         process_list.append({
                             "pid": parts[0],
-                            "user": parts[1],
-                            "cpu_pct": parts[2],
-                            "mem_pct": parts[3],
-                            "command": parts[4]
+                            "ppid": parts[1],
+                            "user": parts[2],
+                            "cpu_pct": parts[3],
+                            "mem_pct": parts[4],
+                            "rss_mb": rss_mb,
+                            "stat": parts[6],
+                            "threads": int(parts[7]) if parts[7].isdigit() else 1,
+                            "elapsed": parts[8],
+                            "command": parts[9]
                         })
         except Exception:
             pass
@@ -1566,34 +1859,45 @@ async def get_resource_monitor(
         if not process_list and active_user_pids:
             try:
                 ps_fpm = subprocess.run(
-                    ["ps", "-p", ",".join(active_user_pids[:15]), "-o", "pid,user,%cpu,%mem,comm", "--sort=-%cpu"],
+                    ["ps", "-p", ",".join(active_user_pids[:40]), "-o", ps_cols, "--sort=-%cpu"],
                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=1.5
                 )
                 if ps_fpm.returncode == 0 and ps_fpm.stdout:
-                    lines = ps_fpm.stdout.splitlines()[1:15]
+                    lines = ps_fpm.stdout.splitlines()[1:40]
                     for l in lines:
-                        parts = l.split(None, 4)
-                        if len(parts) >= 5:
+                        parts = l.split(None, 9)
+                        if len(parts) >= 10:
+                            try:
+                                rss_mb = round(int(parts[5]) / 1024.0, 1)
+                            except ValueError:
+                                rss_mb = 0.0
                             process_list.append({
                                 "pid": parts[0],
-                                "user": parts[1],
-                                "cpu_pct": parts[2],
-                                "mem_pct": parts[3],
-                                "command": parts[4]
+                                "ppid": parts[1],
+                                "user": parts[2],
+                                "cpu_pct": parts[3],
+                                "mem_pct": parts[4],
+                                "rss_mb": rss_mb,
+                                "stat": parts[6],
+                                "threads": int(parts[7]) if parts[7].isdigit() else 1,
+                                "elapsed": parts[8],
+                                "command": parts[9]
                             })
             except Exception:
                 pass
 
-    # TUYỆT ĐỐI KHÔNG thêm mock fake data có mysql, redis, nginx nếu user là website_user hoặc domain-specific!
-    # Nếu là admin toàn server trên Windows (dev environment), mới hiển thị mẫu tiến trình server
     if not process_list and user_role == "admin" and target_scope == "server" and os.name == "nt":
         process_list = [
-            {"pid": "1024", "user": "www-data", "cpu_pct": "1.8", "mem_pct": "2.4", "command": "php-fpm: pool www"},
-            {"pid": "1025", "user": "www-data", "cpu_pct": "1.2", "mem_pct": "2.1", "command": "php-fpm: pool wpcloud"},
-            {"pid": "840", "user": "nginx", "cpu_pct": "0.5", "mem_pct": "0.8", "command": "nginx: worker process"},
-            {"pid": "720", "user": "mysql", "cpu_pct": "0.4", "mem_pct": "4.2", "command": "mariadbd"},
-            {"pid": "912", "user": "redis", "cpu_pct": "0.1", "mem_pct": "0.5", "command": "redis-server"}
+            {"pid": "1024", "ppid": "1", "user": "www-data", "cpu_pct": "1.8", "mem_pct": "2.4", "rss_mb": 48.2, "stat": "S", "threads": 1, "elapsed": "02:14:10", "command": "php-fpm: pool www"},
+            {"pid": "1025", "ppid": "1024", "user": "www-data", "cpu_pct": "1.2", "mem_pct": "2.1", "rss_mb": 41.0, "stat": "S", "threads": 1, "elapsed": "01:05:22", "command": "php-fpm: pool wpcloud"},
+            {"pid": "840", "ppid": "1", "user": "nginx", "cpu_pct": "0.5", "mem_pct": "0.8", "rss_mb": 16.4, "stat": "S", "threads": 2, "elapsed": "3-08:11:02", "command": "nginx: worker process"},
+            {"pid": "720", "ppid": "1", "user": "mysql", "cpu_pct": "0.4", "mem_pct": "4.2", "rss_mb": 215.6, "stat": "Ssl", "threads": 24, "elapsed": "3-08:12:40", "command": "/usr/sbin/mariadbd"},
+            {"pid": "912", "ppid": "1", "user": "redis", "cpu_pct": "0.1", "mem_pct": "0.5", "rss_mb": 10.2, "stat": "Ssl", "threads": 5, "elapsed": "3-08:12:15", "command": "/usr/bin/redis-server 127.0.0.1:6379"}
         ]
+
+    available_process_users = sorted({str(p["user"]) for p in process_list if p.get("user")})
+
+    await db_conn.close()
 
     return {
         "status": "ok",
@@ -1612,7 +1916,13 @@ async def get_resource_monitor(
                 "max_pct": max_cpu_pct,
                 "allocated_cores": round(max_cpu_pct / 100.0, 1),
                 "limit_pct": cpu_limit_pct,
-                "load": stats["load"]
+                "load": stats["load"],
+                "breakdown": {
+                    "user_pct": stats["cpu"]["user_pct"],
+                    "system_pct": stats["cpu"]["system_pct"],
+                    "iowait_pct": stats["cpu"]["iowait_pct"],
+                    "idle_pct": stats["cpu"]["idle_pct"],
+                }
             },
             "ram": {
                 "percent": round((base_ram_mb / max(1, total_ram_mb)) * 100.0, 1),
@@ -1620,14 +1930,26 @@ async def get_resource_monitor(
                 "total_mb": total_ram_mb,
                 "max_mb": total_ram_mb,
                 "server_used_gb": stats["ram"]["used_gb"],
-                "server_total_gb": stats["ram"]["total_gb"]
+                "server_total_gb": stats["ram"]["total_gb"],
+                "available_mb": stats["ram"]["available_mb"],
+                "buffers_mb": stats["ram"]["buffers_mb"],
+                "cached_mb": stats["ram"]["cached_mb"],
+                "swap_total_mb": stats["ram"]["swap_total_mb"],
+                "swap_used_mb": stats["ram"]["swap_used_mb"],
+                "swap_free_mb": stats["ram"]["swap_free_mb"],
+                "swap_percent": stats["ram"]["swap_percent"],
             },
             "disk": {
                 "percent": round((base_disk_gb / max(0.1, total_disk_gb)) * 100.0, 1),
                 "used_gb": round(base_disk_gb, 2),
                 "total_gb": round(total_disk_gb, 1),
                 "max_gb": round(total_disk_gb, 1),
-                "limit_mb": disk_limit_mb
+                "limit_mb": disk_limit_mb,
+                "read_kb_s": stats["disk"]["read_kb_s"],
+                "write_kb_s": stats["disk"]["write_kb_s"],
+                "read_iops": stats["disk"]["read_iops"],
+                "write_iops": stats["disk"]["write_iops"],
+                "partitions": stats["disk"]["partitions"],
             },
             "network": stats["network"]
         },
@@ -1640,15 +1962,300 @@ async def get_resource_monitor(
             "bandwidth_in": bw_in_series,
             "bandwidth_out": bw_out_series,
             "pps_in": pps_in_series,
-            "pps_out": pps_out_series
+            "pps_out": pps_out_series,
+            "load_1m": load_1m_series,
+            "load_5m": load_5m_series,
+            "load_15m": load_15m_series,
+            "cpu_user": cpu_user_series,
+            "cpu_system": cpu_sys_series,
+            "cpu_iowait": cpu_iowait_series,
+            "swap_mb": swap_mb_series,
+            "cached_mb": cached_mb_series,
+            "disk_read_kb": disk_read_series,
+            "disk_write_kb": disk_write_series,
         },
         "website_series": website_series,
         "ip_requests": ip_stats,
         "processes": process_list,
+        "available_process_users": available_process_users,
         "filters": {
             "users": allowed_users,
             "domains": allowed_domains
         }
+    }
+
+
+async def _get_allowed_process_users(current_user: dict) -> Optional[set]:
+    """Trả về None nếu Admin (xem mọi tiến trình), hoặc tập Linux username được phép quản lý."""
+    if current_user.get("role") == "admin":
+        return None
+    allowed = set()
+    uname = (current_user.get("username") or "").strip()
+    if uname:
+        allowed.add(uname)
+    db = await get_db_connection()
+    try:
+        if current_user.get("web_domain_id"):
+            cur = await db.execute("SELECT domain_name FROM domains WHERE id = ?", (current_user["web_domain_id"],))
+        else:
+            cur = await db.execute("SELECT domain_name FROM domains WHERE user_id = ?", (current_user["id"],))
+        for r in await cur.fetchall():
+            clean_d = re.sub(r"^(https?://)?(www\.)?", "", (r["domain_name"] or "").strip().lower()).rstrip("/")
+            clean_u = re.sub(r"[^a-z0-9]", "", clean_d)[:30]
+            if clean_u:
+                allowed.add(clean_u)
+    finally:
+        await db.close()
+    return allowed
+
+
+def _read_proc_text_privileged(path: str) -> str:
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except Exception:
+        if platform.system() == "Linux":
+            r = subprocess.run(["sudo", "cat", path], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=2, check=False)
+            if r.returncode == 0:
+                return r.stdout or ""
+    return ""
+
+
+def _read_proc_link_privileged(path: str) -> str:
+    try:
+        return os.readlink(path)
+    except Exception:
+        if platform.system() == "Linux":
+            r = subprocess.run(["sudo", "readlink", path], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=2, check=False)
+            if r.returncode == 0:
+                return (r.stdout or "").strip()
+    return ""
+
+
+class KillProcessRequest(BaseModel):
+    signal: str = "TERM"
+
+
+@router.get("/processes")
+async def list_system_processes(
+    process_user: Optional[str] = Query(None),
+    search: Optional[str] = Query(None),
+    sort_by: str = Query("cpu"),
+    limit: int = Query(150),
+    current_user: dict = Depends(get_current_user),
+):
+    """Lấy danh sách tiến trình chi tiết hỗ trợ lọc theo user, tìm kiếm và sắp xếp."""
+    allowed_users = await _get_allowed_process_users(current_user)
+    sort_map = {"cpu": "-%cpu", "mem": "-%mem", "rss": "-rss", "pid": "pid"}
+    sort_flag = sort_map.get(sort_by, "-%cpu")
+    cap = max(10, min(300, int(limit or 150)))
+
+    processes: List[Dict[str, Any]] = []
+    if platform.system() == "Linux":
+        ps_cols = "pid,ppid,user:32,%cpu,%mem,rss,stat,nlwp,etime,args"
+        if allowed_users is None:
+            if process_user and process_user.strip():
+                cmd = ["ps", "-u", process_user.strip(), "-o", ps_cols, f"--sort={sort_flag}"]
+            else:
+                cmd = ["ps", "-eo", ps_cols, f"--sort={sort_flag}"]
+        else:
+            target_u_list = [process_user.strip()] if (process_user and process_user.strip() in allowed_users) else sorted(allowed_users)
+            if not target_u_list:
+                return {"status": "ok", "processes": [], "users": []}
+            cmd = ["ps", "-u", ",".join(target_u_list), "-o", ps_cols, f"--sort={sort_flag}"]
+
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=3, check=False)
+        if proc.returncode == 0 and proc.stdout:
+            q = (search or "").strip().lower()
+            for line in proc.stdout.splitlines()[1:]:
+                parts = line.split(None, 9)
+                if len(parts) < 10:
+                    continue
+                if q and (q not in parts[0] and q not in parts[2].lower() and q not in parts[9].lower()):
+                    continue
+                try:
+                    rss_mb = round(int(parts[5]) / 1024.0, 1)
+                except ValueError:
+                    rss_mb = 0.0
+                processes.append({
+                    "pid": parts[0],
+                    "ppid": parts[1],
+                    "user": parts[2],
+                    "cpu_pct": parts[3],
+                    "mem_pct": parts[4],
+                    "rss_mb": rss_mb,
+                    "stat": parts[6],
+                    "threads": int(parts[7]) if parts[7].isdigit() else 1,
+                    "elapsed": parts[8],
+                    "command": parts[9],
+                })
+                if len(processes) >= cap:
+                    break
+
+    all_u_proc = sorted({str(p["user"]) for p in processes if p.get("user")})
+    if allowed_users is None and platform.system() == "Linux":
+        p_all = subprocess.run(["ps", "-eo", "user:32", "--no-headers"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=2, check=False)
+        if p_all.returncode == 0 and p_all.stdout:
+            all_u_proc = sorted({u.strip() for u in p_all.stdout.splitlines() if u.strip()})
+    elif allowed_users is not None:
+        all_u_proc = sorted(allowed_users)
+
+    return {
+        "status": "ok",
+        "processes": processes,
+        "users": all_u_proc,
+        "panel_pid": os.getpid(),
+    }
+
+
+@router.get("/processes/{pid}")
+async def get_process_detail(pid: int, current_user: dict = Depends(get_current_user)):
+    """Xem thông tin chi tiết của 1 tiến trình theo PID."""
+    if pid <= 0:
+        raise HTTPException(status_code=400, detail="PID không hợp lệ!")
+    if platform.system() != "Linux":
+        return {
+            "status": "ok",
+            "process": {
+                "pid": str(pid), "ppid": "1", "user": "www-data", "cpu_pct": "1.2", "mem_pct": "2.1",
+                "rss_mb": 42.0, "vms_mb": 120.0, "swap_mb": 0.0, "stat": "S", "threads": 1,
+                "elapsed": "01:00:00", "lstart": "2026-12-01", "nice": "0",
+                "cmdline": "php-fpm: pool www", "exe": "/usr/sbin/php-fpm8.2", "cwd": "/",
+                "fd_count": 12, "cgroup": "/system.slice/php8.2-fpm.service",
+            },
+        }
+
+    ps_cols = "pid,ppid,user:32,group:32,%cpu,%mem,rss,vsz,ni,stat,nlwp,etime,lstart,args"
+    proc = subprocess.run(
+        ["ps", "-p", str(pid), "-o", ps_cols, "--no-headers"],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=2, check=False,
+    )
+    if proc.returncode != 0 or not proc.stdout.strip():
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy tiến trình PID {pid} (có thể đã kết thúc).")
+
+    raw_line = proc.stdout.strip()
+    parts = raw_line.split(None, 17)
+    if len(parts) < 17:
+        raise HTTPException(status_code=500, detail="Không thể phân tích thông tin tiến trình.")
+
+    proc_user = parts[2]
+    allowed_users = await _get_allowed_process_users(current_user)
+    if allowed_users is not None and proc_user not in allowed_users:
+        raise HTTPException(status_code=403, detail="Bạn không có quyền xem tiến trình của user khác!")
+
+    p_dir = f"/proc/{pid}"
+    cmdline_raw = ""
+    try:
+        with open(f"{p_dir}/cmdline", "rb") as cf:
+            cmdline_raw = cf.read().replace(b"\x00", b" ").decode("utf-8", errors="replace").strip()
+    except Exception:
+        r_c = subprocess.run(["sudo", "bash", "-c", f"tr '\\0' ' ' < /proc/{int(pid)}/cmdline"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=2, check=False)
+        if r_c.returncode == 0:
+            cmdline_raw = (r_c.stdout or "").strip()
+
+    exe_path = _read_proc_link_privileged(f"{p_dir}/exe")
+    cwd_path = _read_proc_link_privileged(f"{p_dir}/cwd")
+    status_txt = _read_proc_text_privileged(f"{p_dir}/status")
+    cgroup_txt = _read_proc_text_privileged(f"{p_dir}/cgroup").strip()
+
+    swap_mb = 0.0
+    vm_peak_mb = 0.0
+    for ln in status_txt.splitlines():
+        if ln.startswith("VmSwap:"):
+            vals = ln.split()
+            if len(vals) >= 2 and vals[1].isdigit():
+                swap_mb = round(int(vals[1]) / 1024.0, 2)
+        elif ln.startswith("VmPeak:"):
+            vals = ln.split()
+            if len(vals) >= 2 and vals[1].isdigit():
+                vm_peak_mb = round(int(vals[1]) / 1024.0, 1)
+
+    fd_count = 0
+    try:
+        fd_count = len(os.listdir(f"{p_dir}/fd"))
+    except Exception:
+        r_fd = subprocess.run(["sudo", "ls", "-1", f"{p_dir}/fd"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=2, check=False)
+        if r_fd.returncode == 0:
+            fd_count = len([x for x in (r_fd.stdout or "").splitlines() if x.strip()])
+
+    lstart_str = " ".join(parts[12:17])
+    command_str = parts[17] if len(parts) > 17 else cmdline_raw
+
+    return {
+        "status": "ok",
+        "process": {
+            "pid": parts[0],
+            "ppid": parts[1],
+            "user": proc_user,
+            "group": parts[3],
+            "cpu_pct": parts[4],
+            "mem_pct": parts[5],
+            "rss_mb": round(int(parts[6]) / 1024.0, 1) if parts[6].isdigit() else 0.0,
+            "vms_mb": round(int(parts[7]) / 1024.0, 1) if parts[7].isdigit() else 0.0,
+            "vm_peak_mb": vm_peak_mb,
+            "swap_mb": swap_mb,
+            "nice": parts[8],
+            "stat": parts[9],
+            "threads": int(parts[10]) if parts[10].isdigit() else 1,
+            "elapsed": parts[11],
+            "lstart": lstart_str,
+            "cmdline": cmdline_raw or command_str,
+            "exe": exe_path or "-",
+            "cwd": cwd_path or "-",
+            "fd_count": fd_count,
+            "cgroup": cgroup_txt or "-",
+            "is_critical": pid <= 1 or pid == os.getpid(),
+        },
+    }
+
+
+@router.post("/processes/{pid}/kill")
+async def kill_system_process(
+    pid: int,
+    req: KillProcessRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    """Dừng hoặc Force Kill tiến trình theo PID (có kiểm tra quyền RBAC và bảo vệ tiến trình hệ thống cốt lõi)."""
+    if pid <= 1:
+        raise HTTPException(status_code=403, detail="Không được phép dừng tiến trình khởi tạo hệ thống (PID 1)!")
+    if pid == os.getpid():
+        raise HTTPException(status_code=403, detail="Không thể tự kết thúc chính tiến trình PressPanel đang xử lý!")
+
+    sig_name = (req.signal or "TERM").strip().upper()
+    if sig_name not in ("TERM", "KILL", "15", "9"):
+        raise HTTPException(status_code=400, detail="Chỉ hỗ trợ tín hiệu TERM (15) hoặc KILL (9)!")
+    sig_val = signal.SIGKILL if sig_name in ("KILL", "9") else signal.SIGTERM
+    sig_flag = "-9" if sig_val == signal.SIGKILL else "-15"
+
+    if platform.system() != "Linux":
+        return {"status": "ok", "message": f"Đã gửi tín hiệu SIG{sig_name} tới PID {pid}."}
+
+    proc_check = subprocess.run(
+        ["ps", "-p", str(pid), "-o", "user:32,comm", "--no-headers"],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=2, check=False,
+    )
+    if proc_check.returncode != 0 or not proc_check.stdout.strip():
+        raise HTTPException(status_code=404, detail=f"Tiến trình PID {pid} không còn tồn tại.")
+
+    u_parts = proc_check.stdout.strip().split(None, 1)
+    proc_user = u_parts[0]
+    proc_comm = u_parts[1] if len(u_parts) > 1 else ""
+    allowed_users = await _get_allowed_process_users(current_user)
+    if allowed_users is not None and proc_user not in allowed_users:
+        raise HTTPException(status_code=403, detail="Bạn không có quyền dừng tiến trình của user khác!")
+
+    try:
+        os.kill(pid, sig_val)
+    except PermissionError:
+        rk = subprocess.run(["sudo", "kill", sig_flag, str(pid)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=3, check=False)
+        if rk.returncode != 0:
+            raise HTTPException(status_code=500, detail=f"Không thể gửi tín hiệu dừng PID {pid}: {(rk.stderr or rk.stdout).strip()}")
+    except ProcessLookupError:
+        raise HTTPException(status_code=404, detail=f"Tiến trình PID {pid} đã kết thúc trước đó.")
+
+    return {
+        "status": "ok",
+        "message": f"Đã gửi tín hiệu {'SIGKILL (-9)' if sig_val == signal.SIGKILL else 'SIGTERM (-15)'} tới PID {pid} ({proc_comm}).",
     }
 
 
