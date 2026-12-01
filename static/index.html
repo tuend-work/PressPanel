@@ -11596,6 +11596,9 @@ if ($host ~* ^www\\.(.*)$) {
                     setTimeout(refreshLucideIcons, 50);
                     setTimeout(refreshLucideIcons, 200);
                 });
+                watch([profileSubTab, settingsSubTab], () => {
+                    nextTick(() => refreshLucideIcons());
+                });
 
                 watch(showCronModal, () => { refreshLucideIcons(); });
                 watch(showCronOutputModal, () => { refreshLucideIcons(); });

@@ -28,25 +28,25 @@
 
     <!-- Settings Sub-Tabs -->
     <div class="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-surface border border-default w-fit">
-        <button type="button" @click="settingsSubTab = 'general'; setTimeout(refreshLucideIcons, 20)"
+        <button type="button" @click="settingsSubTab = 'general'"
             class="px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
             :class="settingsSubTab === 'general' ? 'bg-blue-600 text-white shadow-sm' : 'text-muted hover:text-main hover:bg-surface-hover'">
             <i data-lucide="globe" class="w-3.5 h-3.5"></i>
             <span>General & SSL</span>
         </button>
-        <button type="button" @click="settingsSubTab = 'preferences'; setTimeout(refreshLucideIcons, 20)"
+        <button type="button" @click="settingsSubTab = 'preferences'"
             class="px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
             :class="settingsSubTab === 'preferences' ? 'bg-blue-600 text-white shadow-sm' : 'text-muted hover:text-main hover:bg-surface-hover'">
             <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
             <span>Panel Settings</span>
         </button>
-        <button type="button" @click="settingsSubTab = 'security'; setTimeout(refreshLucideIcons, 20)"
+        <button type="button" @click="settingsSubTab = 'security'"
             class="px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
             :class="settingsSubTab === 'security' ? 'bg-blue-600 text-white shadow-sm' : 'text-muted hover:text-main hover:bg-surface-hover'">
             <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
             <span>Security</span>
         </button>
-        <button type="button" @click="settingsSubTab = 'whitelabel'; setTimeout(refreshLucideIcons, 20)"
+        <button type="button" @click="settingsSubTab = 'whitelabel'"
             class="px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
             :class="settingsSubTab === 'whitelabel' ? 'bg-blue-600 text-white shadow-sm' : 'text-muted hover:text-main hover:bg-surface-hover'">
             <i data-lucide="palette" class="w-3.5 h-3.5"></i>

@@ -37,19 +37,19 @@
 
     <!-- Navigation Sub-Tabs -->
     <div class="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-surface border border-default w-fit">
-        <button type="button" @click="profileSubTab = 'overview'; setTimeout(refreshLucideIcons, 20)"
+        <button type="button" @click="profileSubTab = 'overview'"
             class="px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
             :class="profileSubTab === 'overview' ? 'bg-blue-600 text-white shadow-sm' : 'text-muted hover:text-main hover:bg-surface-hover'">
             <i data-lucide="user" class="w-3.5 h-3.5"></i>
             <span>Profile & Quotas</span>
         </button>
-        <button type="button" @click="profileSubTab = 'security'; setTimeout(refreshLucideIcons, 20)"
+        <button type="button" @click="profileSubTab = 'security'"
             class="px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
             :class="profileSubTab === 'security' ? 'bg-blue-600 text-white shadow-sm' : 'text-muted hover:text-main hover:bg-surface-hover'">
             <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
             <span>Security & Credentials</span>
         </button>
-        <button type="button" @click="profileSubTab = 'apikeys'; fetchApiKeys(); setTimeout(refreshLucideIcons, 20)"
+        <button type="button" @click="profileSubTab = 'apikeys'; fetchApiKeys()"
             class="px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
             :class="profileSubTab === 'apikeys' ? 'bg-blue-600 text-white shadow-sm' : 'text-muted hover:text-main hover:bg-surface-hover'">
             <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
