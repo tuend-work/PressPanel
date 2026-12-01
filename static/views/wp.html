@@ -1,19 +1,6 @@
 <div v-if="currentTab === 'wp' || (currentTab === 'domains' && domainCategoryFilter === 'wordpress')" class="space-y-4 max-w-7xl mx-auto pb-12">
-    <div v-if="currentUser.role === 'admin'" class="flex items-center justify-end">
-        <div class="flex items-center gap-1 bg-surface-subtle p-1 rounded-lg border border-default">
-            <button type="button" @click="wpMainTab = 'sites'" :class="['px-3 py-1 text-xs font-semibold rounded-md transition flex items-center gap-1.5', wpMainTab === 'sites' ? 'bg-primary text-white shadow-sm' : 'text-sub hover:text-main']">
-                <i data-lucide="globe" class="w-3.5 h-3.5"></i>
-                <span>Tất cả Website ({{ wpInstances.length }})</span>
-            </button>
-            <button type="button" @click="openGlobalPluginsTab()" :class="['px-3 py-1 text-xs font-semibold rounded-md transition flex items-center gap-1.5', wpMainTab === 'global_plugins' ? 'bg-primary text-white shadow-sm' : 'text-sub hover:text-main']">
-                <i data-lucide="plug" class="w-3.5 h-3.5"></i>
-                <span>Plugins Toàn Server</span>
-            </button>
-        </div>
-    </div>
-
     <!-- UNIFIED ACTION & SEARCH TOOLBAR (Ultimate WP Manager Style) -->
-    <div v-if="wpMainTab === 'sites'" class="flex flex-wrap items-center justify-between gap-2.5 bg-surface p-3 rounded-xl border border-slate-800 shadow-sm">
+    <div class="flex flex-wrap items-center justify-between gap-2.5 bg-surface p-3 rounded-xl border border-slate-800 shadow-sm">
         <div class="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
             <button type="button" @click="openWpInstallModal()" class="px-3.5 py-2 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white transition flex items-center gap-1.5 shadow-sm shadow-blue-500/20">
                 <i data-lucide="plus" class="w-3.5 h-3.5"></i>
@@ -41,7 +28,7 @@
     </div>
 
     <!-- VIEW 1: ACCORDION LIST OF WORDPRESS INSTALLATIONS -->
-    <div v-if="wpMainTab === 'sites'" class="space-y-3">
+    <div class="space-y-3">
         <!-- Empty State -->
         <div v-if="filteredWpInstances.length === 0" class="text-center py-16 bg-surface border border-slate-800 rounded-xl shadow-sm">
             <div class="w-12 h-12 mx-auto rounded-full bg-slate-800 text-slate-400 flex items-center justify-center mb-3">
@@ -659,60 +646,6 @@
                         </div>
                     </div>
                 </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- VIEW 2: GLOBAL PLUGINS (ADMIN SERVER-WIDE) -->
-    <div v-if="wpMainTab === 'global_plugins'" class="space-y-4">
-        <div class="bg-surface p-4 rounded-xl border border-slate-800 shadow-sm flex items-center justify-between">
-            <div>
-                <h3 class="text-sm font-bold text-white">Quản lý Plugins Tập Trung Toàn Server</h3>
-                <p class="text-xs text-slate-400">Gom nhóm toàn bộ Plugins trên tất cả website. Cho phép Admin cập nhật và làm sạch mã độc hàng loạt bằng Direct ZIP.</p>
-            </div>
-            <button type="button" @click="fetchGlobalPlugins()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-xs font-semibold rounded-lg text-slate-200 transition flex items-center gap-1.5">
-                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
-                <span>Tải lại</span>
-            </button>
-        </div>
-
-        <div class="bg-surface rounded-xl border border-slate-800 overflow-hidden shadow-sm">
-            <div class="overflow-x-auto">
-                <table class="w-full text-left text-xs text-slate-300">
-                    <thead class="bg-surface text-slate-400 font-semibold border-b border-slate-800">
-                        <tr>
-                            <th class="px-4 py-3">Tên Plugin / Slug</th>
-                            <th class="px-4 py-3">Số Website Sử Dụng</th>
-                            <th class="px-4 py-3">Các Website Cài Đặt</th>
-                            <th class="px-4 py-3 text-right">Hành Động Hàng Loạt</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-slate-800">
-                        <tr v-if="wpGlobalPlugins.length === 0">
-                            <td colspan="4" class="px-4 py-8 text-center text-slate-400">Đang quét hoặc không có dữ liệu plugin toàn server</td>
-                        </tr>
-                        <tr v-for="gp in wpGlobalPlugins" :key="gp.slug" class="hover:bg-slate-800/40">
-                            <td class="px-4 py-3 font-semibold text-slate-200">
-                                <div>{{ gp.name }}</div>
-                                <div class="text-[11px] font-mono text-slate-400">{{ gp.slug }}</div>
-                            </td>
-                            <td class="px-4 py-3 font-bold text-blue-400">{{ gp.sites.length }} sites</td>
-                            <td class="px-4 py-3">
-                                <div class="flex flex-wrap gap-1 max-w-md">
-                                    <span v-for="st in gp.sites" :key="st.domain" class="px-1.5 py-0.5 rounded text-[10px] bg-slate-800 text-slate-300 border border-slate-700">
-                                        {{ st.domain }} (v{{ st.version }})
-                                    </span>
-                                </div>
-                            </td>
-                            <td class="px-4 py-3 text-right">
-                                <button type="button" @click="bulkUpdateGlobalPlugin(gp.slug)" class="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-semibold shadow-sm transition inline-flex items-center gap-1.5">
-                                    <i data-lucide="download-cloud" class="w-3 h-3"></i>
-                                    <span>Làm Sạch / Cập Nhật All</span>
-                                </button>
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
             </div>
         </div>
     </div>
