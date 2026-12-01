@@ -142,10 +142,11 @@ class DestinationCreateReq(BaseModel):
     name: str
     storage_type: str = "gdrive"  # local | gdrive | s3 | r2 | wasabi | minio | b2 | ftp | ftps | sftp | ssh | rsync_ssh | onedrive | dropbox | webdav
     # Google Drive fields
-    auth_mode: Optional[str] = "oauth2"  # 'oauth2' | 'service_account'
+    auth_mode: Optional[str] = "oauth2"  # 'presspanel_oauth' | 'oauth2' | 'service_account' | 'rclone'
     client_id: Optional[str] = ""
     client_secret: Optional[str] = ""
     refresh_token: Optional[str] = ""
+    account_email: Optional[str] = ""
     service_account_json: Optional[str] = ""
     folder_id: Optional[str] = ""
     keep_local: Optional[bool] = True
@@ -1482,6 +1483,20 @@ def _build_dest_config(req: DestinationCreateReq, existing_cfg: Optional[Dict[st
                 "folder_id": (req.folder_id or "").strip(),
                 "drive_id": (req.drive_id or "").strip(),
                 "base_path": (req.base_path or "PressPanel").strip(),
+                "keep_local": bool(req.keep_local),
+            }
+        elif auth_mode == "presspanel_oauth":
+            rtok = (req.refresh_token or ex.get("refresh_token") or "").strip()
+            if not rtok:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Vui lòng bấm nút Kết nối Google Drive (1-Click) để cấp quyền trước!",
+                )
+            cfg_out = {
+                "auth_mode": "presspanel_oauth",
+                "refresh_token": rtok,
+                "account_email": (req.account_email or ex.get("account_email") or "").strip(),
+                "folder_id": (req.folder_id or "").strip(),
                 "keep_local": bool(req.keep_local),
             }
         else:

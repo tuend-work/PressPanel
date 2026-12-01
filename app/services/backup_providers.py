@@ -218,6 +218,7 @@ class GoogleDriveProvider(BaseBackupProvider):
     """
     provider_type = "gdrive"
     TOKEN_URL = "https://oauth2.googleapis.com/token"
+    OAUTH_BROKER_REFRESH_URL = "https://presspanel.org/api/oauth/google/refresh.php"
     DRIVE_API = "https://www.googleapis.com/drive/v3"
     UPLOAD_API = "https://www.googleapis.com/upload/drive/v3"
     CHUNK_SIZE = 16 * 1024 * 1024  # 16 MB chunk cho resumable upload tốc độ cao
@@ -335,20 +336,38 @@ class GoogleDriveProvider(BaseBackupProvider):
             client_id = (self.config.get("client_id") or "").strip()
             client_secret = (self.config.get("client_secret") or "").strip()
             refresh_token = (self.config.get("refresh_token") or "").strip()
-            if not client_id or not client_secret or not refresh_token:
-                raise BackupProviderError("Thiếu Client ID, Client Secret hoặc Refresh Token của Google Drive!")
-            form = urllib.parse.urlencode({
-                "client_id": client_id,
-                "client_secret": client_secret,
-                "refresh_token": refresh_token,
-                "grant_type": "refresh_token",
-            }).encode("utf-8")
-            _, body, _ = self._http_json(
-                self.TOKEN_URL,
-                method="POST",
-                headers={"Content-Type": "application/x-www-form-urlencoded"},
-                data=form,
-            )
+            if auth_mode == "presspanel_oauth" or (refresh_token and not client_id and not client_secret):
+                if not refresh_token:
+                    raise BackupProviderError("Thiếu Refresh Token của Google Drive (1-Click OAuth)!")
+                broker_url = (self.config.get("oauth_broker_url") or self.OAUTH_BROKER_REFRESH_URL).strip()
+                payload = json.dumps({"refresh_token": refresh_token}).encode("utf-8")
+                _, body, _ = self._http_json(
+                    broker_url,
+                    method="POST",
+                    headers={
+                        "Content-Type": "application/json",
+                        "User-Agent": "PressPanel/2.10",
+                    },
+                    data=payload,
+                    timeout=30,
+                )
+                if not body.get("access_token"):
+                    raise BackupProviderError(f"OAuth Broker không trả về access_token: {body.get('error') or body}")
+            else:
+                if not client_id or not client_secret or not refresh_token:
+                    raise BackupProviderError("Thiếu Client ID, Client Secret hoặc Refresh Token của Google Drive!")
+                form = urllib.parse.urlencode({
+                    "client_id": client_id,
+                    "client_secret": client_secret,
+                    "refresh_token": refresh_token,
+                    "grant_type": "refresh_token",
+                }).encode("utf-8")
+                _, body, _ = self._http_json(
+                    self.TOKEN_URL,
+                    method="POST",
+                    headers={"Content-Type": "application/x-www-form-urlencoded"},
+                    data=form,
+                )
 
         token = body.get("access_token")
         if not token:

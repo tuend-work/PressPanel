@@ -12120,13 +12120,16 @@ if ($host ~* ^www\\.(.*)$) {
                 const gdriveAuthUrl = ref('');
                 const gdriveAuthCodeInput = ref('');
                 const exchangingGdriveCode = ref(false);
+                const gdriveOAuthConnecting = ref(false);
+                const gdriveOAuthNonce = ref('');
                 const _defaultDestForm = () => ({
                     name: '',
                     storage_type: 'gdrive',
-                    auth_mode: 'oauth2',
+                    auth_mode: 'presspanel_oauth',
                     client_id: '',
                     client_secret: '',
                     refresh_token: '',
+                    account_email: '',
                     service_account_json: '',
                     folder_id: '',
                     keep_local: true,
@@ -12184,6 +12187,7 @@ if ($host ~* ^www\\.(.*)$) {
                         storage_type: d.storage_type || 'gdrive',
                         auth_mode: d.auth_mode || 'oauth2',
                         client_id: d.client_id || '',
+                        account_email: d.account_email || '',
                         folder_id: d.folder_id || '',
                         keep_local: d.keep_local !== false,
                         local_path: d.local_path || '/backup',
@@ -12200,6 +12204,57 @@ if ($host ~* ^www\\.(.*)$) {
                         compression_level: d.compression_level || 6
                     };
                     showAddDestModal.value = true;
+                };
+
+                const handlePressPanelGdriveOAuthMessage = (ev) => {
+                    if (ev.origin !== 'https://presspanel.org') return;
+                    const data = ev.data || {};
+                    if (data.type !== 'presspanel_gdrive_oauth') return;
+                    if (gdriveOAuthNonce.value && data.nonce && data.nonce !== gdriveOAuthNonce.value) return;
+                    if (!data.refresh_token) return;
+                    destForm.value.auth_mode = 'presspanel_oauth';
+                    destForm.value.refresh_token = data.refresh_token;
+                    destForm.value.account_email = data.account_email || '';
+                    if (!destForm.value.name || !destForm.value.name.trim()) {
+                        destForm.value.name = data.account_email || 'Google Drive';
+                    }
+                    gdriveOAuthConnecting.value = false;
+                    destTestResult.value = {
+                        ok: true,
+                        message: 'Đã kết nối Google Drive' + (data.account_email ? ' (' + data.account_email + ')' : '') + '! Bấm Kiểm tra kết nối hoặc Lưu Destination.'
+                    };
+                };
+
+                if (typeof window !== 'undefined' && !window.__ppGdriveOAuthBound) {
+                    window.__ppGdriveOAuthBound = true;
+                    window.addEventListener('message', handlePressPanelGdriveOAuthMessage);
+                }
+
+                const startPressPanelGdriveOAuth = () => {
+                    const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+                    let nonce = '';
+                    for (let i = 0; i < 24; i++) nonce += chars[Math.floor(Math.random() * chars.length)];
+                    gdriveOAuthNonce.value = nonce;
+                    gdriveOAuthConnecting.value = true;
+                    destTestResult.value = null;
+                    const url = 'https://presspanel.org/oauth/google/start.php?origin=' +
+                        encodeURIComponent(window.location.origin) +
+                        '&nonce=' + encodeURIComponent(nonce);
+                    const w = 540, h = 680;
+                    const left = Math.max(0, Math.round((window.screen.width - w) / 2));
+                    const top = Math.max(0, Math.round((window.screen.height - h) / 2));
+                    const popup = window.open(url, 'pp_gdrive_oauth', `width=${w},height=${h},left=${left},top=${top},resizable=yes,scrollbars=yes`);
+                    if (!popup) {
+                        gdriveOAuthConnecting.value = false;
+                        showAlert('Trình duyệt đã chặn popup! Vui lòng cho phép mở cửa sổ mới cho trang quản trị này.');
+                        return;
+                    }
+                    const timer = setInterval(() => {
+                        if (popup.closed) {
+                            clearInterval(timer);
+                            gdriveOAuthConnecting.value = false;
+                        }
+                    }, 500);
                 };
 
                 const rcloneGdriveAuthCmd = computed(() => {
@@ -13315,8 +13370,8 @@ if ($host ~* ^www\\.(.*)$) {
                     restoreManifest, restoreChainSteps, restoreBrowsePath, restoreBrowseEntries, restoreBrowseSegments,
                     loadingRestoreFiles, browseBackupFiles, removeSelectedRestorePath, restoreForm, openRestoreModal, selectAllRestoreComponents,
                     submitGranularRestore, handleRestoreBackup, fetchBackupDestinations, showAddDestModal, savingDest,
-                    testingDest, testingSavedDestId, destTestResult, gdriveAuthUrl, gdriveAuthCodeInput, exchangingGdriveCode,
-                    destForm, openAddDestModal, onDestStorageTypeChange, rcloneGdriveAuthCmd, copyRcloneAuthorizeCmd, generateGdriveAuthUrl, exchangeGdriveAuthCode, testRawDestination, testSavedDestination,
+                    testingDest, testingSavedDestId, destTestResult, gdriveAuthUrl, gdriveAuthCodeInput, exchangingGdriveCode, gdriveOAuthConnecting,
+                    destForm, openAddDestModal, onDestStorageTypeChange, startPressPanelGdriveOAuth, rcloneGdriveAuthCmd, copyRcloneAuthorizeCmd, generateGdriveAuthUrl, exchangeGdriveAuthCode, testRawDestination, testSavedDestination,
                     submitAddDestination, handleDeleteDestination, fetchBackupSchedules, showAddScheduleModal,
                     savingSchedule, scheduleForm, openAddScheduleModal, submitAddSchedule, handleToggleSchedule,
                     handleRunScheduleNow, handleDeleteSchedule, refreshCurrentBackupTab, switchBackupTab,

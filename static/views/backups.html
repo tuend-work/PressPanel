@@ -268,8 +268,9 @@
                                         <div v-if="d.storage_type === 'local'" class="truncate font-mono">Path: <span class="text-slate-200">{{ d.local_path }}</span></div>
                                         <template v-else-if="d.storage_type === 'gdrive'">
                                             <div class="flex flex-wrap items-center gap-1">
-                                                <span>Auth: <b class="text-slate-200">{{ d.auth_mode === 'rclone' ? 'Rclone Token' : (d.auth_mode === 'service_account' ? 'Service Account' : 'OAuth2') }}</b></span>
-                                                <span v-if="d.auth_mode === 'rclone' && d.has_custom_client_id" class="px-1.5 py-0.5 rounded text-[9.5px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Client ID riêng</span>
+                                                <span>Auth: <b class="text-slate-200">{{ d.auth_mode === 'presspanel_oauth' ? 'PressPanel 1-Click' : (d.auth_mode === 'rclone' ? 'Rclone Token' : (d.auth_mode === 'service_account' ? 'Service Account' : 'OAuth2')) }}</b></span>
+                                                <span v-if="d.auth_mode === 'presspanel_oauth'" class="px-1.5 py-0.5 rounded text-[9.5px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">1-Click</span>
+                                                <span v-else-if="d.auth_mode === 'rclone' && d.has_custom_client_id" class="px-1.5 py-0.5 rounded text-[9.5px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Client ID riêng</span>
                                                 <span v-else-if="d.auth_mode === 'rclone'" title="Đang dùng Client ID mặc định của Rclone (có thể bị Google giới hạn 403). Sửa để nhập Client ID riêng." class="px-1.5 py-0.5 rounded text-[9.5px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">Shared Client ID</span>
                                             </div>
                                             <div v-if="d.account_email" class="truncate">Email: <b class="text-sky-400">{{ d.account_email }}</b></div>
@@ -1095,27 +1096,62 @@
 
                                 <!-- Google Drive -->
                                 <template v-else-if="destForm.storage_type === 'gdrive'">
-                                    <div class="grid grid-cols-3 gap-2">
+                                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                                        <button type="button" @click="destForm.auth_mode = 'presspanel_oauth'"
+                                            :class="destForm.auth_mode === 'presspanel_oauth' ? 'p-2 rounded-lg bg-sky-600/20 border border-sky-500 text-sky-300 font-semibold flex items-center justify-center gap-1.5' : 'p-2 rounded-lg bg-canvas border border-default text-slate-400 flex items-center justify-center gap-1.5'">
+                                            <i data-lucide="cloud" class="w-3.5 h-3.5"></i>
+                                            <span>1-Click Google</span>
+                                        </button>
                                         <button type="button" @click="destForm.auth_mode = 'oauth2'"
                                             :class="destForm.auth_mode === 'oauth2' ? 'p-2 rounded-lg bg-sky-600/20 border border-sky-500 text-sky-300 font-semibold' : 'p-2 rounded-lg bg-canvas border border-default text-slate-400'">
-                                            OAuth2 Refresh Token
-                                        </button>
-                                        <button type="button" @click="destForm.auth_mode = 'service_account'"
-                                            :class="destForm.auth_mode === 'service_account' ? 'p-2 rounded-lg bg-sky-600/20 border border-sky-500 text-sky-300 font-semibold' : 'p-2 rounded-lg bg-canvas border border-default text-slate-400'">
-                                            Service Account JSON
+                                            OAuth2 riêng
                                         </button>
                                         <button type="button" @click="destForm.auth_mode = 'rclone'"
                                             :class="destForm.auth_mode === 'rclone' ? 'p-2 rounded-lg bg-sky-600/20 border border-sky-500 text-sky-300 font-semibold' : 'p-2 rounded-lg bg-canvas border border-default text-slate-400'">
                                             Rclone Token
                                         </button>
+                                        <button type="button" @click="destForm.auth_mode = 'service_account'"
+                                            :class="destForm.auth_mode === 'service_account' ? 'p-2 rounded-lg bg-sky-600/20 border border-sky-500 text-sky-300 font-semibold' : 'p-2 rounded-lg bg-canvas border border-default text-slate-400'">
+                                            Service Account
+                                        </button>
                                     </div>
-                                    <template v-if="destForm.auth_mode === 'oauth2'">
+                                    <template v-if="destForm.auth_mode === 'presspanel_oauth'">
+                                        <div class="p-3.5 rounded-lg bg-sky-950/25 border border-sky-500/30 space-y-2.5">
+                                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                                <div class="text-[11px] text-slate-300">
+                                                    <div class="font-semibold text-sky-300 flex items-center gap-1.5">
+                                                        <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+                                                        <span>Ủy quyền Google Drive 1-Click qua PressPanel.org</span>
+                                                    </div>
+                                                    <div class="text-slate-400 mt-0.5">Không cần tạo Client ID hay dán JSON thủ công. Dữ liệu backup truyền thẳng từ VPS lên Google Drive.</div>
+                                                </div>
+                                                <button type="button" @click="startPressPanelGdriveOAuth" :disabled="gdriveOAuthConnecting"
+                                                    class="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs flex items-center gap-1.5 shrink-0 disabled:opacity-60">
+                                                    <i data-lucide="link" class="w-3.5 h-3.5"></i>
+                                                    <span>{{ gdriveOAuthConnecting ? 'Đang chờ Google...' : ((destForm.refresh_token || (destEditId && destForm.auth_mode === 'presspanel_oauth')) ? 'Kết nối lại Google Drive' : 'Kết nối Google Drive (1-Click)') }}</span>
+                                                </button>
+                                            </div>
+                                            <div v-if="destForm.refresh_token || (destEditId && destForm.account_email)" class="px-2.5 py-1.5 rounded bg-emerald-950/40 border border-emerald-500/30 text-emerald-300 text-[11px] flex items-center gap-1.5">
+                                                <i data-lucide="check-circle" class="w-3.5 h-3.5 shrink-0"></i>
+                                                <span>Đã kết nối Google Drive<span v-if="destForm.account_email">: <b class="font-mono">{{ destForm.account_email }}</b></span></span>
+                                            </div>
+                                        </div>
+                                        <input type="password" v-model="destForm.refresh_token" placeholder="Refresh Token (tự động điền sau khi bấm Kết nối Google Drive)" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono text-[11px]">
+                                        <input type="text" v-model="destForm.folder_id" placeholder="Google Drive Folder ID (tùy chọn — bỏ trống tự tạo thư mục PressPanel)" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
+                                    </template>
+                                    <template v-else-if="destForm.auth_mode === 'oauth2'">
                                         <input type="text" v-model="destForm.client_id" placeholder="OAuth2 Client ID" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
                                         <input type="password" v-model="destForm.client_secret" placeholder="OAuth2 Client Secret" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
                                         <div class="p-3 rounded-lg bg-sky-950/25 border border-sky-500/30 space-y-2">
                                             <div class="flex items-center justify-between">
-                                                <span class="font-bold text-sky-300">⚡ Lấy nhanh Refresh Token</span>
-                                                <button type="button" @click="generateGdriveAuthUrl" class="px-2.5 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white font-semibold">🔗 Mở Link Google</button>
+                                                <span class="font-bold text-sky-300 flex items-center gap-1.5">
+                                                    <i data-lucide="key" class="w-3.5 h-3.5"></i>
+                                                    <span>Lấy nhanh Refresh Token</span>
+                                                </span>
+                                                <button type="button" @click="generateGdriveAuthUrl" class="px-2.5 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white font-semibold flex items-center gap-1">
+                                                    <i data-lucide="external-link" class="w-3 h-3"></i>
+                                                    <span>Mở Link Google</span>
+                                                </button>
                                             </div>
                                             <div class="flex gap-2">
                                                 <input type="text" v-model="gdriveAuthCodeInput" placeholder="Dán URL http://localhost/?code=... hoặc mã code" class="flex-1 px-2.5 py-1.5 rounded-lg bg-canvas border border-default text-slate-200 font-mono text-[11px]">
@@ -1141,7 +1177,7 @@
                                             </div>
                                             <div class="px-2 py-1 rounded bg-canvas/80 border border-default/60 font-mono text-[10.5px] text-sky-300 break-all select-all">{{ rcloneGdriveAuthCmd }}</div>
                                             <div class="text-[10px] text-slate-400">
-                                                💡 Bỏ trống Client ID để dùng mặc định của Rclone (có thể bị Google giới hạn 403). Nếu nhập Client ID &amp; Secret riêng để đạt tối đa băng thông, hãy tạo token bằng đúng lệnh trên.
+                                                Bỏ trống Client ID để dùng mặc định của Rclone (có thể bị Google giới hạn 403). Nếu nhập Client ID &amp; Secret riêng để đạt tối đa băng thông, hãy tạo token bằng đúng lệnh trên.
                                             </div>
                                         </div>
                                         <textarea v-model="destForm.rclone_token_json" rows="3" placeholder='{"access_token":"...","token_type":"Bearer","refresh_token":"...","expiry":"..."}' class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono text-[11px]"></textarea>
