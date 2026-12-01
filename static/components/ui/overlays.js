@@ -143,16 +143,16 @@
     };
 
     // Unified Toast & Confirm Dialogs (Replaces native alert() / confirm())
-    function uiToast(message, type) {
+    function uiToast(message, type, opts) {
         const icon = type || 'success';
         if (typeof global.Swal !== 'undefined') {
             return global.Swal.fire({
                 toast: true,
-                position: 'top-end',
+                position: (opts && opts.position) || 'bottom-end',
                 icon: icon,
                 title: message,
                 showConfirmButton: false,
-                timer: 3500,
+                timer: (opts && opts.timer) || 2600,
                 timerProgressBar: true
             });
         }

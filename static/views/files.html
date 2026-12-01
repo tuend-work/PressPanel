@@ -15,6 +15,37 @@
         </div>
     </div>
 
+    <!-- MULTI-TAB DIRECTORY BAR -->
+    <div id="pp-file-tabs-bar" class="flex items-center justify-between gap-2 bg-surface px-2.5 py-2 rounded-2xl border border-slate-800 shadow-sm">
+        <div class="flex items-center gap-1.5 overflow-x-auto custom-scrollbar min-w-0 flex-1">
+            <div v-for="tab in fileManagerTabs" :key="tab.id"
+                @click="switchFileManagerTab(tab.id)"
+                @auxclick.middle.prevent="closeFileManagerTab(tab.id)"
+                :title="tab.absolutePath || tab.path || tab.label"
+                :class="['group inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11.5px] font-medium cursor-pointer transition shrink-0 border select-none',
+                    activeFileTabId === tab.id ? 'bg-blue-600/15 text-blue-300 border-blue-500/40 shadow-sm' : 'bg-canvas text-slate-400 border-slate-800 hover:bg-slate-800/70 hover:text-slate-200']">
+                <i :data-lucide="tab.path ? 'folder' : 'hard-drive'" class="w-3.5 h-3.5 shrink-0" :class="activeFileTabId === tab.id ? 'text-blue-400' : 'text-slate-500'"></i>
+                <span class="truncate max-w-[150px] font-mono">{{ tab.label }}</span>
+                <button v-if="fileManagerTabs.length > 1" type="button"
+                    @click.stop="closeFileManagerTab(tab.id)"
+                    title="Đóng tab"
+                    class="ml-0.5 p-0.5 rounded hover:bg-rose-500/20 text-slate-500 hover:text-rose-400 transition">
+                    <i data-lucide="x" class="w-3 h-3"></i>
+                </button>
+            </div>
+            <button type="button" @click="addFileManagerTab()" title="Mở tab thư mục mới"
+                class="w-7 h-7 rounded-xl bg-canvas border border-slate-700/80 hover:bg-slate-800 hover:border-blue-500/50 text-slate-300 hover:text-blue-400 inline-flex items-center justify-center transition shrink-0">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+            </button>
+        </div>
+
+        <button v-if="editorTabs.length > 0 && !showEditFileModal" type="button" @click="reopenMinimizedEditor()"
+            class="px-2.5 py-1.5 rounded-xl bg-blue-600/15 hover:bg-blue-600/25 border border-blue-500/40 text-blue-300 text-[11px] font-semibold inline-flex items-center gap-1.5 transition shrink-0 whitespace-nowrap">
+            <i data-lucide="file-code" class="w-3.5 h-3.5 text-blue-400"></i>
+            <span>Trình soạn thảo ({{ editorTabs.length }} tệp)</span>
+        </button>
+    </div>
+
     <!-- BAR 1: PATH NAVIGATION, SCOPE BADGE & SEARCH -->
     <div class="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5 bg-surface p-3 rounded-2xl border border-slate-800 shadow-lg">
 
@@ -329,6 +360,11 @@
                         </td>
 
                         <td class="py-2.5 px-3 text-right pr-4 whitespace-nowrap space-x-1">
+                            <button v-if="item.is_dir" type="button" @click.stop="openFolderInNewTab(item.name)"
+                                class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-blue-300 transition inline-flex items-center gap-1" title="Mở thư mục trong tab mới">
+                                <i data-lucide="folder-plus" class="w-3 h-3"></i>
+                                <span>Tab mới</span>
+                            </button>
                             <button v-if="!item.is_dir && item.is_image" type="button" @click="openPreviewImage(item.name)"
                                 class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 transition" title="Xem ảnh">
                                 Xem
@@ -469,86 +505,92 @@
          :style="{ top: fileContextMenu.y + 'px', left: fileContextMenu.x + 'px' }"
          class="fixed z-[90] w-56 bg-surface border border-strong rounded-[7px] shadow-2xl py-1.5 text-xs text-main select-none">
         <div class="px-3 py-1.5 border-b border-default flex items-center gap-2 text-[11px] text-muted font-mono truncate">
-            <span>{{ fileContextMenu.item.is_dir ? '📁' : (fileContextMenu.item.is_archive ? '📦' : (fileContextMenu.item.is_image ? '🖼️' : '📄')) }}</span>
+            <i :data-lucide="fileContextMenu.item.is_dir ? 'folder' : (fileContextMenu.item.is_archive ? 'archive' : (fileContextMenu.item.is_image ? 'image' : 'file-text'))" class="w-3.5 h-3.5 text-blue-400 shrink-0"></i>
             <span class="truncate font-semibold text-main">{{ fileContextMenu.item.name }}</span>
         </div>
 
         <template v-if="fileContextMenu.item.is_archive">
             <button type="button" @click="ctxAction('extract')"
                 class="w-full px-3 py-2 text-left hover:bg-surface-hover flex items-center gap-2.5 transition">
-                <span class="w-4 text-center text-blue-400">📦</span><span>Extract</span>
+                <i data-lucide="package-open" class="w-3.5 h-3.5 text-blue-400 shrink-0"></i><span>Extract</span>
             </button>
             <button type="button" @click="ctxAction('archivePreview')"
                 class="w-full px-3 py-2 text-left hover:bg-surface-hover flex items-center gap-2.5 transition">
-                <span class="w-4 text-center text-blue-400">👁️</span><span>Archive Preview</span>
+                <i data-lucide="eye" class="w-3.5 h-3.5 text-blue-400 shrink-0"></i><span>Archive Preview</span>
             </button>
         </template>
-        <button v-else-if="fileContextMenu.item.is_dir" type="button" @click="ctxAction('open')"
-            class="w-full px-3 py-2 text-left hover:bg-surface-hover flex items-center gap-2.5 transition">
-            <span class="w-4 text-center">📂</span><span>Mở thư mục</span>
-        </button>
+        <template v-else-if="fileContextMenu.item.is_dir">
+            <button type="button" @click="ctxAction('open')"
+                class="w-full px-3 py-2 text-left hover:bg-surface-hover flex items-center gap-2.5 transition">
+                <i data-lucide="folder-open" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i><span>Mở thư mục</span>
+            </button>
+            <button type="button" @click="ctxAction('openNewTab')"
+                class="w-full px-3 py-2 text-left hover:bg-surface-hover flex items-center gap-2.5 transition text-blue-300">
+                <i data-lucide="folder-plus" class="w-3.5 h-3.5 text-blue-400 shrink-0"></i><span>Mở trong tab mới</span>
+            </button>
+        </template>
         <button v-else-if="fileContextMenu.item.is_image" type="button" @click="ctxAction('preview')"
             class="w-full px-3 py-2 text-left hover:bg-surface-hover flex items-center gap-2.5 transition">
-            <span class="w-4 text-center">🖼️</span><span>Xem ảnh</span>
+            <i data-lucide="image" class="w-3.5 h-3.5 text-cyan-400 shrink-0"></i><span>Xem ảnh</span>
         </button>
         <button v-else type="button" @click="ctxAction('edit')"
             class="w-full px-3 py-2 text-left hover:bg-surface-hover flex items-center gap-2.5 transition">
-            <span class="w-4 text-center">📝</span><span>Edit (Chỉnh sửa)</span>
+            <i data-lucide="file-edit" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i><span>Edit (Chỉnh sửa)</span>
         </button>
 
         <button v-if="!fileContextMenu.item.is_dir" type="button" @click="ctxAction('download')"
             class="w-full px-3 py-2 text-left hover:bg-surface-hover flex items-center gap-2.5 transition">
-            <span class="w-4 text-center text-blue-400">⬇️</span><span>Download</span>
+            <i data-lucide="download" class="w-3.5 h-3.5 text-blue-400 shrink-0"></i><span>Download</span>
         </button>
 
         <button type="button" @click="ctxAction('chmod')"
             class="w-full px-3 py-2 text-left hover:bg-surface-hover flex items-center gap-2.5 transition">
-            <span class="w-4 text-center text-amber-400">🔒</span><span>Permission ({{ fileContextMenu.item.mode }})</span>
+            <i data-lucide="lock" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i><span>Permission ({{ fileContextMenu.item.mode }})</span>
         </button>
 
         <div class="my-1 border-t border-default"></div>
 
         <button type="button" @click="ctxAction('copy')"
             class="w-full px-3 py-2 text-left hover:bg-surface-hover flex items-center gap-2.5 transition">
-            <span class="w-4 text-center">📋</span><span>Copy</span>
+            <i data-lucide="copy" class="w-3.5 h-3.5 text-slate-400 shrink-0"></i><span>Copy</span>
         </button>
         <button type="button" @click="ctxAction('copyPath')"
             class="w-full px-3 py-2 text-left hover:bg-surface-hover flex items-center gap-2.5 transition">
-            <span class="w-4 text-center">🔗</span><span>Copy Path</span>
+            <i data-lucide="link" class="w-3.5 h-3.5 text-slate-400 shrink-0"></i><span>Copy Path</span>
         </button>
         <button type="button" @click="ctxAction('cut')"
             class="w-full px-3 py-2 text-left hover:bg-surface-hover flex items-center gap-2.5 transition">
-            <span class="w-4 text-center text-cyan-400">✂️</span><span>Cut</span>
+            <i data-lucide="scissors" class="w-3.5 h-3.5 text-cyan-400 shrink-0"></i><span>Cut</span>
         </button>
         <button v-if="clipboardItems.length > 0" type="button" @click="ctxAction('paste')"
             class="w-full px-3 py-2 text-left hover:bg-surface-hover flex items-center gap-2.5 transition text-blue-400">
-            <span class="w-4 text-center">📥</span><span>Paste ({{ clipboardItems.length }} mục)</span>
+            <i data-lucide="clipboard-paste" class="w-3.5 h-3.5 text-blue-400 shrink-0"></i><span>Paste ({{ clipboardItems.length }} mục)</span>
         </button>
 
         <div class="my-1 border-t border-default"></div>
 
         <button type="button" @click="ctxAction('rename')"
             class="w-full px-3 py-2 text-left hover:bg-surface-hover flex items-center gap-2.5 transition">
-            <span class="w-4 text-center text-blue-400">✏️</span><span>Rename</span>
+            <i data-lucide="pencil" class="w-3.5 h-3.5 text-blue-400 shrink-0"></i><span>Rename</span>
         </button>
         <button type="button" @click="ctxAction('compress')"
             class="w-full px-3 py-2 text-left hover:bg-surface-hover flex items-center gap-2.5 transition">
-            <span class="w-4 text-center text-cyan-400">🗜️</span><span>Compress</span>
+            <i data-lucide="archive" class="w-3.5 h-3.5 text-cyan-400 shrink-0"></i><span>Compress</span>
         </button>
         <button v-if="fileContextMenu.item.is_dir" type="button" @click="ctxAction('size')"
             class="w-full px-3 py-2 text-left hover:bg-surface-hover flex items-center gap-2.5 transition">
-            <span class="w-4 text-center">📊</span><span>Tính dung lượng</span>
+            <i data-lucide="bar-chart-2" class="w-3.5 h-3.5 text-slate-400 shrink-0"></i><span>Tính dung lượng</span>
         </button>
         <button type="button" @click="ctxAction('properties')"
             class="w-full px-3 py-2 text-left hover:bg-surface-hover flex items-center gap-2.5 transition">
-            <span class="w-4 text-center text-blue-400">ℹ️</span><span>Properties</span>
+            <i data-lucide="info" class="w-3.5 h-3.5 text-blue-400 shrink-0"></i><span>Properties</span>
         </button>
 
         <div class="my-1 border-t border-default"></div>
 
         <button type="button" @click="ctxAction('delete')"
             class="w-full px-3 py-2 text-left hover:bg-rose-500/15 text-rose-400 flex items-center gap-2.5 transition font-medium">
-            <span class="w-4 text-center">🗑️</span><span>Delete</span>
+            <i data-lucide="trash-2" class="w-3.5 h-3.5 text-rose-400 shrink-0"></i><span>Delete</span>
         </button>
     </div>
 
@@ -558,7 +600,7 @@
         <div class="bg-surface border border-default rounded-[7px] max-w-md w-full p-5 shadow-2xl text-xs space-y-4">
             <div class="flex items-center justify-between border-b border-default pb-3">
                 <div class="flex items-center gap-2">
-                    <span class="text-lg">ℹ️</span>
+                    <i data-lucide="info" class="w-4 h-4 text-blue-400"></i>
                     <h3 class="text-sm font-bold text-main">Thuộc tính (Properties)</h3>
                 </div>
                 <button type="button" @click="showFilePropertiesModal = false" class="text-muted hover:text-main text-lg leading-none">&times;</button>

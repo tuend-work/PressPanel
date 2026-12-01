@@ -98,7 +98,7 @@
     <!-- PressPanel Core UI Library -->
     <script src="/static/components/ui/primitives.js?v=0.9.7"></script>
     <script src="/static/components/ui/forms.js?v=0.9.7"></script>
-    <script src="/static/components/ui/overlays.js?v=0.9.7"></script>
+    <script src="/static/components/ui/overlays.js?v=0.11.12"></script>
     <script src="/static/components/ui/index.js?v=0.9.7"></script>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.min.css">
     <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.min.js"></script>
@@ -6956,6 +6956,8 @@ if ($host ~* ^www\\.(.*)$) {
 
                     if (action === 'open') {
                         enterDirectory(item.name);
+                    } else if (action === 'openNewTab') {
+                        openFolderInNewTab(item.name);
                     } else if (action === 'archivePreview') {
                         openArchivePreview(item.name);
                     } else if (action === 'preview') {
@@ -7517,7 +7519,55 @@ if ($host ~* ^www\\.(.*)$) {
                     return fileCurrentPath.value.split('/').filter(Boolean);
                 });
 
+                const fileManagerTabs = ref([]);
+                const activeFileTabId = ref('');
+                let _fileTabSeq = 1;
+
+                const buildFileTabLabel = (subpath, targetUser) => {
+                    const clean = (subpath || '').replace(/^\/+|\/+$/g, '');
+                    if (clean) {
+                        const segs = clean.split('/').filter(Boolean);
+                        return segs[segs.length - 1] || clean;
+                    }
+                    if (targetUser) return `/home/${targetUser}`;
+                    return currentUser.value?.role === 'admin' ? '/ (Root)' : '/ (Home)';
+                };
+
+                const ensureFileManagerTab = () => {
+                    if (fileManagerTabs.value.length === 0) {
+                        const id = 'ftab_' + (_fileTabSeq++);
+                        fileManagerTabs.value.push({
+                            id,
+                            path: fileCurrentPath.value || '',
+                            absolutePath: fileAbsolutePath.value || '',
+                            targetUser: fileTargetUser.value || '',
+                            label: buildFileTabLabel(fileCurrentPath.value, fileTargetUser.value),
+                            items: filesList.value || [],
+                            searchQuery: fileSearchQuery.value || '',
+                            searchSubdir: !!fileSearchSubdir.value,
+                            currentPage: fileCurrentPage.value || 1,
+                            loaded: true
+                        });
+                        activeFileTabId.value = id;
+                    }
+                };
+
+                const syncActiveFileTabSnapshot = () => {
+                    const tab = fileManagerTabs.value.find(t => t.id === activeFileTabId.value);
+                    if (!tab) return;
+                    tab.path = fileCurrentPath.value || '';
+                    tab.absolutePath = fileAbsolutePath.value || '';
+                    tab.targetUser = fileTargetUser.value || '';
+                    tab.label = buildFileTabLabel(tab.path, tab.targetUser);
+                    tab.items = filesList.value || [];
+                    tab.searchQuery = fileSearchQuery.value || '';
+                    tab.searchSubdir = !!fileSearchSubdir.value;
+                    tab.currentPage = fileCurrentPage.value || 1;
+                    tab.loaded = true;
+                };
+
                 const fetchFilesList = async (subpath = '', search = '', include_subdir = false) => {
+                    ensureFileManagerTab();
                     loadingFiles.value = true;
                     fileCurrentPath.value = subpath;
                     selectedFileNames.value = [];
@@ -7551,10 +7601,86 @@ if ($host ~* ^www\\.(.*)$) {
                         console.error('Lỗi tải tệp tin:', e);
                         filesList.value = [];
                     } finally {
+                        syncActiveFileTabSnapshot();
                         loadingFiles.value = false;
                         fetchRecycleBinCount();
                         refreshLucideIcons();
                     }
+                };
+
+                const switchFileManagerTab = async (tabId) => {
+                    if (!tabId || tabId === activeFileTabId.value) return;
+                    syncActiveFileTabSnapshot();
+                    const target = fileManagerTabs.value.find(t => t.id === tabId);
+                    if (!target) return;
+                    activeFileTabId.value = tabId;
+                    fileCurrentPath.value = target.path || '';
+                    fileAbsolutePath.value = target.absolutePath || '';
+                    fileTargetUser.value = target.targetUser || '';
+                    filesList.value = target.items || [];
+                    fileSearchQuery.value = target.searchQuery || '';
+                    fileSearchSubdir.value = !!target.searchSubdir;
+                    fileCurrentPage.value = target.currentPage || 1;
+                    selectedFileNames.value = [];
+                    await fetchFilesList(target.path || '', target.searchQuery || '', !!target.searchSubdir);
+                };
+
+                const addFileManagerTab = async (subpath = null, targetUser = null) => {
+                    ensureFileManagerTab();
+                    syncActiveFileTabSnapshot();
+                    const nextPath = subpath !== null ? subpath : (fileCurrentPath.value || '');
+                    const nextUser = targetUser !== null ? targetUser : (fileTargetUser.value || '');
+                    const id = 'ftab_' + (_fileTabSeq++);
+                    fileManagerTabs.value.push({
+                        id,
+                        path: nextPath,
+                        absolutePath: '',
+                        targetUser: nextUser,
+                        label: buildFileTabLabel(nextPath, nextUser),
+                        items: [],
+                        searchQuery: '',
+                        searchSubdir: false,
+                        currentPage: 1,
+                        loaded: false
+                    });
+                    activeFileTabId.value = id;
+                    fileCurrentPath.value = nextPath;
+                    fileTargetUser.value = nextUser;
+                    fileSearchQuery.value = '';
+                    fileSearchSubdir.value = false;
+                    fileCurrentPage.value = 1;
+                    selectedFileNames.value = [];
+                    await fetchFilesList(nextPath);
+                };
+
+                const openFolderInNewTab = async (folderName) => {
+                    const clean = (folderName || '').replace(/^\/+/, '');
+                    const nextPath = fileCurrentPath.value ? `${fileCurrentPath.value.replace(/\/+$/, '')}/${clean}` : clean;
+                    await addFileManagerTab(nextPath, fileTargetUser.value || '');
+                };
+
+                const closeFileManagerTab = async (tabId) => {
+                    if (fileManagerTabs.value.length <= 1) return;
+                    const idx = fileManagerTabs.value.findIndex(t => t.id === tabId);
+                    if (idx === -1) return;
+                    const wasActive = activeFileTabId.value === tabId;
+                    fileManagerTabs.value.splice(idx, 1);
+                    if (wasActive) {
+                        const fallback = fileManagerTabs.value[Math.max(0, idx - 1)] || fileManagerTabs.value[0];
+                        if (fallback) {
+                            activeFileTabId.value = fallback.id;
+                            fileCurrentPath.value = fallback.path || '';
+                            fileAbsolutePath.value = fallback.absolutePath || '';
+                            fileTargetUser.value = fallback.targetUser || '';
+                            filesList.value = fallback.items || [];
+                            fileSearchQuery.value = fallback.searchQuery || '';
+                            fileSearchSubdir.value = !!fallback.searchSubdir;
+                            fileCurrentPage.value = fallback.currentPage || 1;
+                            selectedFileNames.value = [];
+                            await fetchFilesList(fallback.path || '', fallback.searchQuery || '', !!fallback.searchSubdir);
+                        }
+                    }
+                    nextTick(() => refreshLucideIcons());
                 };
 
                 watch([filePageSize, fileSearchQuery], () => {
@@ -7748,10 +7874,60 @@ if ($host ~* ^www\\.(.*)$) {
                     if (aceEditorInstance) aceEditorInstance.session.setTabSize(val);
                 });
 
+                const editorTabs = ref([]);
+                const activeEditorTabId = ref('');
+                const editorJustSaved = ref(false);
+                let _editorSavedTimer = null;
+
+                const syncActiveEditorTabFromAce = () => {
+                    const tab = editorTabs.value.find(t => t.id === activeEditorTabId.value);
+                    if (!tab) return;
+                    if (aceEditorInstance) {
+                        tab.content = aceEditorInstance.getValue();
+                        const pos = aceEditorInstance.getCursorPosition();
+                        tab.cursor = { row: (pos?.row || 0) + 1, col: (pos?.column || 0) + 1 };
+                    } else {
+                        tab.content = editingFileContent.value;
+                    }
+                    tab.language = editorLanguage.value;
+                };
+
+                const activateEditorTab = async (tabId) => {
+                    if (!tabId) return;
+                    if (tabId !== activeEditorTabId.value) {
+                        syncActiveEditorTabFromAce();
+                    }
+                    const tab = editorTabs.value.find(t => t.id === tabId);
+                    if (!tab) return;
+                    activeEditorTabId.value = tabId;
+                    editingArchiveContext.value = tab.archiveContext || null;
+                    editingFileName.value = tab.name;
+                    editingFilePath.value = tab.path;
+                    editingFileOriginalContent.value = tab.originalContent;
+                    editingFileContent.value = tab.content;
+                    editorLanguage.value = tab.language || detectEditorLanguage(tab.name);
+                    await nextTick();
+                    if (aceEditorInstance) {
+                        _isSyncingAce = true;
+                        aceEditorInstance.session.setMode(`ace/mode/${editorLanguage.value || 'text'}`);
+                        aceEditorInstance.setValue(tab.content || '', -1);
+                        aceEditorInstance.session.getUndoManager().reset();
+                        const r = Math.max(0, ((tab.cursor && tab.cursor.row) || 1) - 1);
+                        const c = Math.max(0, ((tab.cursor && tab.cursor.col) || 1) - 1);
+                        aceEditorInstance.moveCursorTo(r, c);
+                        aceEditorInstance.clearSelection();
+                        aceEditorInstance.focus();
+                        _isSyncingAce = false;
+                        editorCursorPos.value = { row: r + 1, col: c + 1 };
+                    } else {
+                        initAceEditor(tab.content || '');
+                    }
+                    refreshLucideIcons();
+                };
+
                 const openEditFileModal = async (fileName) => {
-                    editingArchiveContext.value = null;
                     const cleanName = fileName.replace(/^\/+/, '');
-                    editingFileName.value = cleanName.split('/').pop() || cleanName;
+                    const nameOnly = cleanName.split('/').pop() || cleanName;
                     let filePath = cleanName;
                     if (fileCurrentPath.value) {
                         const prefix = fileCurrentPath.value.replace(/\/+$/, '') + '/';
@@ -7759,20 +7935,49 @@ if ($host ~* ^www\\.(.*)$) {
                             filePath = `${fileCurrentPath.value.replace(/\/+$/, '')}/${cleanName}`;
                         }
                     }
+                    const targetU = fileTargetUser.value || '';
+                    const tabId = `${targetU}:${filePath}`;
+                    const existing = editorTabs.value.find(t => t.id === tabId);
+                    if (existing) {
+                        showEditFileModal.value = true;
+                        await nextTick();
+                        await activateEditorTab(tabId);
+                        return;
+                    }
+
+                    if (showEditFileModal.value && activeEditorTabId.value) {
+                        syncActiveEditorTabFromAce();
+                    }
+
+                    editingArchiveContext.value = null;
+                    editingFileName.value = nameOnly;
                     editingFilePath.value = filePath;
-                    editorLanguage.value = detectEditorLanguage(editingFileName.value);
+                    editorLanguage.value = detectEditorLanguage(nameOnly);
                     editingFileContent.value = '';
                     editingFileOriginalContent.value = '';
                     loadingEditorFile.value = true;
                     showEditFileModal.value = true;
                     try {
-                        const targetUserParam = fileTargetUser.value ? `&target_user=${encodeURIComponent(fileTargetUser.value)}` : '';
+                        const targetUserParam = targetU ? `&target_user=${encodeURIComponent(targetU)}` : '';
                         const res = await fetch(`/api/v1/files/content?path=${encodeURIComponent(filePath)}${targetUserParam}`, {
                             headers: { 'Authorization': `Bearer ${token.value}` }
                         });
                         if (res.ok) {
                             const data = await res.json();
                             const content = data.content || '';
+                            const newTab = {
+                                id: tabId,
+                                name: nameOnly,
+                                path: filePath,
+                                targetUser: targetU,
+                                content,
+                                originalContent: content,
+                                language: detectEditorLanguage(nameOnly),
+                                archiveContext: null,
+                                cursor: { row: 1, col: 1 }
+                            };
+                            editorTabs.value.push(newTab);
+                            activeEditorTabId.value = tabId;
                             editingFileContent.value = content;
                             editingFileOriginalContent.value = content;
                             loadingEditorFile.value = false;
@@ -7780,11 +7985,11 @@ if ($host ~* ^www\\.(.*)$) {
                             initAceEditor(content);
                         } else {
                             const errData = await res.json().catch(() => null);
-                            showEditFileModal.value = false;
+                            if (editorTabs.value.length === 0) showEditFileModal.value = false;
                             showAlert(errData?.detail || 'Không thể mở tệp này trong trình soạn thảo.');
                         }
                     } catch (e) {
-                        showEditFileModal.value = false;
+                        if (editorTabs.value.length === 0) showEditFileModal.value = false;
                         showAlert('Lỗi đọc tệp: ' + e.message);
                     } finally {
                         loadingEditorFile.value = false;
@@ -7839,6 +8044,8 @@ if ($host ~* ^www\\.(.*)$) {
                     if (aceEditorInstance) {
                         editingFileContent.value = aceEditorInstance.getValue();
                     }
+                    const activeTab = editorTabs.value.find(t => t.id === activeEditorTabId.value);
+                    const tabTargetUser = (activeTab && activeTab.targetUser !== undefined) ? activeTab.targetUser : (fileTargetUser.value || '');
                     savingFile.value = true;
                     try {
                         const isArc = !!editingArchiveContext.value;
@@ -7849,12 +8056,12 @@ if ($host ~* ^www\\.(.*)$) {
                                 name: editingArchiveContext.value.archiveName,
                                 member_path: editingArchiveContext.value.memberPath,
                                 content: editingFileContent.value,
-                                target_user: fileTargetUser.value || undefined
+                                target_user: tabTargetUser || undefined
                             }
                             : {
                                 path: editingFilePath.value,
                                 content: editingFileContent.value,
-                                target_user: fileTargetUser.value || undefined
+                                target_user: tabTargetUser || undefined
                             };
                         const res = await fetch(url, {
                             method: 'PUT',
@@ -7867,7 +8074,14 @@ if ($host ~* ^www\\.(.*)$) {
                         const data = await res.json();
                         if (res.ok) {
                             editingFileOriginalContent.value = editingFileContent.value;
-                            showToast(data.message || 'Đã lưu tệp tin thành công!');
+                            if (activeTab) {
+                                activeTab.content = editingFileContent.value;
+                                activeTab.originalContent = editingFileContent.value;
+                            }
+                            editorJustSaved.value = true;
+                            if (_editorSavedTimer) clearTimeout(_editorSavedTimer);
+                            _editorSavedTimer = setTimeout(() => { editorJustSaved.value = false; }, 2500);
+                            showToast(data.message || 'Đã lưu nội dung tệp tin thành công!');
                             if (isArc && showArchivePreviewModal.value) {
                                 fetchArchiveEntries(archiveInnerPath.value);
                             }
@@ -7881,26 +8095,91 @@ if ($host ~* ^www\\.(.*)$) {
                     }
                 };
 
-                const closeEditFileModal = async () => {
-                    if (editorDirty.value && typeof Swal !== 'undefined') {
+                const minimizeEditFileModal = () => {
+                    syncActiveEditorTabFromAce();
+                    destroyAceEditor();
+                    showEditFileModal.value = false;
+                    editorFullscreen.value = false;
+                    nextTick(() => refreshLucideIcons());
+                };
+
+                const reopenMinimizedEditor = async (tabId = null) => {
+                    if (editorTabs.value.length === 0) return;
+                    const targetId = tabId || activeEditorTabId.value || editorTabs.value[0].id;
+                    showEditFileModal.value = true;
+                    await nextTick();
+                    await activateEditorTab(targetId);
+                };
+
+                const closeEditorTab = async (tabId) => {
+                    const idx = editorTabs.value.findIndex(t => t.id === tabId);
+                    if (idx === -1) return;
+                    if (tabId === activeEditorTabId.value) {
+                        syncActiveEditorTabFromAce();
+                    }
+                    const tab = editorTabs.value[idx];
+                    const isDirty = tab.content !== tab.originalContent;
+                    if (isDirty && typeof Swal !== 'undefined') {
                         const res = await Swal.fire({
-                            title: 'Tệp có thay đổi chưa lưu',
-                            text: 'Bạn có muốn lưu lại trước khi đóng trình soạn thảo?',
+                            title: `Tệp "${tab.name}" chưa lưu`,
+                            text: 'Bạn có muốn lưu lại trước khi đóng tab này?',
                             icon: 'warning',
                             showCancelButton: true,
                             showDenyButton: true,
                             confirmButtonText: 'Lưu & Đóng',
                             denyButtonText: 'Đóng không lưu',
+                            cancelButtonText: 'Hủy'
+                        });
+                        if (res.isConfirmed) {
+                            if (tabId !== activeEditorTabId.value) await activateEditorTab(tabId);
+                            await saveFileContent();
+                            if (tab.content !== tab.originalContent) return;
+                        } else if (!res.isDenied) {
+                            return;
+                        }
+                    }
+                    const wasActive = activeEditorTabId.value === tabId;
+                    editorTabs.value.splice(idx, 1);
+                    if (editorTabs.value.length === 0) {
+                        destroyAceEditor();
+                        activeEditorTabId.value = '';
+                        editingArchiveContext.value = null;
+                        showEditFileModal.value = false;
+                        editorFullscreen.value = false;
+                    } else if (wasActive) {
+                        const nextTab = editorTabs.value[Math.max(0, idx - 1)] || editorTabs.value[0];
+                        await activateEditorTab(nextTab.id);
+                    }
+                    nextTick(() => refreshLucideIcons());
+                };
+
+                const closeEditFileModal = async () => {
+                    syncActiveEditorTabFromAce();
+                    const dirtyTabs = editorTabs.value.filter(t => t.content !== t.originalContent);
+                    if (dirtyTabs.length > 0 && typeof Swal !== 'undefined') {
+                        const res = await Swal.fire({
+                            title: dirtyTabs.length > 1 ? `Có ${dirtyTabs.length} tệp chưa lưu` : 'Tệp có thay đổi chưa lưu',
+                            text: 'Bạn có muốn lưu lại trước khi đóng trình soạn thảo?',
+                            icon: 'warning',
+                            showCancelButton: true,
+                            showDenyButton: true,
+                            confirmButtonText: 'Lưu tất cả & Đóng',
+                            denyButtonText: 'Đóng không lưu',
                             cancelButtonText: 'Tiếp tục sửa'
                         });
                         if (res.isConfirmed) {
-                            await saveFileContent();
-                            if (editorDirty.value) return;
+                            for (const dt of [...dirtyTabs]) {
+                                await activateEditorTab(dt.id);
+                                await saveFileContent();
+                                if (dt.content !== dt.originalContent) return;
+                            }
                         } else if (!res.isDenied) {
                             return;
                         }
                     }
                     destroyAceEditor();
+                    editorTabs.value = [];
+                    activeEditorTabId.value = '';
                     editingArchiveContext.value = null;
                     showEditFileModal.value = false;
                     editorFullscreen.value = false;
@@ -7946,6 +8225,11 @@ if ($host ~* ^www\\.(.*)$) {
                             const content = data.content || '';
                             editingFileContent.value = content;
                             editingFileOriginalContent.value = content;
+                            const activeTab = editorTabs.value.find(t => t.id === activeEditorTabId.value);
+                            if (activeTab) {
+                                activeTab.content = content;
+                                activeTab.originalContent = content;
+                            }
                             if (aceEditorInstance) {
                                 _isSyncingAce = true;
                                 aceEditorInstance.setValue(content, -1);
@@ -8127,11 +8411,23 @@ if ($host ~* ^www\\.(.*)$) {
 
                 const openEditArchiveMember = async (entry) => {
                     if (!entry || entry.is_dir) return;
-                    editingArchiveContext.value = {
+                    const arcCtx = {
                         archiveName: archivePreviewFile.value,
                         currentPath: fileCurrentPath.value,
                         memberPath: entry.full_path
                     };
+                    const tabId = `arc:${arcCtx.archiveName}:${arcCtx.memberPath}`;
+                    const existing = editorTabs.value.find(t => t.id === tabId);
+                    if (existing) {
+                        showEditFileModal.value = true;
+                        await nextTick();
+                        await activateEditorTab(tabId);
+                        return;
+                    }
+                    if (showEditFileModal.value && activeEditorTabId.value) {
+                        syncActiveEditorTabFromAce();
+                    }
+                    editingArchiveContext.value = arcCtx;
                     editingFileName.value = entry.name;
                     editingFilePath.value = entry.full_path;
                     editorLanguage.value = detectEditorLanguage(entry.name);
@@ -8156,6 +8452,18 @@ if ($host ~* ^www\\.(.*)$) {
                         if (res.ok) {
                             const data = await res.json();
                             const content = data.content || '';
+                            editorTabs.value.push({
+                                id: tabId,
+                                name: entry.name,
+                                path: entry.full_path,
+                                targetUser: fileTargetUser.value || '',
+                                content,
+                                originalContent: content,
+                                language: detectEditorLanguage(entry.name),
+                                archiveContext: arcCtx,
+                                cursor: { row: 1, col: 1 }
+                            });
+                            activeEditorTabId.value = tabId;
                             editingFileContent.value = content;
                             editingFileOriginalContent.value = content;
                             loadingEditorFile.value = false;
@@ -11686,6 +11994,9 @@ if ($host ~* ^www\\.(.*)$) {
                 watch([profileSubTab, settingsSubTab], () => {
                     nextTick(() => refreshLucideIcons());
                 });
+                watch([fileManagerTabs, editorTabs], () => {
+                    nextTick(() => refreshLucideIcons());
+                }, { deep: false });
                 watch([showPanelSslModal, panelSslModalTab, panelSslModalError], () => {
                     nextTick(() => refreshLucideIcons());
                 });
@@ -14284,6 +14595,8 @@ if ($host ~* ^www\\.(.*)$) {
                     showCompressModal, compressArchiveName, compressFormat, compressingFiles,
                     openCompressModal, confirmCompressFiles,
                     showEditFileModal, editingFileName, editingFilePath, editingFileContent, savingFile,
+                    fileManagerTabs, activeFileTabId, switchFileManagerTab, addFileManagerTab, closeFileManagerTab, openFolderInNewTab,
+                    editorTabs, activeEditorTabId, editorJustSaved, activateEditorTab, closeEditorTab, minimizeEditFileModal, reopenMinimizedEditor,
                     showCreateItemModal, newItemType, newItemName,
                     fetchFilesList, enterDirectory, goUpDirectory, navigateBreadcrumb, navigateFileAddressBar,
                     openEditFileModal, saveFileContent, closeEditFileModal, reloadEditorFile,
