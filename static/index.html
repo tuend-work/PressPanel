@@ -126,12 +126,13 @@
         <div v-if="!token" class="min-h-screen flex flex-col justify-between p-4 sm:p-8 bg-[#0a111c]">
             <header class="max-w-7xl mx-auto w-full flex items-center justify-between">
                 <div class="flex items-center space-x-3">
-                    <div class="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-lg shadow-blue-500/30 font-bold text-xl">
-                        ⚡
+                    <div class="w-10 h-10 rounded-xl bg-primary flex items-center justify-center text-white shadow-lg font-bold text-xl overflow-hidden">
+                        <img v-if="whiteLabelConfig.logo_url" :src="whiteLabelConfig.logo_url" alt="Logo" class="w-full h-full object-contain p-1">
+                        <i v-else data-lucide="cloud" class="w-5 h-5"></i>
                     </div>
                     <div class="flex flex-col">
-                        <span class="font-extrabold text-2xl tracking-tight text-white leading-none">PressPanel</span>
-                        <span class="text-xs text-blue-400 font-semibold tracking-wide">Control Panel</span>
+                        <span class="font-extrabold text-2xl tracking-tight text-white leading-none">{{ whiteLabelConfig.brand_name || 'PressPanel' }}</span>
+                        <span class="text-xs text-blue-400 font-semibold tracking-wide">{{ whiteLabelConfig.tagline || 'Control Panel' }}</span>
                     </div>
                 </div>
             </header>
@@ -139,12 +140,12 @@
             <main class="max-w-md w-full mx-auto my-auto py-8">
                 <div class="glass rounded-2xl p-6 sm:p-8 shadow-2xl relative">
                     <div class="mb-6 text-center">
-                        <h2 class="text-2xl font-bold text-white tracking-tight">Đăng Nhập Quản Trị</h2>
-                        <p class="text-xs text-slate-400 mt-1">Truy cập giao diện quản trị máy chủ PressPanel</p>
+                        <h2 class="text-2xl font-bold text-white tracking-tight">Sign In</h2>
+                        <p class="text-xs text-slate-400 mt-1">Access {{ whiteLabelConfig.brand_name || 'PressPanel' }} Server Control Panel</p>
                     </div>
 
                     <div v-if="loginError" class="mb-4 p-3 rounded-xl text-xs font-medium bg-rose-950/80 text-rose-300 border border-rose-800 flex items-center gap-2">
-                        <span>❌</span> <span>{{ loginError }}</span>
+                        <i data-lucide="alert-circle" class="w-4 h-4 shrink-0 text-rose-400"></i> <span>{{ loginError }}</span>
                     </div>
 
                     <form @submit.prevent="handleLogin" class="space-y-4">
@@ -171,7 +172,7 @@
             </main>
 
             <footer class="text-center text-xs text-slate-500">
-                PressPanel &copy; 2026. Tối ưu hóa hiệu năng cao cho WordPress trên máy chủ Linux.
+                {{ whiteLabelConfig.footer_text || 'PressPanel © 2026. Enterprise Linux & WordPress Control Panel.' }}
             </footer>
         </div>
 
@@ -187,17 +188,18 @@
                 <div class="overflow-y-auto sidebar-scrollbar flex-1 flex flex-col justify-between">
                     <div>
                         <!-- Logo Header (Bấm vào để nạp lại trang chính) -->
-                        <div class="h-16 px-5 flex items-center space-x-3 border-b border-slate-800/80 bg-[#0a111c] cursor-pointer hover:bg-slate-800/50 transition group select-none"
+                        <div class="h-14 px-4 flex items-center space-x-2.5 border-b border-slate-800/80 bg-[#0a111c] cursor-pointer hover:bg-slate-800/50 transition group select-none"
                              @click="loadHomePage" title="Về trang chính Tổng quan">
-                            <div class="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-md shadow-blue-500/30 font-bold group-hover:scale-105 transition-transform">
-                                <i data-lucide="cloud" class="w-5 h-5"></i>
+                            <div class="w-8 h-8 rounded-lg bg-primary flex items-center justify-center text-white shadow-md font-bold group-hover:scale-105 transition-transform shrink-0 overflow-hidden">
+                                <img v-if="whiteLabelConfig.logo_url" :src="whiteLabelConfig.logo_url" alt="Logo" class="w-full h-full object-contain p-0.5">
+                                <i v-else data-lucide="cloud" class="w-4 h-4"></i>
                             </div>
-                            <div class="flex flex-col">
-                                <span class="text-base font-bold text-white tracking-tight leading-tight flex items-center gap-1.5 group-hover:text-blue-400 transition-colors">
-                                    PressPanel
-                                    <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/25 font-bold uppercase tracking-wider">PRO</span>
+                            <div class="flex flex-col min-w-0">
+                                <span class="text-sm font-bold text-white tracking-tight leading-tight flex items-center gap-1.5 group-hover:text-blue-400 transition-colors truncate">
+                                    <span class="truncate">{{ whiteLabelConfig.brand_name || 'PressPanel' }}</span>
+                                    <span v-if="whiteLabelConfig.show_pro_badge !== false" class="text-[9px] font-mono px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/25 font-bold uppercase tracking-wider shrink-0">{{ whiteLabelConfig.badge_text || 'PRO' }}</span>
                                 </span>
-                                <span class="text-[11px] text-slate-400 font-medium">Enterprise Cloud Panel</span>
+                                <span class="text-[10px] text-slate-400 font-medium truncate">{{ whiteLabelConfig.tagline || 'Enterprise Cloud Panel' }}</span>
                             </div>
                         </div>
 
@@ -373,31 +375,19 @@
                                         <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-500"></i>
                                     </button>
 
-                                    <!-- Tiến trình & Hỗ trợ -->
-                                    <button v-if="!isHostingUser" @click="openMessageBox('tasks')" :class="msgBoxTab === 'tasks' && showMessagesBox ? navClass('support') : 'w-full flex items-center justify-between px-3.5 py-2 rounded-xl font-medium text-slate-400 hover:text-white hover:bg-[#142338] transition'">
-                                        <div class="flex items-center space-x-3">
-                                            <i data-lucide="activity" class="w-4 h-4 text-slate-400"></i>
-                                            <span>Tiến trình & Hỗ trợ</span>
-                                        </div>
-                                        <div class="flex items-center">
-                                            <span v-if="runningTasks.length > 0" class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                                            <span v-else class="text-slate-500 text-xs">›</span>
-                                        </div>
-                                    </button>
-
-                                    <!-- Cài đặt hệ thống -->
+                                    <!-- System Settings -->
                                     <button v-if="currentUser.role === 'admin'" @click="currentTab = 'tools_settings'" :class="navClass('tools_settings')">
                                         <div class="flex items-center space-x-3">
                                             <i data-lucide="settings" class="w-4 h-4 text-slate-400"></i>
-                                            <span>Cài đặt hệ thống</span>
+                                            <span>System Settings</span>
                                         </div>
                                     </button>
 
-                                    <!-- Hồ sơ cá nhân -->
+                                    <!-- Profile & Security -->
                                     <button @click="currentTab = 'profile'" :class="navClass('profile')">
                                         <div class="flex items-center space-x-3">
                                             <i data-lucide="user-cog" class="w-4 h-4 text-slate-400"></i>
-                                            <span>Hồ sơ & Bảo mật</span>
+                                            <span>Profile & Security</span>
                                         </div>
                                         <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-500"></i>
                                     </button>
@@ -409,11 +399,11 @@
                     <!-- Sidebar Minimal Footer -->
                     <div class="p-3 border-t border-slate-800/60 text-center">
                         <div class="flex items-center justify-between text-[11px] text-slate-400 font-mono px-2">
-                            <span class="flex items-center gap-1.5">
-                                <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-                                <span>Online</span>
+                            <span class="flex items-center gap-1.5 truncate">
+                                <span class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
+                                <span class="truncate">{{ whiteLabelConfig.sidebar_footer || 'Online' }}</span>
                             </span>
-                            <span>v{{ panelVersion }}</span>
+                            <span v-if="whiteLabelConfig.show_version !== false" class="shrink-0">v{{ panelVersion }}</span>
                         </div>
                     </div>
                 </div>
@@ -423,34 +413,42 @@
             <div class="flex-1 flex flex-col min-w-0 bg-canvas text-main transition-colors duration-200">
 
                 <!-- Topbar Header -->
-                <header class="h-14 px-4 sm:px-5 flex items-center justify-between shrink-0 bg-surface border-b border-default shadow-sm sticky top-0 z-header transition-colors duration-200">
-                    <!-- Left: Hamburger toggle & Server Info Badges (Hostname, IP, OS) -->
-                    <div class="flex items-center space-x-2 shrink-0">
-                        <button type="button" @click="isSidebarOpen = !isSidebarOpen" aria-label="Mở menu điều hướng"
-                            class="text-muted hover:text-main p-2 rounded-lg hover:bg-surface-hover transition md:hidden cursor-pointer">
+                <header class="h-14 px-3 sm:px-4 flex items-center justify-between gap-2 shrink-0 min-w-0 w-full max-w-full overflow-x-hidden bg-surface border-b border-default shadow-sm sticky top-0 z-header transition-colors duration-200">
+                    <!-- Left: Hamburger toggle & Server Info Badges (Hostname & IP, Selectable + Copy) -->
+                    <div class="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink">
+                        <button type="button" @click="isSidebarOpen = !isSidebarOpen" aria-label="Open navigation menu"
+                            class="text-muted hover:text-main p-1.5 rounded-lg hover:bg-surface-hover transition md:hidden cursor-pointer shrink-0">
                             <i data-lucide="menu" class="w-5 h-5" stroke-width="1.75"></i>
                         </button>
                         
-                        <!-- System Identity Info Badges (Sleek Monochromatic) -->
-                        <div class="hidden sm:flex items-center gap-2 text-xs font-mono select-none">
-                            <div class="flex items-center space-x-2 px-3 py-1.5 rounded-lg bg-slate-900/80 border border-slate-800 text-slate-300 shadow-sm">
-                                <i data-lucide="server" class="w-3.5 h-3.5 text-slate-400"></i>
-                                <span class="font-semibold">{{ sysStats?.hostname || currentHostName || 'localhost' }}</span>
-                                <span class="text-slate-600">•</span>
-                                <span class="text-slate-400">{{ sysStats?.server_ip || currentHostName || '127.0.0.1' }}</span>
-                                <span class="text-slate-600">•</span>
-                                <span class="text-slate-400">{{ (sysStats?.os_name || 'Linux').split(' ')[0] }}</span>
+                        <!-- System Identity Info Badges (Selectable & Click-to-Copy Hostname & IP) -->
+                        <div class="hidden sm:flex items-center gap-1.5 text-[11px] font-mono min-w-0">
+                            <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/80 border border-slate-800 text-slate-300 shadow-sm min-w-0">
+                                <i data-lucide="server" class="w-3.5 h-3.5 text-slate-400 shrink-0"></i>
+                                <button type="button"
+                                    @click="copyToClipboard(sysStats?.hostname || currentHostName || 'localhost', 'Hostname copied')"
+                                    title="Click to copy Hostname"
+                                    class="font-semibold text-slate-200 hover:text-blue-400 transition select-text cursor-pointer truncate max-w-[130px] lg:max-w-[200px]">
+                                    {{ sysStats?.hostname || currentHostName || 'localhost' }}
+                                </button>
+                                <span class="text-slate-600 select-none shrink-0">•</span>
+                                <button type="button"
+                                    @click="copyToClipboard(sysStats?.server_ip || currentHostName || '127.0.0.1', 'Server IP copied')"
+                                    title="Click to copy Server IP"
+                                    class="text-slate-400 hover:text-emerald-400 transition select-text cursor-pointer whitespace-nowrap shrink-0">
+                                    {{ sysStats?.server_ip || currentHostName || '127.0.0.1' }}
+                                </button>
                             </div>
                         </div>
                     </div>
-                    <!-- Center: CỤM WIDGET TÀI NGUYÊN (CPU, RAM, DISK) - DẠNG HÌNH TRÒN GAUGE CŨ -->
-                    <div class="header-stats-widget hidden md:flex items-center space-x-4 lg:space-x-6 px-3.5 py-1.5 rounded-2xl bg-slate-900/80 border border-slate-800 text-xs font-mono select-none shadow-sm cursor-default"
+                    <!-- Center: COMPACT RESOURCE WIDGET (CPU, RAM in GB, DISK) -->
+                    <div class="header-stats-widget hidden lg:flex items-center gap-2.5 px-2.5 py-1 rounded-xl bg-slate-900/80 border border-slate-800 text-[11px] font-mono select-none shadow-sm cursor-default shrink-0"
                          :title="headerResourceStats.roleTitle">
                         
-                        <!-- 1. CPU Gauge (Hình tròn SVG) -->
-                        <div class="flex items-center space-x-2">
-                            <div class="relative w-8 h-8 flex items-center justify-center shrink-0">
-                                <svg class="w-8 h-8 -rotate-90 transform" viewBox="0 0 36 36">
+                        <!-- 1. CPU Gauge -->
+                        <div class="flex items-center gap-1.5">
+                            <div class="relative w-7 h-7 flex items-center justify-center shrink-0">
+                                <svg class="w-7 h-7 -rotate-90 transform" viewBox="0 0 36 36">
                                     <circle cx="18" cy="18" r="15.9155" fill="none" class="stroke-slate-800 dark:stroke-[#1d2636]" stroke-width="4" />
                                     <circle cx="18" cy="18" r="15.9155" fill="none"
                                         class="transition-all duration-700"
@@ -458,62 +456,62 @@
                                         stroke-width="4" stroke-linecap="round"
                                         :stroke-dasharray="Math.min(100, Math.max(0, headerResourceStats.cpu.percent)) + ', 100'" />
                                 </svg>
-                                <span class="absolute text-[8.5px] font-extrabold font-mono leading-none"
+                                <span class="absolute text-[8px] font-extrabold font-mono leading-none"
                                     :class="headerResourceStats.cpu.percent >= 85 ? 'text-rose-400' : 'text-blue-400'">
                                     {{ headerResourceStats.cpu.label }}
                                 </span>
                             </div>
                             <div class="flex flex-col text-left">
-                                <span class="text-[10px] font-bold tracking-wider uppercase text-slate-400 leading-none">CPU</span>
-                                <span class="text-[11px] font-mono font-semibold text-slate-200 leading-tight mt-1 whitespace-nowrap">
+                                <span class="text-[9px] font-bold tracking-wider uppercase text-slate-400 leading-none">CPU</span>
+                                <span class="text-[10.5px] font-mono font-semibold text-slate-200 leading-tight mt-0.5 whitespace-nowrap">
                                     {{ headerResourceStats.cpu.sub }}
                                 </span>
                             </div>
                         </div>
 
-                        <div class="h-5 w-px bg-slate-800"></div>
+                        <div class="h-4 w-px bg-slate-800"></div>
 
-                        <!-- 2. RAM Gauge (Hình tròn SVG) -->
-                        <div class="flex items-center space-x-2">
-                            <div class="relative w-8 h-8 flex items-center justify-center shrink-0">
-                                <svg class="w-8 h-8 -rotate-90 transform" viewBox="0 0 36 36">
+                        <!-- 2. RAM Gauge (GB) -->
+                        <div class="flex items-center gap-1.5">
+                            <div class="relative w-7 h-7 flex items-center justify-center shrink-0">
+                                <svg class="w-7 h-7 -rotate-90 transform" viewBox="0 0 36 36">
                                     <circle cx="18" cy="18" r="15.9155" fill="none" class="stroke-slate-800 dark:stroke-[#1d2636]" stroke-width="4" />
                                     <circle cx="18" cy="18" r="15.9155" fill="none"
                                         class="stroke-emerald-400 transition-all duration-700"
                                         stroke-width="4" stroke-linecap="round"
                                         :stroke-dasharray="Math.min(100, Math.max(0, headerResourceStats.ram.percent)) + ', 100'" />
                                 </svg>
-                                <span class="absolute text-[8.5px] font-extrabold font-mono leading-none text-emerald-400">
+                                <span class="absolute text-[8px] font-extrabold font-mono leading-none text-emerald-400">
                                     {{ headerResourceStats.ram.label }}
                                 </span>
                             </div>
                             <div class="flex flex-col text-left">
-                                <span class="text-[10px] font-bold tracking-wider uppercase text-slate-400 leading-none">RAM</span>
-                                <span class="text-[11px] font-mono font-semibold text-slate-200 leading-tight mt-1 whitespace-nowrap">
+                                <span class="text-[9px] font-bold tracking-wider uppercase text-slate-400 leading-none">RAM</span>
+                                <span class="text-[10.5px] font-mono font-semibold text-slate-200 leading-tight mt-0.5 whitespace-nowrap">
                                     {{ headerResourceStats.ram.sub }}
                                 </span>
                             </div>
                         </div>
 
-                        <div class="h-5 w-px bg-slate-800"></div>
+                        <div class="h-4 w-px bg-slate-800"></div>
 
-                        <!-- 3. Disk Gauge (Hình tròn SVG) -->
-                        <div class="flex items-center space-x-2">
-                            <div class="relative w-8 h-8 flex items-center justify-center shrink-0">
-                                <svg class="w-8 h-8 -rotate-90 transform" viewBox="0 0 36 36">
+                        <!-- 3. Disk Gauge (GB) -->
+                        <div class="flex items-center gap-1.5">
+                            <div class="relative w-7 h-7 flex items-center justify-center shrink-0">
+                                <svg class="w-7 h-7 -rotate-90 transform" viewBox="0 0 36 36">
                                     <circle cx="18" cy="18" r="15.9155" fill="none" class="stroke-slate-800 dark:stroke-[#1d2636]" stroke-width="4" />
                                     <circle cx="18" cy="18" r="15.9155" fill="none"
                                         class="stroke-sky-400 transition-all duration-700"
                                         stroke-width="4" stroke-linecap="round"
                                         :stroke-dasharray="Math.min(100, Math.max(0, headerResourceStats.disk.percent)) + ', 100'" />
                                 </svg>
-                                <span class="absolute text-[8.5px] font-extrabold font-mono leading-none text-sky-400">
+                                <span class="absolute text-[8px] font-extrabold font-mono leading-none text-sky-400">
                                     {{ headerResourceStats.disk.label }}
                                 </span>
                             </div>
                             <div class="flex flex-col text-left">
-                                <span class="text-[10px] font-bold tracking-wider uppercase text-slate-400 leading-none">DISK</span>
-                                <span class="text-[11px] font-mono font-semibold text-slate-200 leading-tight mt-1 whitespace-nowrap">
+                                <span class="text-[9px] font-bold tracking-wider uppercase text-slate-400 leading-none">DISK</span>
+                                <span class="text-[10.5px] font-mono font-semibold text-slate-200 leading-tight mt-0.5 whitespace-nowrap">
                                     {{ headerResourceStats.disk.sub }}
                                 </span>
                             </div>
@@ -521,23 +519,23 @@
                     </div>
 
                     <!-- Right Controls (Notification Bell, Theme Switcher, Avatar & Username) -->
-                    <div class="flex items-center space-x-2 sm:space-x-3 shrink-0">
+                    <div class="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink-0">
                         <!-- Tasks Box Button (Chuông thông báo) -->
-                        <button type="button" @click="openMessageBox('tasks')" title="Tiến trình đang chạy & Thông báo"
-                            class="relative p-2 rounded-full text-sub hover:text-main hover:bg-surface-hover transition">
+                        <button type="button" @click="openMessageBox('tasks')" title="Running Tasks & Notifications"
+                            class="relative p-1.5 rounded-full text-sub hover:text-main hover:bg-surface-hover transition shrink-0">
                             <i data-lucide="bell" class="w-4 h-4" stroke-width="1.75"></i>
-                            <span v-if="runningTasks.length > 0" class="absolute top-1 right-1 w-4 h-4 rounded-full bg-rose-500 text-white font-bold text-[9px] flex items-center justify-center ring-2 ring-surface animate-pulse">
+                            <span v-if="runningTasks.length > 0" class="absolute top-0.5 right-0.5 w-3.5 h-3.5 rounded-full bg-rose-500 text-white font-bold text-[8.5px] flex items-center justify-center ring-2 ring-surface animate-pulse">
                                 {{ runningTasks.length }}
                             </span>
-                            <span v-else class="absolute top-1 right-1 w-4 h-4 rounded-full font-bold text-[9px] flex items-center justify-center ring-2 ring-surface bg-surface-subtle text-muted border border-default">
+                            <span v-else class="absolute top-0.5 right-0.5 w-3.5 h-3.5 rounded-full font-bold text-[8.5px] flex items-center justify-center ring-2 ring-surface bg-surface-subtle text-muted border border-default">
                                 0
                             </span>
                         </button>
 
                         <!-- Theme Toggle Button -->
                         <button type="button" @click="toggleTheme"
-                            :title="isDarkMode ? 'Chuyển sang Giao diện Sáng (Light Mode)' : 'Chuyển sang Giao diện Tối (Dark Mode)'"
-                            class="p-2 rounded-full transition flex items-center justify-center cursor-pointer shadow-sm border border-default bg-surface-subtle hover:bg-surface-hover"
+                            :title="isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'"
+                            class="p-1.5 rounded-full transition flex items-center justify-center cursor-pointer shadow-sm border border-default bg-surface-subtle hover:bg-surface-hover shrink-0"
                             :class="isDarkMode ? 'text-amber-400 hover:text-amber-300' : 'text-sub hover:text-main'">
                             <span v-if="isDarkMode" key="theme-sun" class="flex items-center justify-center">
                                 <i data-lucide="sun" class="w-4 h-4" stroke-width="1.75"></i>
@@ -547,34 +545,34 @@
                             </span>
                         </button>
 
-                        <div class="h-6 w-px" :class="isDarkMode ? 'bg-slate-800' : 'bg-slate-200'"></div>
+                        <div class="h-5 w-px shrink-0" :class="isDarkMode ? 'bg-slate-800' : 'bg-slate-200'"></div>
 
                         <!-- User Profile Info -->
-                        <div class="flex items-center space-x-3 cursor-pointer group" @click="currentTab = 'profile'">
-                            <div class="w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs ring-2 shadow-sm overflow-hidden"
+                        <div class="flex items-center gap-2 cursor-pointer group min-w-0" @click="currentTab = 'profile'">
+                            <div class="w-8 h-8 rounded-full flex items-center justify-center font-bold text-[11px] ring-2 shadow-sm overflow-hidden shrink-0"
                                 :class="isDarkMode ? 'bg-slate-700 text-slate-200 ring-slate-800' : 'bg-slate-300 text-slate-600 ring-slate-100'">
                                 <span v-if="!currentUser.avatar">{{ (currentUser.full_name || currentUser.username || 'U').slice(0, 2).toUpperCase() }}</span>
                             </div>
-                            <div class="hidden sm:flex flex-col text-left">
-                                <span class="text-xs font-bold transition"
+                            <div class="hidden xl:flex flex-col text-left min-w-0 max-w-[125px]">
+                                <span class="text-xs font-bold transition truncate"
                                     :class="isDarkMode ? 'text-slate-200 group-hover:text-blue-400' : 'text-slate-800 group-hover:text-blue-600'">
                                     {{ currentUser.full_name || currentUser.username }}
                                 </span>
-                                <span class="text-[10px] text-slate-400 capitalize font-medium">{{ currentUser.role === 'admin' ? 'Administrator' : 'User' }}</span>
+                                <span class="text-[10px] text-slate-400 capitalize font-medium truncate">{{ currentUser.role === 'admin' ? 'Administrator' : 'User' }}</span>
                             </div>
                         </div>
 
-                        <!-- Back to Impersonator Button (Chế độ Login As) -->
+                        <!-- Back to Impersonator Button -->
                         <button v-if="isImpersonating" @click="exitImpersonation"
-                            :title="'Quay lại ' + impersonatorTitle"
-                            class="px-2.5 py-1.5 rounded-lg font-bold text-xs transition flex items-center space-x-1.5 shadow-sm border"
+                            :title="'Back to ' + impersonatorTitle"
+                            class="px-2 py-1 rounded-lg font-bold text-[11px] transition flex items-center gap-1 shadow-sm border shrink-0 whitespace-nowrap"
                             :class="isDarkMode ? 'bg-amber-500/15 hover:bg-amber-500 text-amber-400 hover:text-white border-amber-500/30' : 'bg-amber-50 hover:bg-amber-500 text-amber-700 hover:text-white border-amber-300'">
-                            <i data-lucide="corner-up-left" class="w-4 h-4 shrink-0" stroke-width="1.75"></i>
-                            <span>Back to {{ impersonatorTitle }}</span>
+                            <i data-lucide="corner-up-left" class="w-3.5 h-3.5 shrink-0" stroke-width="1.75"></i>
+                            <span>Back</span>
                         </button>
 
                         <!-- Logout Button -->
-                        <button @click="handleLogout" title="Đăng Xuất" class="text-slate-400 hover:text-rose-500 transition text-sm p-1.5 rounded-lg"
+                        <button @click="handleLogout" title="Logout" class="text-slate-400 hover:text-rose-500 transition text-sm p-1.5 rounded-lg shrink-0"
                             :class="isDarkMode ? 'hover:bg-slate-800' : 'hover:bg-rose-50'">
                             <i data-lucide="log-out" class="w-4 h-4"></i>
                         </button>
@@ -597,7 +595,7 @@
             const viewFiles = [
                 'dashboard.html', 'domains.html', 'wp.html', 'apps.html',
                 'customers.html', 'user_editor.html', 'domain_editor.html', 'service_plans.html', 'plan_editor.html', 'databases.html',
-                'files.html', 'others.html', 'profile.html', 'crons.html', 'monitoring.html',
+                'files.html', 'others.html', 'settings.html', 'profile.html', 'crons.html', 'monitoring.html',
                 'firewall.html', 'backups.html', 'cloudflare.html', 'logs.html'
             ];
             try {
@@ -2279,20 +2277,25 @@ geo $limit_rate {
                         const cpuLimit = Number(sysStats.value?.user_cpu?.limit_pct ?? (currentUser.value?.cpu_pct || dom?.cpu_pct || 100)) || 100;
                         const cpuPctRatio = cpuLimit > 0 ? Math.min(100, Math.max(0, Math.round((cpuCur / cpuLimit) * 100))) : 0;
 
-                        // RAM
+                        // RAM formatted in GB
                         const ramUsedMb = Number(sysStats.value?.user_ram?.used_mb ?? (dom?.mem_usage_mb || 0)) || 0;
                         const ramTotalMb = Number(sysStats.value?.user_ram?.total_mb ?? (currentUser.value?.mem_mb || dom?.mem_mb || 1024)) || 1024;
                         const ramPctRatio = ramTotalMb > 0 ? Math.min(100, Math.max(0, Math.round((ramUsedMb / ramTotalMb) * 100))) : 0;
+                        const ramUsedGb = ramUsedMb / 1024;
+                        const ramTotalGb = ramTotalMb / 1024;
+                        const ramSubStr = `${ramUsedGb < 1 ? ramUsedGb.toFixed(2) : ramUsedGb.toFixed(1)}G/${ramTotalGb % 1 === 0 ? ramTotalGb.toFixed(0) : ramTotalGb.toFixed(1)}G`;
 
-                        // Disk
+                        // Disk formatted in GB
                         const diskUsedMb = Number(sysStats.value?.user_disk?.used_mb ?? (dom?.disk_usage_mb || 0)) || 0;
                         const diskTotalMb = Number(sysStats.value?.user_disk?.total_mb ?? (currentUser.value?.disk_mb || dom?.disk_mb || 5120)) || 5120;
                         const diskPctRatio = diskTotalMb > 0 ? Math.min(100, Math.max(0, Math.round((diskUsedMb / diskTotalMb) * 100))) : 0;
+                        const diskTotalGb = diskTotalMb / 1024;
+                        const diskSubStr = `${(diskUsedMb / 1024).toFixed(1)}G/${diskTotalGb % 1 === 0 ? diskTotalGb.toFixed(0) : diskTotalGb.toFixed(1)}G`;
 
                         const roleName = isWebUser.value ? 'Web User' : 'Hosting User';
                         return {
                             scope: isWebUser.value ? 'web' : 'user',
-                            roleTitle: `Tài nguyên ${roleName} (${currentUser.value?.username || ''})\nCPU: ${cpuCur.toFixed(0)}/${cpuLimit}% (${cpuPctRatio}%)\nRAM: ${Math.round(ramUsedMb)}M/${Math.round(ramTotalMb)}M (${ramPctRatio}%)\nDisk: ${(diskUsedMb/1024).toFixed(1)}G/${(diskTotalMb/1024).toFixed(0)}G (${diskPctRatio}%)`,
+                            roleTitle: `${roleName} (${currentUser.value?.username || ''})\nCPU: ${cpuCur.toFixed(0)}/${cpuLimit}% (${cpuPctRatio}%)\nRAM: ${ramSubStr} (${ramPctRatio}%)\nDisk: ${diskSubStr} (${diskPctRatio}%)`,
                             cpu: {
                                 percent: cpuPctRatio,
                                 label: `${cpuPctRatio}%`,
@@ -2301,12 +2304,12 @@ geo $limit_rate {
                             ram: {
                                 percent: ramPctRatio,
                                 label: `${ramPctRatio}%`,
-                                sub: `${Math.round(ramUsedMb)}M/${Math.round(ramTotalMb)}M`
+                                sub: ramSubStr
                             },
                             disk: {
                                 percent: diskPctRatio,
                                 label: `${diskPctRatio}%`,
-                                sub: `${(diskUsedMb/1024).toFixed(1)}G/${(diskTotalMb/1024).toFixed(0)}G`
+                                sub: diskSubStr
                             }
                         };
                     }
@@ -2321,14 +2324,16 @@ geo $limit_rate {
                     const ramUsedGb = parseFloat(sysStats.value?.ram?.used_gb || 0) || 0;
                     const ramTotalGb = parseFloat(sysStats.value?.ram?.total_gb || 0) || 1;
                     const ramPct = Math.min(100, Math.max(0, Math.round(sysStats.value?.ram?.percent || 0)));
+                    const adminRamSub = `${ramUsedGb < 1 ? ramUsedGb.toFixed(2) : ramUsedGb.toFixed(1)}G/${ramTotalGb % 1 === 0 ? ramTotalGb.toFixed(0) : ramTotalGb.toFixed(1)}G`;
 
                     const diskUsedGb = parseFloat(sysStats.value?.disk?.used_gb || 0) || 0;
                     const diskTotalGb = parseFloat(sysStats.value?.disk?.total_gb || 0) || 1;
                     const diskPct = Math.min(100, Math.max(0, Math.round(sysStats.value?.disk?.percent || 0)));
+                    const adminDiskSub = `${diskUsedGb.toFixed(1)}G/${diskTotalGb % 1 === 0 ? diskTotalGb.toFixed(0) : diskTotalGb.toFixed(1)}G`;
 
                     return {
                         scope: 'admin',
-                        roleTitle: `Tài nguyên Server VPS (Admin)\nCPU: ${cpuCoreUsagePct}/${cpuMaxPct}% (${cpuPct}% - ${cpuCores} Cores)\nRAM: ${ramUsedGb.toFixed(1)}G/${ramTotalGb.toFixed(0)}G (${ramPct}%)\nDisk: ${diskUsedGb.toFixed(1)}G/${diskTotalGb.toFixed(0)}G (${diskPct}%)`,
+                        roleTitle: `Server VPS (Admin)\nCPU: ${cpuCoreUsagePct}/${cpuMaxPct}% (${cpuPct}% - ${cpuCores} Cores)\nRAM: ${adminRamSub} (${ramPct}%)\nDisk: ${adminDiskSub} (${diskPct}%)`,
                         cpu: {
                             percent: cpuPct,
                             label: `${cpuPct}%`,
@@ -2337,12 +2342,12 @@ geo $limit_rate {
                         ram: {
                             percent: ramPct,
                             label: `${ramPct}%`,
-                            sub: `${ramUsedGb.toFixed(1)}G/${ramTotalGb.toFixed(0)}G`
+                            sub: adminRamSub
                         },
                         disk: {
                             percent: diskPct,
                             label: `${diskPct}%`,
-                            sub: `${diskUsedGb.toFixed(1)}G/${diskTotalGb.toFixed(0)}G`
+                            sub: adminDiskSub
                         }
                     };
                 });
@@ -2933,7 +2938,8 @@ geo $limit_rate {
                         crons: 'Lịch trình Cron',
                         firewall: 'Bảo mật máy chủ',
                         backups: 'Trung Tâm Sao Lưu & Đám Mây',
-                        profile: 'Hồ sơ cá nhân & Bảo mật'
+                        tools_settings: 'System Settings',
+                        profile: 'Profile & Security'
                     };
                     return titles[currentTab.value] || 'Tổng quan';
                 });
@@ -4289,6 +4295,101 @@ geo $limit_rate {
                 const usernameSuccessMsg = ref('');
                 const usernameErrorMsg = ref('');
 
+                const profileSubTab = ref('overview');
+                const apiKeysList = ref([]);
+                const loadingApiKeys = ref(false);
+                const creatingApiKey = ref(false);
+                const newApiKeyForm = ref({ key_name: '', expires_days: 0 });
+                const newlyCreatedApiKey = ref(null);
+                const apiKeySuccessMsg = ref('');
+                const apiKeyErrorMsg = ref('');
+
+                const fetchApiKeys = async () => {
+                    if (!token.value) return;
+                    loadingApiKeys.value = true;
+                    try {
+                        const res = await fetch('/api/v1/users/api-keys', {
+                            headers: { 'Authorization': `Bearer ${token.value}` }
+                        });
+                        if (res.ok) {
+                            const data = await res.json();
+                            apiKeysList.value = data.keys || [];
+                        }
+                    } catch (e) {
+                        console.error('Failed to fetch API keys:', e);
+                    } finally {
+                        loadingApiKeys.value = false;
+                        refreshLucideIcons();
+                    }
+                };
+
+                const handleCreateApiKey = async () => {
+                    const name = (newApiKeyForm.value.key_name || '').trim();
+                    if (name.length < 2) {
+                        apiKeyErrorMsg.value = 'API key name must be at least 2 characters.';
+                        return;
+                    }
+                    creatingApiKey.value = true;
+                    apiKeySuccessMsg.value = '';
+                    apiKeyErrorMsg.value = '';
+                    newlyCreatedApiKey.value = null;
+                    try {
+                        const payload = {
+                            key_name: name,
+                            scopes: 'full',
+                            expires_days: Number(newApiKeyForm.value.expires_days) > 0 ? Number(newApiKeyForm.value.expires_days) : null
+                        };
+                        const res = await fetch('/api/v1/users/api-keys', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Authorization': `Bearer ${token.value}`
+                            },
+                            body: JSON.stringify(payload)
+                        });
+                        const data = await res.json();
+                        if (res.ok) {
+                            newlyCreatedApiKey.value = data;
+                            newApiKeyForm.value.key_name = '';
+                            apiKeySuccessMsg.value = data.message || 'API key created successfully.';
+                            await fetchApiKeys();
+                        } else {
+                            apiKeyErrorMsg.value = data.detail || 'Could not create API key.';
+                        }
+                    } catch (e) {
+                        apiKeyErrorMsg.value = 'Connection error: ' + e.message;
+                    } finally {
+                        creatingApiKey.value = false;
+                        refreshLucideIcons();
+                    }
+                };
+
+                const handleRevokeApiKey = async (keyItem) => {
+                    if (!await uiConfirm(`Revoke and permanently delete API key "${keyItem.key_name}" (${keyItem.key_prefix})? Any scripts using it will lose access immediately.`)) return;
+                    apiKeyErrorMsg.value = '';
+                    try {
+                        const res = await fetch(`/api/v1/users/api-keys/${keyItem.id}`, {
+                            method: 'DELETE',
+                            headers: { 'Authorization': `Bearer ${token.value}` }
+                        });
+                        const data = await res.json();
+                        if (res.ok) {
+                            apiKeySuccessMsg.value = data.message || 'API key revoked.';
+                            if (newlyCreatedApiKey.value && newlyCreatedApiKey.value.id === keyItem.id) {
+                                newlyCreatedApiKey.value = null;
+                            }
+                            await fetchApiKeys();
+                            setTimeout(() => { apiKeySuccessMsg.value = ''; }, 4000);
+                        } else {
+                            apiKeyErrorMsg.value = data.detail || 'Could not revoke API key.';
+                        }
+                    } catch (e) {
+                        apiKeyErrorMsg.value = 'Connection error: ' + e.message;
+                    } finally {
+                        refreshLucideIcons();
+                    }
+                };
+
                 const handleChangeUsername = async () => {
                     savingUsername.value = true;
                     usernameSuccessMsg.value = '';
@@ -4375,6 +4476,398 @@ geo $limit_rate {
                         savingPanelSettings.value = false;
                         refreshLucideIcons();
                     }
+                };
+
+                // ==================== ADMIN SYSTEM SETTINGS & WHITE LABEL ====================
+                const settingsSubTab = ref('general');
+                const loadingAdminSettings = ref(false);
+                const savingAdminSettings = ref(false);
+                const adminSettingsMsg = ref('');
+                const adminSettingsMsgType = ref('success');
+                const adminSettingsForm = ref({
+                    network: {
+                        panel_domain: '',
+                        suggested_auto_domain: '',
+                        server_hostname: '',
+                        port: 8888,
+                        secret_uri: '',
+                        not_logged_in_response: '404',
+                        ipv6_enabled: false
+                    },
+                    ssl: {
+                        ssl_enabled: true,
+                        http3_enabled: false,
+                        proxy_mode: 'uvicorn_ssl',
+                        domain: '',
+                        issuer: 'PressPanel Self-Signed',
+                        not_after: '',
+                        days_remaining: 0,
+                        total_days: 90,
+                        is_self_signed: true,
+                        trusted: false,
+                        status_label: 'Self-Signed'
+                    },
+                    preferences: {
+                        panel_alias: '',
+                        session_timeout_hours: 24,
+                        default_webserver: 'ols',
+                        default_php: '8.2',
+                        default_site_folder: '/home',
+                        default_backup_folder: '/opt/presspanel/data/backups',
+                        server_ip: '',
+                        server_time: '',
+                        timezone: 'UTC',
+                        auto_backup_panel: true,
+                        panel_backups_count: 0,
+                        panel_backups_size_mb: 0
+                    },
+                    security: {
+                        strong_password_enabled: false,
+                        authorized_ips: '',
+                        basic_auth_enabled: false,
+                        basic_auth_user: '',
+                        panel_security_alarm: false
+                    },
+                    timezones: ['UTC', 'Asia/Ho_Chi_Minh', 'Asia/Singapore', 'America/New_York', 'Europe/London']
+                });
+
+                const showPanelSslModal = ref(false);
+                const panelSslModalTab = ref('letsencrypt');
+                const panelSslForm = ref({ le_domain: '', le_email: '', cert_pem: '', key_pem: '' });
+
+                const DEFAULT_WHITE_LABEL = {
+                    brand_name: 'PressPanel',
+                    tagline: 'Enterprise Cloud Panel',
+                    badge_text: 'PRO',
+                    show_pro_badge: true,
+                    logo_url: '',
+                    favicon_url: '',
+                    page_title: '',
+                    footer_text: 'PressPanel © 2026. Enterprise Linux & WordPress Control Panel.',
+                    sidebar_footer: 'Online',
+                    show_version: true,
+                    accent_theme: 'blue',
+                    primary_color: '#3b82f6',
+                    custom_css: ''
+                };
+                const whiteLabelConfig = ref({ ...DEFAULT_WHITE_LABEL });
+                const whiteLabelForm = ref({ ...DEFAULT_WHITE_LABEL });
+                const savingWhiteLabel = ref(false);
+                const whiteLabelColorPresets = [
+                    { id: 'blue', label: 'PressPanel Blue', color: '#3b82f6', hover: '#2563eb' },
+                    { id: 'indigo', label: 'Royal Indigo', color: '#6366f1', hover: '#4f46e5' },
+                    { id: 'emerald', label: 'Emerald Green', color: '#10b981', hover: '#059669' },
+                    { id: 'cyan', label: 'Cyan Pulse', color: '#06b6d4', hover: '#0891b2' },
+                    { id: 'violet', label: 'Violet Neon', color: '#8b5cf6', hover: '#7c3aed' },
+                    { id: 'amber', label: 'Amber Gold', color: '#f59e0b', hover: '#d97706' },
+                    { id: 'rose', label: 'Crimson Rose', color: '#f43f5e', hover: '#e11d48' }
+                ];
+
+                const _hexToRgba = (hex, alpha) => {
+                    const clean = (hex || '#3b82f6').replace('#', '');
+                    const full = clean.length === 3 ? clean.split('').map(c => c + c).join('') : clean;
+                    const n = parseInt(full, 16);
+                    if (Number.isNaN(n)) return `rgba(59, 130, 246, ${alpha})`;
+                    return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+                };
+
+                const applyWhiteLabelToDom = (cfg) => {
+                    if (!cfg) return;
+                    const root = document.documentElement;
+                    const color = cfg.primary_color || '#3b82f6';
+                    const matched = whiteLabelColorPresets.find(p => p.color.toLowerCase() === color.toLowerCase());
+                    root.style.setProperty('--color-primary', color);
+                    root.style.setProperty('--color-primary-hover', matched ? matched.hover : color);
+                    root.style.setProperty('--color-primary-soft', _hexToRgba(color, 0.14));
+
+                    document.title = cfg.page_title || `${cfg.brand_name || 'PressPanel'} - Control Panel`;
+
+                    let fav = document.querySelector("link[rel~='icon']");
+                    if (cfg.favicon_url) {
+                        if (!fav) {
+                            fav = document.createElement('link');
+                            fav.rel = 'icon';
+                            document.head.appendChild(fav);
+                        }
+                        fav.href = cfg.favicon_url;
+                    }
+
+                    let customStyleEl = document.getElementById('pp-whitelabel-custom-css');
+                    if (cfg.custom_css && cfg.custom_css.trim()) {
+                        if (!customStyleEl) {
+                            customStyleEl = document.createElement('style');
+                            customStyleEl.id = 'pp-whitelabel-custom-css';
+                            document.head.appendChild(customStyleEl);
+                        }
+                        customStyleEl.textContent = cfg.custom_css;
+                    } else if (customStyleEl) {
+                        customStyleEl.remove();
+                    }
+                };
+
+                const fetchWhiteLabelConfig = async () => {
+                    try {
+                        const res = await fetch('/api/v1/system/white-label');
+                        if (res.ok) {
+                            const data = await res.json();
+                            if (data.config) {
+                                whiteLabelConfig.value = { ...DEFAULT_WHITE_LABEL, ...data.config };
+                                whiteLabelForm.value = { ...DEFAULT_WHITE_LABEL, ...data.config };
+                                applyWhiteLabelToDom(whiteLabelConfig.value);
+                            }
+                        }
+                    } catch (e) {}
+                };
+
+                const selectWhiteLabelThemePreset = (preset) => {
+                    whiteLabelForm.value.accent_theme = preset.id;
+                    whiteLabelForm.value.primary_color = preset.color;
+                    applyWhiteLabelToDom(whiteLabelForm.value);
+                };
+
+                const handleUploadWhiteLabelAsset = async (event, assetType) => {
+                    const file = event.target.files && event.target.files[0];
+                    if (!file) return;
+                    const fd = new FormData();
+                    fd.append('file', file);
+                    fd.append('asset_type', assetType);
+                    try {
+                        const res = await fetch('/api/v1/system/white-label/upload-logo', {
+                            method: 'POST',
+                            headers: { 'Authorization': `Bearer ${token.value}` },
+                            body: fd
+                        });
+                        const data = await res.json();
+                        if (res.ok && data.url) {
+                            if (assetType === 'favicon') {
+                                whiteLabelForm.value.favicon_url = data.url;
+                            } else {
+                                whiteLabelForm.value.logo_url = data.url;
+                            }
+                            applyWhiteLabelToDom(whiteLabelForm.value);
+                            adminSettingsMsgType.value = 'success';
+                            adminSettingsMsg.value = 'Uploaded asset. Click "Save White Label" to persist.';
+                        } else {
+                            adminSettingsMsgType.value = 'error';
+                            adminSettingsMsg.value = data.detail || 'Asset upload failed.';
+                        }
+                    } catch (e) {
+                        adminSettingsMsgType.value = 'error';
+                        adminSettingsMsg.value = e.message;
+                    } finally {
+                        event.target.value = '';
+                        refreshLucideIcons();
+                    }
+                };
+
+                const handleSaveWhiteLabel = async () => {
+                    savingWhiteLabel.value = true;
+                    adminSettingsMsg.value = '';
+                    try {
+                        const res = await fetch('/api/v1/system/white-label', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token.value}` },
+                            body: JSON.stringify(whiteLabelForm.value)
+                        });
+                        const data = await res.json();
+                        if (res.ok) {
+                            whiteLabelConfig.value = { ...whiteLabelForm.value };
+                            applyWhiteLabelToDom(whiteLabelConfig.value);
+                            adminSettingsMsgType.value = 'success';
+                            adminSettingsMsg.value = data.message || 'White Label settings saved.';
+                        } else {
+                            adminSettingsMsgType.value = 'error';
+                            adminSettingsMsg.value = data.detail || 'Could not save White Label.';
+                        }
+                    } catch (e) {
+                        adminSettingsMsgType.value = 'error';
+                        adminSettingsMsg.value = e.message;
+                    } finally {
+                        savingWhiteLabel.value = false;
+                        refreshLucideIcons();
+                    }
+                };
+
+                const handleResetWhiteLabel = async () => {
+                    if (!await uiConfirm('Reset all White Label branding, logo, footer, and color theme back to PressPanel defaults?')) return;
+                    whiteLabelForm.value = { ...DEFAULT_WHITE_LABEL };
+                    await handleSaveWhiteLabel();
+                };
+
+                const fetchAdminSettings = async () => {
+                    if (currentUser.value.role !== 'admin') return;
+                    loadingAdminSettings.value = true;
+                    try {
+                        const res = await fetch('/api/v1/system/admin-settings', {
+                            headers: { 'Authorization': `Bearer ${token.value}` }
+                        });
+                        if (res.ok) {
+                            const data = await res.json();
+                            if (data.network) adminSettingsForm.value.network = { ...adminSettingsForm.value.network, ...data.network };
+                            if (data.ssl) adminSettingsForm.value.ssl = { ...adminSettingsForm.value.ssl, ...data.ssl };
+                            if (data.preferences) adminSettingsForm.value.preferences = { ...adminSettingsForm.value.preferences, ...data.preferences };
+                            if (data.security) adminSettingsForm.value.security = { ...adminSettingsForm.value.security, ...data.security };
+                            if (data.timezones) adminSettingsForm.value.timezones = data.timezones;
+                        }
+                    } catch (e) {
+                        console.error('Failed to load admin settings:', e);
+                    } finally {
+                        loadingAdminSettings.value = false;
+                        refreshLucideIcons();
+                    }
+                };
+
+                const saveAdminSettingsPatch = async (patch) => {
+                    savingAdminSettings.value = true;
+                    adminSettingsMsg.value = '';
+                    try {
+                        const res = await fetch('/api/v1/system/admin-settings', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token.value}` },
+                            body: JSON.stringify(patch)
+                        });
+                        const data = await res.json();
+                        if (res.ok) {
+                            adminSettingsMsgType.value = 'success';
+                            adminSettingsMsg.value = data.message + (data.restart_required ? ' (Restart panel required to bind new port)' : '');
+                            await fetchAdminSettings();
+                            if (patch.server_hostname) await fetchSystemStatus();
+                        } else {
+                            adminSettingsMsgType.value = 'error';
+                            adminSettingsMsg.value = data.detail || 'Could not update settings';
+                        }
+                    } catch (e) {
+                        adminSettingsMsgType.value = 'error';
+                        adminSettingsMsg.value = e.message;
+                    } finally {
+                        savingAdminSettings.value = false;
+                        refreshLucideIcons();
+                    }
+                };
+
+                const saveAllPanelPreferences = async () => {
+                    const p = adminSettingsForm.value.preferences;
+                    await saveAdminSettingsPatch({
+                        panel_alias: p.panel_alias,
+                        session_timeout_hours: p.session_timeout_hours,
+                        default_site_folder: p.default_site_folder,
+                        default_backup_folder: p.default_backup_folder,
+                        default_webserver: p.default_webserver,
+                        default_php: p.default_php,
+                        server_ip_override: p.server_ip,
+                        timezone: p.timezone,
+                        auto_backup_panel: p.auto_backup_panel
+                    });
+                };
+
+                const handleAutoPresspanelDomain = async (useDashes = false) => {
+                    savingAdminSettings.value = true;
+                    adminSettingsMsg.value = '';
+                    try {
+                        const res = await fetch('/api/v1/system/admin-settings/auto-domain', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token.value}` },
+                            body: JSON.stringify({ use_dashes: useDashes })
+                        });
+                        const data = await res.json();
+                        if (res.ok) {
+                            adminSettingsMsgType.value = data.cf_status === 'synced' ? 'success' : 'success';
+                            adminSettingsMsg.value = data.message;
+                            await fetchAdminSettings();
+                            await fetchSystemStatus();
+                        } else {
+                            adminSettingsMsgType.value = 'error';
+                            adminSettingsMsg.value = data.detail || 'Failed to configure auto domain';
+                        }
+                    } catch (e) {
+                        adminSettingsMsgType.value = 'error';
+                        adminSettingsMsg.value = e.message;
+                    } finally {
+                        savingAdminSettings.value = false;
+                        refreshLucideIcons();
+                    }
+                };
+
+                const openPanelSslModal = (tab = 'letsencrypt') => {
+                    panelSslModalTab.value = typeof tab === 'string' ? tab : 'letsencrypt';
+                    panelSslForm.value.le_domain = adminSettingsForm.value.network.panel_domain || adminSettingsForm.value.network.suggested_auto_domain || '';
+                    panelSslForm.value.le_email = currentUser.value?.email || '';
+                    showPanelSslModal.value = true;
+                    setTimeout(refreshLucideIcons, 30);
+                };
+
+                const handlePanelSslAction = async (action, extra = {}) => {
+                    savingAdminSettings.value = true;
+                    adminSettingsMsg.value = '';
+                    try {
+                        const res = await fetch('/api/v1/system/admin-settings/ssl', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token.value}` },
+                            body: JSON.stringify({ action, ...extra })
+                        });
+                        const data = await res.json();
+                        if (res.ok) {
+                            adminSettingsMsgType.value = 'success';
+                            adminSettingsMsg.value = data.message || 'Panel SSL updated.';
+                            if (data.ssl) adminSettingsForm.value.ssl = { ...adminSettingsForm.value.ssl, ...data.ssl };
+                            showPanelSslModal.value = false;
+                        } else {
+                            adminSettingsMsgType.value = 'error';
+                            adminSettingsMsg.value = data.detail || 'SSL configuration failed.';
+                        }
+                    } catch (e) {
+                        adminSettingsMsgType.value = 'error';
+                        adminSettingsMsg.value = e.message;
+                    } finally {
+                        savingAdminSettings.value = false;
+                        refreshLucideIcons();
+                    }
+                };
+
+                const handleSyncServerClock = async () => {
+                    try {
+                        const res = await fetch('/api/v1/system/admin-settings/sync-time', {
+                            method: 'POST',
+                            headers: { 'Authorization': `Bearer ${token.value}` }
+                        });
+                        const data = await res.json();
+                        if (res.ok) {
+                            adminSettingsForm.value.preferences.server_time = data.server_time;
+                            adminSettingsMsgType.value = 'success';
+                            adminSettingsMsg.value = 'Server clock synchronized with NTP.';
+                        }
+                    } catch (e) {}
+                };
+
+                const handlePanelConfigBackup = async (action) => {
+                    try {
+                        const res = await fetch('/api/v1/system/admin-settings/panel-backup', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token.value}` },
+                            body: JSON.stringify({ action })
+                        });
+                        const data = await res.json();
+                        if (res.ok) {
+                            adminSettingsMsgType.value = 'success';
+                            adminSettingsMsg.value = data.message;
+                            adminSettingsForm.value.preferences.panel_backups_count = data.count;
+                            adminSettingsForm.value.preferences.panel_backups_size_mb = data.size_mb;
+                        }
+                    } catch (e) {}
+                };
+
+                const handleRestartPanel = async () => {
+                    if (!await uiConfirm('Restart the PressPanel service and HTTP/3 proxy now? Active sessions will reconnect in a few seconds.')) return;
+                    try {
+                        const res = await fetch('/api/v1/system/restart', {
+                            method: 'POST',
+                            headers: { 'Authorization': `Bearer ${token.value}` }
+                        });
+                        if (res.ok) {
+                            adminSettingsMsgType.value = 'success';
+                            adminSettingsMsg.value = 'Restart command issued. Panel will reconnect in 3-5 seconds.';
+                        }
+                    } catch (e) {}
                 };
 
                 const handleBatchDeleteDomains = async (ids) => {
@@ -8221,7 +8714,7 @@ if ($host ~* ^www\\.(.*)$) {
                     return pass;
                 };
 
-                const copyToClipboard = async (text) => {
+                const copyToClipboard = async (text, customMsg) => {
                     if (!text) return;
                     try {
                         if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -8234,9 +8727,9 @@ if ($host ~* ^www\\.(.*)$) {
                             document.execCommand('copy');
                             document.body.removeChild(ta);
                         }
-                        showAlert('Đã sao chép vào bộ nhớ tạm (Clipboard)!');
+                        showAlert(customMsg || 'Copied to clipboard!');
                     } catch (e) {
-                        showAlert('Không thể sao chép: ' + e.message);
+                        showAlert('Copy failed: ' + e.message);
                     }
                 };
 
@@ -11066,6 +11559,7 @@ if ($host ~* ^www\\.(.*)$) {
                     }
                     if (newTab === 'profile') {
                         fetchUserProfile();
+                        fetchApiKeys();
                     }
                     if (newTab === 'databases') {
                         fetchDatabasesList();
@@ -11088,6 +11582,11 @@ if ($host ~* ^www\\.(.*)$) {
                     if (newTab === 'customers') {
                         fetchCustomers();
                         fetchServicePlans();
+                    }
+                    if (newTab === 'tools_settings') {
+                        fetchAdminSettings();
+                        fetchWhiteLabelConfig();
+                        fetchApiKeys();
                     }
                     setTimeout(refreshLucideIcons, 50);
                     setTimeout(refreshLucideIcons, 250);
@@ -11202,6 +11701,7 @@ if ($host ~* ^www\\.(.*)$) {
                 let timer = null;
                 onMounted(() => {
                     applyThemeToDom(isDarkMode.value);
+                    fetchWhiteLabelConfig();
                     window.addEventListener('hashchange', onHashChange);
                     window.addEventListener('click', closeFileContextMenu);
                     window.addEventListener('keydown', onGlobalKeydown);
@@ -11232,6 +11732,13 @@ if ($host ~* ^www\\.(.*)$) {
                         fetchSystemWebsites();
                         if (currentTab.value === 'backups') {
                             switchBackupTab(backupSubTab.value || 'accounts');
+                        }
+                        if (currentTab.value === 'tools_settings' && currentUser.value?.role === 'admin') {
+                            fetchAdminSettings();
+                            fetchApiKeys();
+                        }
+                        if (currentTab.value === 'profile') {
+                            fetchApiKeys();
                         }
                     }
                     refreshLucideIcons();
@@ -13698,7 +14205,16 @@ if ($host ~* ^www\\.(.*)$) {
                     loadingProfile, savingProfile, savingPassword, profileSuccessMsg, profileErrorMsg,
                     passwordSuccessMsg, passwordErrorMsg, diskPercent, fetchUserProfile, handleUpdateProfile, handleChangePassword,
                     usernameForm, savingUsername, usernameSuccessMsg, usernameErrorMsg, handleChangeUsername,
+                    profileSubTab, apiKeysList, loadingApiKeys, creatingApiKey, newApiKeyForm, newlyCreatedApiKey,
+                    apiKeySuccessMsg, apiKeyErrorMsg, fetchApiKeys, handleCreateApiKey, handleRevokeApiKey,
                     panelSettingsForm, savingPanelSettings, panelSettingsSuccessMsg, panelSettingsErrorMsg, fetchPanelSettings, handleSavePanelSettings,
+                    settingsSubTab, loadingAdminSettings, savingAdminSettings, adminSettingsMsg, adminSettingsMsgType,
+                    adminSettingsForm, showPanelSslModal, panelSslModalTab, panelSslForm,
+                    whiteLabelConfig, whiteLabelForm, savingWhiteLabel, whiteLabelColorPresets,
+                    fetchWhiteLabelConfig, applyWhiteLabelToDom, selectWhiteLabelThemePreset, handleUploadWhiteLabelAsset,
+                    handleSaveWhiteLabel, handleResetWhiteLabel,
+                    fetchAdminSettings, saveAdminSettingsPatch, saveAllPanelPreferences, handleAutoPresspanelDomain,
+                    openPanelSslModal, handlePanelSslAction, handleSyncServerClock, handlePanelConfigBackup, handleRestartPanel,
                     dbTypeTab, dbAutoBackup, dbSearchQuery, dbWebsiteFilter, databasesList, fetchingDatabases,
                     selectedDbIds, isAllDbsSelected, toggleSelectAllDbs, filteredDatabases, fetchDatabasesList,
                     mysqlSubTab, mysqlUsersList, loadingMysqlUsers, showCreateMysqlUserModal, mysqlUserForm,

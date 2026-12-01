@@ -385,6 +385,50 @@ if [ -f /etc/systemd/system/presspanel.service ]; then
     sed -i "s/--port 8888/--port $PANEL_PORT/g" /etc/systemd/system/presspanel.service 2>/dev/null || true
 fi
 
+# 11.0 Tự động đặt Hostname & Panel URL mặc định {IP}.presspanel.org + đăng ký DNS Cloudflare + tạo Self-Signed SSL
+INT_IP=$(hostname -I 2>/dev/null | awk '{print $1}' || echo "127.0.0.1")
+[ -z "$INT_IP" ] && INT_IP="127.0.0.1"
+EXT_IP=$(curl -sS --max-time 4 https://api.ipify.org 2>/dev/null || curl -sS --max-time 4 https://ifconfig.me 2>/dev/null || echo "$INT_IP")
+[ -z "$EXT_IP" ] && EXT_IP="$INT_IP"
+
+AUTO_PANEL_DOMAIN=""
+if [[ "$EXT_IP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] && [[ "$EXT_IP" != 127.* ]]; then
+    AUTO_PANEL_DOMAIN="${EXT_IP}.presspanel.org"
+    echo "[+] Tự động cấu hình Hostname & Panel URL mặc định: ${AUTO_PANEL_DOMAIN}..."
+    hostnamectl set-hostname "$AUTO_PANEL_DOMAIN" 2>/dev/null || hostname "$AUTO_PANEL_DOMAIN" 2>/dev/null || true
+    if ! grep -q "$AUTO_PANEL_DOMAIN" /etc/hosts 2>/dev/null; then
+        echo "127.0.1.1 $AUTO_PANEL_DOMAIN" >> /etc/hosts 2>/dev/null || true
+    fi
+    # Cập nhật bản ghi DNS A lên Cloudflare thông qua PressPanel DNS Broker
+    CF_REG_RES=$(curl -sS --max-time 8 -X POST "https://presspanel.org/api/dns/register.php" \
+        -H "Content-Type: application/json" \
+        -d "{\"ip\":\"${EXT_IP}\",\"domain\":\"${AUTO_PANEL_DOMAIN}\"}" 2>/dev/null || true)
+    echo "[+] Cloudflare DNS Broker response: ${CF_REG_RES:-skipped}"
+
+    # Lưu panel_domain và ssl=1 vào presspanel.conf
+    if [ -f "$INSTALL_DIR/conf/presspanel.conf" ]; then
+        grep -q "^panel_domain=" "$INSTALL_DIR/conf/presspanel.conf" || echo "panel_domain=${AUTO_PANEL_DOMAIN}" >> "$INSTALL_DIR/conf/presspanel.conf"
+        sed -i "s/^servername=.*/servername=${AUTO_PANEL_DOMAIN}/" "$INSTALL_DIR/conf/presspanel.conf" 2>/dev/null || true
+        sed -i "s/^ssl=.*/ssl=1/" "$INSTALL_DIR/conf/presspanel.conf" 2>/dev/null || true
+    fi
+    "$INSTALL_DIR/venv/bin/python" - "$INSTALL_DIR/data/panel.db" "$AUTO_PANEL_DOMAIN" << 'PY_SET_DOM' 2>/dev/null || true
+import sqlite3, sys
+db_path, dom = sys.argv[1], sys.argv[2]
+conn = sqlite3.connect(db_path)
+cur = conn.cursor()
+cur.execute("INSERT OR IGNORE INTO system_settings (key, value) VALUES ('panel_domain', ?)", (dom,))
+cur.execute("INSERT OR IGNORE INTO system_settings (key, value) VALUES ('panel_ssl_enabled', 'true')")
+cur.execute("INSERT OR IGNORE INTO system_settings (key, value) VALUES ('panel_ssl_type', 'selfsigned')")
+conn.commit()
+conn.close()
+PY_SET_DOM
+fi
+
+if [ -f "$INSTALL_DIR/scripts/panel_proxy.sh" ]; then
+    chmod +x "$INSTALL_DIR/scripts/panel_proxy.sh" 2>/dev/null || true
+    /bin/bash "$INSTALL_DIR/scripts/panel_proxy.sh" ensure-cert || true
+fi
+
 # Tạo symlink tương thích ngược cho wpc.service
 ln -sf /etc/systemd/system/presspanel.service /etc/systemd/system/wpc.service 2>/dev/null || true
 
@@ -562,14 +606,15 @@ fi
 
 [ -z "$INIT_PASS" ] && INIT_PASS="(giữ nguyên mật khẩu hiện tại)"
 
-SSL_FLAG=$(grep -E "^ssl=" "$INSTALL_DIR/conf/presspanel.conf" 2>/dev/null | cut -d'=' -f2 | tr -d ' \r\n' || echo "0")
-SCHEME="http"
-[ "$SSL_FLAG" = "1" ] || [ "$SSL_FLAG" = "true" ] && SCHEME="https"
+SSL_FLAG=$(grep -E "^ssl=" "$INSTALL_DIR/conf/presspanel.conf" 2>/dev/null | cut -d'=' -f2 | tr -d ' \r\n' || echo "1")
+SCHEME="https"
+[ "$SSL_FLAG" = "0" ] || [ "$SSL_FLAG" = "false" ] && SCHEME="http"
 
-INT_IP=$(hostname -I 2>/dev/null | awk '{print $1}' || echo "127.0.0.1")
+INT_IP="${INT_IP:-$(hostname -I 2>/dev/null | awk '{print $1}' || echo "127.0.0.1")}"
 [ -z "$INT_IP" ] && INT_IP="127.0.0.1"
-EXT_IP=$(curl -sS --max-time 3 https://api.ipify.org 2>/dev/null || curl -sS --max-time 3 https://ifconfig.me 2>/dev/null || echo "$INT_IP")
+EXT_IP="${EXT_IP:-$(curl -sS --max-time 3 https://api.ipify.org 2>/dev/null || curl -sS --max-time 3 https://ifconfig.me 2>/dev/null || echo "$INT_IP")}"
 [ -z "$EXT_IP" ] && EXT_IP="$INT_IP"
+PANEL_DOMAIN_SHOW=$(grep -E "^panel_domain=" "$INSTALL_DIR/conf/presspanel.conf" 2>/dev/null | cut -d'=' -f2- | tr -d ' \r\n' || true)
 
 END_TS=$(date +%s)
 ELAPSED=$((END_TS - START_TS))
@@ -592,6 +637,9 @@ if [ "$IS_WSL" -eq 1 ]; then
 echo -e "\033[36m│\033[0m  URL Local (WSL) : \033[1;34m${SCHEME}://localhost:${PANEL_PORT}${INIT_URI}\033[0m"
 fi
 echo -e "\033[36m│\033[0m  URL Mạng Nội Bộ : ${SCHEME}://${INT_IP}:${PANEL_PORT}${INIT_URI}"
+if [ -n "$PANEL_DOMAIN_SHOW" ]; then
+echo -e "\033[36m│\033[0m  URL Panel Domain: \033[1;32m${SCHEME}://${PANEL_DOMAIN_SHOW}:${PANEL_PORT}${INIT_URI}\033[0m"
+fi
 echo -e "\033[36m│\033[0m  URL Công Khai   : ${SCHEME}://${EXT_IP}:${PANEL_PORT}${INIT_URI}"
 echo -e "\033[36m│\033[0m  Tên đăng nhập   : \033[1;33m${INIT_USER}\033[0m"
 echo -e "\033[36m│\033[0m  Mật khẩu        : \033[1;33m${INIT_PASS}\033[0m"

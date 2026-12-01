@@ -3116,5 +3116,740 @@ async def update_panel_settings(req: PanelSettingsUpdateRequest, current_user: d
     }
 
 
+# ==================== ADMIN SYSTEM SETTINGS & WHITE LABEL ====================
+
+import json as _json
+import shutil as _shutil
+from fastapi import File, UploadFile, Form
+
+WHITE_LABEL_DEFAULTS = {
+    "brand_name": "PressPanel",
+    "tagline": "Enterprise Cloud Panel",
+    "badge_text": "PRO",
+    "show_pro_badge": True,
+    "logo_url": "",
+    "favicon_url": "",
+    "page_title": "",
+    "footer_text": "PressPanel © 2026. Enterprise Linux & WordPress Control Panel.",
+    "sidebar_footer": "Online",
+    "show_version": True,
+    "accent_theme": "blue",
+    "primary_color": "#3b82f6",
+    "custom_css": "",
+}
+
+
+def _update_conf_key(key: str, value: str):
+    """Update or append a key=value entry in presspanel.conf (and legacy wpc.conf)."""
+    from app.core.config import get_conf_path
+    conf_file = get_conf_path()
+    candidates = []
+    for p in [conf_file, "/opt/presspanel/conf/presspanel.conf", "/opt/presspanel/conf/wpc.conf"]:
+        if p and os.path.isfile(p) and p not in candidates:
+            candidates.append(p)
+    for cf in candidates:
+        try:
+            with open(cf, "r", encoding="utf-8") as f:
+                lines = f.readlines()
+            found = False
+            new_lines = []
+            for ln in lines:
+                if ln.strip().lower().startswith(f"{key.lower()}="):
+                    new_lines.append(f"{key}={value}\n")
+                    found = True
+                else:
+                    new_lines.append(ln)
+            if not found:
+                new_lines.append(f"{key}={value}\n")
+            with open(cf, "w", encoding="utf-8") as f:
+                f.writelines(new_lines)
+        except Exception:
+            pass
+
+
+def _read_conf_dict() -> dict:
+    from app.core.config import get_conf_path, parse_wpc_conf
+    return parse_wpc_conf(get_conf_path())
+
+
+def _parse_panel_ssl_info() -> dict:
+    """Inspect active Panel SSL certificate using openssl CLI."""
+    from datetime import datetime, timezone
+    conf = _read_conf_dict()
+    ssl_flag = conf.get("ssl", "1") in ("1", "true", "yes")
+    cert_path = conf.get("ssl_cert", "/etc/ssl/presspanel/panel.crt")
+    if cert_path == "/opt/presspanel/data/ssl/panel.crt" and not os.path.isfile(cert_path):
+        cert_path = "/etc/ssl/presspanel/panel.crt"
+
+    proxy_mode = "uvicorn_http"
+    proxy_env = "/run/presspanel/proxy.env"
+    if os.path.isfile(proxy_env):
+        try:
+            with open(proxy_env, "r", encoding="utf-8") as pf:
+                for ln in pf:
+                    if ln.startswith("MODE="):
+                        proxy_mode = ln.split("=", 1)[1].strip()
+        except Exception:
+            pass
+    elif ssl_flag:
+        proxy_mode = "uvicorn_ssl"
+
+    info = {
+        "ssl_enabled": ssl_flag,
+        "proxy_mode": proxy_mode,
+        "http3_enabled": proxy_mode == "nginx_http3",
+        "cert_exists": os.path.isfile(cert_path),
+        "cert_path": cert_path,
+        "domain": conf.get("panel_domain", "") or socket.gethostname(),
+        "issuer": "PressPanel Self-Signed",
+        "subject": "",
+        "not_before": "",
+        "not_after": "",
+        "days_remaining": 0,
+        "total_days": 90,
+        "is_self_signed": True,
+        "trusted": False,
+        "status_label": "Self-Signed",
+    }
+
+    if not os.path.isfile(cert_path):
+        info["status_label"] = "No Certificate"
+        return info
+
+    try:
+        res = subprocess.run(
+            ["openssl", "x509", "-in", cert_path, "-noout", "-subject", "-issuer", "-dates"],
+            capture_output=True, text=True, timeout=5
+        )
+        if res.returncode == 0:
+            subj = ""
+            issuer = ""
+            nb_str = ""
+            na_str = ""
+            for ln in res.stdout.splitlines():
+                if ln.startswith("subject="):
+                    subj = ln.split("=", 1)[1].strip()
+                elif ln.startswith("issuer="):
+                    issuer = ln.split("=", 1)[1].strip()
+                elif ln.startswith("notBefore="):
+                    nb_str = ln.split("=", 1)[1].strip()
+                elif ln.startswith("notAfter="):
+                    na_str = ln.split("=", 1)[1].strip()
+
+            info["subject"] = subj
+            # Extract CN cleanly
+            cn_m = re.search(r"CN\s*=\s*([^,/]+)", subj)
+            if cn_m:
+                info["domain"] = cn_m.group(1).strip()
+
+            iss_cn = re.search(r"(?:O|CN)\s*=\s*([^,/]+)", issuer)
+            if iss_cn:
+                info["issuer"] = iss_cn.group(1).strip()
+            else:
+                info["issuer"] = issuer or "Unknown"
+
+            is_self = (subj == issuer) or ("PressPanel" in issuer) or ("selfsigned" in issuer.lower())
+            info["is_self_signed"] = is_self
+            info["trusted"] = not is_self
+
+            fmt = "%b %d %H:%M:%S %Y %Z"
+            try:
+                dt_start = datetime.strptime(nb_str, fmt).replace(tzinfo=timezone.utc)
+                dt_end = datetime.strptime(na_str, fmt).replace(tzinfo=timezone.utc)
+                now_dt = datetime.now(timezone.utc)
+                total_days = max(1, (dt_end - dt_start).days)
+                rem_days = max(0, (dt_end - now_dt).days)
+                info["not_before"] = dt_start.strftime("%Y-%m-%d")
+                info["not_after"] = dt_end.strftime("%Y-%m-%d")
+                info["total_days"] = total_days
+                info["days_remaining"] = rem_days
+                if rem_days <= 0:
+                    info["status_label"] = "Expired"
+                    info["trusted"] = False
+                elif is_self:
+                    info["status_label"] = "Self-Signed"
+                else:
+                    info["status_label"] = "Trusted"
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return info
+
+
+@router.get("/white-label")
+async def get_white_label_config():
+    """Public endpoint returning active White Label branding configuration for Login & Panel UI."""
+    cfg = dict(WHITE_LABEL_DEFAULTS)
+    try:
+        db = await get_db_connection()
+        try:
+            cur = await db.execute("SELECT value FROM system_settings WHERE key = 'white_label_config'")
+            row = await cur.fetchone()
+            if row and row["value"]:
+                saved = _json.loads(row["value"])
+                if isinstance(saved, dict):
+                    cfg.update({k: v for k, v in saved.items() if k in WHITE_LABEL_DEFAULTS})
+        finally:
+            await db.close()
+    except Exception:
+        pass
+    return {"status": "ok", "config": cfg}
+
+
+@router.post("/white-label")
+async def save_white_label_config(payload: dict, current_user: dict = Depends(get_current_user)):
+    """Save White Label branding settings (Admin only)."""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Administrator privileges required")
+
+    cleaned = {}
+    for k, default_v in WHITE_LABEL_DEFAULTS.items():
+        if k in payload:
+            val = payload[k]
+            if isinstance(default_v, bool):
+                cleaned[k] = bool(val)
+            else:
+                cleaned[k] = str(val if val is not None else default_v)[:4000]
+        else:
+            cleaned[k] = default_v
+
+    db = await get_db_connection()
+    try:
+        await db.execute(
+            "INSERT OR REPLACE INTO system_settings (key, value, updated_at) VALUES ('white_label_config', ?, CURRENT_TIMESTAMP)",
+            (_json.dumps(cleaned),),
+        )
+        await db.commit()
+    finally:
+        await db.close()
+    return {"status": "ok", "message": "White label configuration saved.", "config": cleaned}
+
+
+@router.post("/white-label/upload-logo")
+async def upload_white_label_asset(
+    file: UploadFile = File(...),
+    asset_type: str = Form("logo"),
+    current_user: dict = Depends(get_current_user),
+):
+    """Upload custom brand logo or favicon image (PNG/JPG/SVG/ICO/WEBP, max 2MB)."""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Administrator privileges required")
+
+    from app.core.config import settings
+    ext = os.path.splitext(file.filename or "")[1].lower()
+    if ext not in (".png", ".jpg", ".jpeg", ".svg", ".webp", ".ico"):
+        raise HTTPException(status_code=400, detail="Unsupported file format. Use PNG, JPG, SVG, WEBP, or ICO.")
+
+    content = await file.read()
+    if len(content) > 2 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="File size exceeds 2MB limit.")
+
+    uploads_dir = os.path.join(settings.STATIC_DIR, "uploads")
+    os.makedirs(uploads_dir, exist_ok=True)
+    safe_prefix = "whitelabel_favicon" if asset_type == "favicon" else "whitelabel_logo"
+    # Clean old matching files
+    for old_f in os.listdir(uploads_dir):
+        if old_f.startswith(safe_prefix):
+            try:
+                os.remove(os.path.join(uploads_dir, old_f))
+            except Exception:
+                pass
+
+    fname = f"{safe_prefix}_{int(time.time())}{ext}"
+    fpath = os.path.join(uploads_dir, fname)
+    with open(fpath, "wb") as out:
+        out.write(content)
+    return {"status": "ok", "url": f"/static/uploads/{fname}"}
+
+
+@router.get("/admin-settings")
+async def get_admin_system_settings(current_user: dict = Depends(get_current_user)):
+    """Get comprehensive system & panel settings (aaPanel feature parity)."""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Administrator privileges required")
+
+    from app.core.config import settings
+    conf = _read_conf_dict()
+
+    # Load DB settings dictionary
+    db_map = {}
+    db = await get_db_connection()
+    try:
+        cur = await db.execute("SELECT key, value FROM system_settings")
+        for r in await cur.fetchall():
+            db_map[r["key"]] = r["value"]
+    finally:
+        await db.close()
+
+    # Detect server IP & hostname & timezone & time
+    server_hostname = platform.node() or socket.gethostname() or "presspanel-server"
+    detected_ip = "127.0.0.1"
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        detected_ip = s.getsockname()[0]
+        s.close()
+    except Exception:
+        pass
+
+    current_tz = "UTC"
+    try:
+        tz_res = subprocess.run(["timedatectl", "show", "-p", "Timezone", "--value"], capture_output=True, text=True, timeout=3)
+        if tz_res.returncode == 0 and tz_res.stdout.strip():
+            current_tz = tz_res.stdout.strip()
+    except Exception:
+        pass
+
+    server_time_str = time.strftime("%Y-%m-%d %H:%M:%S %Z (%z)")
+    try:
+        dt_res = subprocess.run(["date", "+%Y-%m-%d %H:%M:%S %z"], capture_output=True, text=True, timeout=3)
+        if dt_res.returncode == 0 and dt_res.stdout.strip():
+            server_time_str = dt_res.stdout.strip()
+    except Exception:
+        pass
+
+    # Panel backup stats
+    pbackup_dir = "/opt/presspanel/data/panel_backups"
+    pbackup_count = 0
+    pbackup_size_mb = 0.0
+    if os.path.isdir(pbackup_dir):
+        for fn in os.listdir(pbackup_dir):
+            fp = os.path.join(pbackup_dir, fn)
+            if os.path.isfile(fp) and fn.endswith(".tar.gz"):
+                pbackup_count += 1
+                pbackup_size_mb += os.path.getsize(fp) / (1024 * 1024)
+
+    ssl_info = _parse_panel_ssl_info()
+    panel_domain = db_map.get("panel_domain") or conf.get("panel_domain", "") or ""
+    suggested_auto_domain = f"{detected_ip}.presspanel.org" if detected_ip and detected_ip != "127.0.0.1" else ""
+
+    return {
+        "status": "ok",
+        "network": {
+            "panel_domain": panel_domain,
+            "suggested_auto_domain": suggested_auto_domain,
+            "server_hostname": server_hostname,
+            "port": int(conf.get("port", settings.PORT)),
+            "secret_uri": db_map.get("panel_secret_uri", ""),
+            "not_logged_in_response": db_map.get("not_logged_in_response", "404"),
+            "ipv6_enabled": conf.get("ipv6_enabled", "0") in ("1", "true", "yes"),
+        },
+        "ssl": ssl_info,
+        "preferences": {
+            "panel_alias": db_map.get("panel_alias", "") or conf.get("panel_alias", "") or server_hostname,
+            "session_timeout_hours": int(db_map.get("session_timeout_hours", conf.get("access_token_expire_days", "1") and str(int(conf.get("access_token_expire_days", "1")) * 24)) or 24),
+            "default_webserver": conf.get("default_webserver", "ols"),
+            "default_php": conf.get("default_php", "8.2"),
+            "default_site_folder": db_map.get("default_site_folder", "/home"),
+            "default_backup_folder": conf.get("backup_storage_path", "/opt/presspanel/data/backups"),
+            "server_ip": db_map.get("server_ip_override", "") or detected_ip,
+            "detected_ip": detected_ip,
+            "server_time": server_time_str,
+            "timezone": current_tz,
+            "auto_backup_panel": db_map.get("auto_backup_panel", "true") == "true",
+            "panel_backups_count": pbackup_count,
+            "panel_backups_size_mb": round(pbackup_size_mb, 2),
+        },
+        "security": {
+            "strong_password_enabled": db_map.get("strong_password_enabled", "false") == "true",
+            "authorized_ips": db_map.get("panel_authorized_ips", ""),
+            "basic_auth_enabled": db_map.get("panel_basic_auth_enabled", "false") == "true",
+            "basic_auth_user": db_map.get("panel_basic_auth_user", ""),
+            "panel_security_alarm": db_map.get("panel_security_alarm", "false") == "true",
+        },
+        "timezones": [
+            "Asia/Ho_Chi_Minh", "Asia/Singapore", "Asia/Tokyo", "Asia/Seoul", "Asia/Bangkok",
+            "UTC", "Europe/London", "Europe/Berlin", "Europe/Paris",
+            "America/New_York", "America/Chicago", "America/Los_Angeles", "Australia/Sydney"
+        ],
+    }
+
+
+@router.post("/admin-settings")
+async def save_admin_system_settings(payload: dict, current_user: dict = Depends(get_current_user)):
+    """Update admin system settings across Network, Preferences, and Security sections."""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Administrator privileges required")
+
+    from app.core.config import settings
+    changed = []
+    restart_required = False
+    proxy_sync_needed = False
+
+    db = await get_db_connection()
+    try:
+        async def _set_db(k: str, v: str):
+            await db.execute(
+                "INSERT OR REPLACE INTO system_settings (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)",
+                (k, str(v)),
+            )
+
+        if "panel_domain" in payload and payload["panel_domain"] is not None:
+            dom = str(payload["panel_domain"]).strip().lower()
+            if dom and not re.match(r"^[a-z0-9.-]{3,253}$", dom):
+                raise HTTPException(status_code=400, detail="Invalid panel domain format")
+            await _set_db("panel_domain", dom)
+            _update_conf_key("panel_domain", dom)
+            if dom:
+                _update_conf_key("servername", dom)
+            proxy_sync_needed = True
+            changed.append("Panel Domain")
+
+        if "server_hostname" in payload and payload["server_hostname"]:
+            hn = str(payload["server_hostname"]).strip().lower()
+            if not re.match(r"^[a-z0-9.-]{2,253}$", hn):
+                raise HTTPException(status_code=400, detail="Invalid Linux hostname")
+            if platform.system() == "Linux":
+                subprocess.run(["sudo", "hostnamectl", "set-hostname", hn], check=False)
+            changed.append(f"Hostname ({hn})")
+
+        if "port" in payload and payload["port"] is not None:
+            new_port = int(payload["port"])
+            if new_port < 1024 or new_port > 65535:
+                raise HTTPException(status_code=400, detail="Panel port must be between 1024 and 65535")
+            if new_port != settings.PORT:
+                _update_conf_key("port", str(new_port))
+                if platform.system() == "Linux":
+                    for svc in ["/etc/systemd/system/presspanel.service", "/etc/systemd/system/wpc.service"]:
+                        if os.path.isfile(svc):
+                            subprocess.run(["sudo", "sed", "-i", "-E", f"s/--port [0-9]+/--port {new_port}/g", svc], check=False)
+                    subprocess.run(["sudo", "systemctl", "daemon-reload"], check=False)
+                settings.PORT = new_port
+                restart_required = True
+                proxy_sync_needed = True
+                changed.append(f"Port ({new_port})")
+
+        if "secret_uri" in payload and payload["secret_uri"] is not None:
+            clean_uri = str(payload["secret_uri"]).strip().lstrip("/")
+            if clean_uri and not re.match(r"^[a-zA-Z0-9_-]{3,64}$", clean_uri):
+                raise HTTPException(status_code=400, detail="Secret URI must be 3-64 alphanumeric/dash/underscore chars")
+            if clean_uri.lower() in {"api", "static", "health", "docs", "redoc", "openapi.json"}:
+                raise HTTPException(status_code=400, detail="Reserved system path cannot be used as Secret URI")
+            await _set_db("panel_secret_uri", clean_uri)
+            changed.append("Security Entrance")
+
+        if "not_logged_in_response" in payload:
+            code = str(payload["not_logged_in_response"]).strip()
+            if code in ("404", "403", "400"):
+                await _set_db("not_logged_in_response", code)
+                changed.append(f"Not-Logged-In HTTP {code}")
+
+        if "panel_alias" in payload:
+            alias = str(payload["panel_alias"] or "").strip()[:100]
+            await _set_db("panel_alias", alias)
+            _update_conf_key("panel_alias", alias)
+            changed.append("Panel Alias")
+
+        if "session_timeout_hours" in payload and payload["session_timeout_hours"] is not None:
+            hrs = max(1, min(720, int(payload["session_timeout_hours"])))
+            await _set_db("session_timeout_hours", str(hrs))
+            _update_conf_key("access_token_expire_days", str(max(1, hrs // 24)))
+            settings.ACCESS_TOKEN_EXPIRE_MINUTES = hrs * 60
+            changed.append(f"Session Timeout ({hrs}h)")
+
+        if "default_webserver" in payload and payload["default_webserver"] in ("ols", "nginx"):
+            _update_conf_key("default_webserver", payload["default_webserver"])
+            changed.append("Default Webserver")
+
+        if "default_php" in payload and payload["default_php"]:
+            _update_conf_key("default_php", str(payload["default_php"]).strip())
+            changed.append("Default PHP")
+
+        if "default_site_folder" in payload and payload["default_site_folder"]:
+            await _set_db("default_site_folder", str(payload["default_site_folder"]).strip())
+            changed.append("Default Site Folder")
+
+        if "default_backup_folder" in payload and payload["default_backup_folder"]:
+            _update_conf_key("backup_storage_path", str(payload["default_backup_folder"]).strip())
+            changed.append("Default Backup Folder")
+
+        if "auto_backup_panel" in payload:
+            await _set_db("auto_backup_panel", "true" if payload["auto_backup_panel"] else "false")
+            changed.append("Auto Backup Panel")
+
+        if "server_ip_override" in payload:
+            await _set_db("server_ip_override", str(payload["server_ip_override"] or "").strip())
+            changed.append("Server IP")
+
+        if "timezone" in payload and payload["timezone"]:
+            tz = str(payload["timezone"]).strip()
+            if re.match(r"^[A-Za-z0-9_/+.-]{2,64}$", tz) and platform.system() == "Linux":
+                subprocess.run(["sudo", "timedatectl", "set-timezone", tz], check=False)
+                changed.append(f"Timezone ({tz})")
+
+        if "ipv6_enabled" in payload:
+            _update_conf_key("ipv6_enabled", "1" if payload["ipv6_enabled"] else "0")
+            changed.append("IPv6")
+
+        if "strong_password_enabled" in payload:
+            await _set_db("strong_password_enabled", "true" if payload["strong_password_enabled"] else "false")
+            changed.append("Strong Password Policy")
+
+        if "authorized_ips" in payload:
+            ips = str(payload["authorized_ips"] or "").strip()
+            await _set_db("panel_authorized_ips", ips)
+            changed.append("Authorized IPs")
+
+        if "basic_auth_enabled" in payload:
+            await _set_db("panel_basic_auth_enabled", "true" if payload["basic_auth_enabled"] else "false")
+            changed.append("Panel BasicAuth")
+
+        if "basic_auth_user" in payload:
+            await _set_db("panel_basic_auth_user", str(payload["basic_auth_user"] or "").strip())
+
+        if "basic_auth_pass" in payload and payload["basic_auth_pass"]:
+            from app.core.security import get_password_hash
+            await _set_db("panel_basic_auth_hash", get_password_hash(str(payload["basic_auth_pass"])))
+
+        if "panel_security_alarm" in payload:
+            await _set_db("panel_security_alarm", "true" if payload["panel_security_alarm"] else "false")
+            changed.append("Security Alarm")
+
+        await db.commit()
+    finally:
+        await db.close()
+
+    if proxy_sync_needed and platform.system() == "Linux" and os.path.isfile("/opt/presspanel/scripts/panel_proxy.sh"):
+        subprocess.run(["sudo", "/bin/bash", "/opt/presspanel/scripts/panel_proxy.sh", "sync"], check=False)
+
+    return {
+        "status": "ok",
+        "message": ("Updated: " + ", ".join(changed)) if changed else "Settings saved",
+        "restart_required": restart_required,
+    }
+
+
+@router.post("/admin-settings/auto-domain")
+async def configure_auto_presspanel_domain(payload: dict = None, current_user: dict = Depends(get_current_user)):
+    """Set server hostname + Panel URL to {IP}.presspanel.org and register A record via PressPanel CF DNS Broker."""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Administrator privileges required")
+
+    import httpx
+    payload = payload or {}
+
+    # Detect server public IPv4
+    ext_ip = ""
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            for svc in ("https://api.ipify.org", "https://ifconfig.me"):
+                try:
+                    r = await client.get(svc)
+                    if r.status_code == 200 and re.match(r"^\d+\.\d+\.\d+\.\d+$", r.text.strip()):
+                        ext_ip = r.text.strip()
+                        break
+                except Exception:
+                    continue
+    except Exception:
+        pass
+
+    if not ext_ip:
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.connect(("8.8.8.8", 80))
+            ext_ip = s.getsockname()[0]
+            s.close()
+        except Exception:
+            pass
+
+    if not ext_ip or ext_ip.startswith("127."):
+        raise HTTPException(status_code=400, detail="Could not detect a public IPv4 address for this server")
+
+    use_dashes = bool(payload.get("use_dashes", False))
+    sub_label = ext_ip.replace(".", "-") if use_dashes else ext_ip
+    auto_domain = f"{sub_label}.presspanel.org"
+
+    # Update Linux hostname
+    if platform.system() == "Linux":
+        subprocess.run(["sudo", "hostnamectl", "set-hostname", auto_domain], check=False)
+
+    # Save panel_domain in conf & DB
+    _update_conf_key("panel_domain", auto_domain)
+    _update_conf_key("servername", auto_domain)
+    db = await get_db_connection()
+    try:
+        await db.execute(
+            "INSERT OR REPLACE INTO system_settings (key, value, updated_at) VALUES ('panel_domain', ?, CURRENT_TIMESTAMP)",
+            (auto_domain,),
+        )
+        await db.commit()
+    finally:
+        await db.close()
+
+    # Sync Cloudflare DNS via presspanel.org DNS Broker
+    cf_status = "pending"
+    cf_detail = ""
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            cf_resp = await client.post(
+                "https://presspanel.org/api/dns/register.php",
+                json={"ip": ext_ip, "domain": auto_domain},
+            )
+            cf_json = cf_resp.json() if cf_resp.headers.get("content-type", "").startswith("application/json") else {}
+            if cf_resp.status_code == 200 and cf_json.get("status") == "ok":
+                cf_status = "synced"
+                cf_detail = f"Cloudflare A record synced: {auto_domain} -> {ext_ip}"
+            else:
+                cf_status = cf_json.get("status", "warning")
+                cf_detail = cf_json.get("detail", f"Broker HTTP {cf_resp.status_code}")
+    except Exception as ex:
+        cf_status = "warning"
+        cf_detail = str(ex)
+
+    if platform.system() == "Linux" and os.path.isfile("/opt/presspanel/scripts/panel_proxy.sh"):
+        subprocess.run(["sudo", "/bin/bash", "/opt/presspanel/scripts/panel_proxy.sh", "sync"], check=False)
+
+    return {
+        "status": "ok",
+        "domain": auto_domain,
+        "ip": ext_ip,
+        "cf_status": cf_status,
+        "cf_detail": cf_detail,
+        "message": f"Hostname & Panel URL set to {auto_domain}. {cf_detail}",
+    }
+
+
+@router.post("/admin-settings/ssl")
+async def manage_panel_ssl(payload: dict, current_user: dict = Depends(get_current_user)):
+    """Toggle HTTPS, regenerate Self-Signed SSL, issue Let's Encrypt, or install Custom PEM SSL for Panel."""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Administrator privileges required")
+
+    action = str(payload.get("action", "")).strip().lower()
+    ssl_dir = "/etc/ssl/presspanel"
+    panel_crt = f"{ssl_dir}/panel.crt"
+    panel_key = f"{ssl_dir}/panel.key"
+
+    if action == "toggle":
+        enable = bool(payload.get("enabled", True))
+        _update_conf_key("ssl", "1" if enable else "0")
+        if platform.system() == "Linux" and os.path.isfile("/opt/presspanel/scripts/panel_proxy.sh"):
+            subprocess.run(["sudo", "/bin/bash", "/opt/presspanel/scripts/panel_proxy.sh", "sync"], check=False)
+        return {"status": "ok", "message": f"Panel HTTPS {'enabled' if enable else 'disabled'}.", "ssl": _parse_panel_ssl_info()}
+
+    elif action == "regen_selfsigned":
+        _update_conf_key("ssl", "1")
+        if platform.system() == "Linux" and os.path.isfile("/opt/presspanel/scripts/panel_proxy.sh"):
+            subprocess.run(["sudo", "/bin/bash", "/opt/presspanel/scripts/panel_proxy.sh", "regen-selfsigned"], check=False)
+        return {"status": "ok", "message": "Self-signed certificate regenerated and applied.", "ssl": _parse_panel_ssl_info()}
+
+    elif action == "custom":
+        cert_pem = str(payload.get("cert_pem", "")).strip()
+        key_pem = str(payload.get("key_pem", "")).strip()
+        if "BEGIN CERTIFICATE" not in cert_pem or "PRIVATE KEY" not in key_pem:
+            raise HTTPException(status_code=400, detail="Valid PEM certificate and private key are required")
+
+        tmp_crt = f"/tmp/pp_custom_crt_{int(time.time())}.pem"
+        tmp_key = f"/tmp/pp_custom_key_{int(time.time())}.pem"
+        try:
+            with open(tmp_crt, "w", encoding="utf-8") as f:
+                f.write(cert_pem + "\n")
+            with open(tmp_key, "w", encoding="utf-8") as f:
+                f.write(key_pem + "\n")
+            chk = subprocess.run(["openssl", "x509", "-in", tmp_crt, "-noout"], capture_output=True, text=True)
+            if chk.returncode != 0:
+                raise HTTPException(status_code=400, detail="Invalid X.509 certificate PEM")
+            subprocess.run(["sudo", "mkdir", "-p", ssl_dir], check=True)
+            subprocess.run(["sudo", "cp", tmp_crt, panel_crt], check=True)
+            subprocess.run(["sudo", "cp", tmp_key, panel_key], check=True)
+            _update_conf_key("ssl", "1")
+            _update_conf_key("ssl_cert", panel_crt)
+            _update_conf_key("ssl_key", panel_key)
+            subprocess.run(["sudo", "/bin/bash", "/opt/presspanel/scripts/panel_proxy.sh", "sync"], check=False)
+        finally:
+            for p in (tmp_crt, tmp_key):
+                if os.path.exists(p):
+                    os.remove(p)
+        return {"status": "ok", "message": "Custom SSL certificate installed for Panel.", "ssl": _parse_panel_ssl_info()}
+
+    elif action == "letsencrypt":
+        domain = str(payload.get("domain", "")).strip().lower()
+        email = str(payload.get("email", "")).strip() or f"admin@{domain or 'presspanel.org'}"
+        if not domain or not re.match(r"^[a-z0-9.-]+\.[a-z]{2,}$", domain):
+            raise HTTPException(status_code=400, detail="A valid public domain name is required for Let's Encrypt")
+        if re.match(r"^\d+\.\d+\.\d+\.\d+$", domain):
+            raise HTTPException(status_code=400, detail="Let's Encrypt does not issue certificates for raw IP addresses")
+
+        # Try webroot via active OLS/Nginx docroot or standalone
+        webroot_candidates = [
+            "/usr/local/lsws/Example/html",
+            "/var/www/html",
+            "/usr/share/nginx/html",
+        ]
+        chosen_webroot = next((d for d in webroot_candidates if os.path.isdir(d)), "")
+        cmd = ["sudo", "certbot", "certonly", "--non-interactive", "--agree-tos", "-m", email, "-d", domain, "--force-renewal"]
+        if chosen_webroot:
+            os.makedirs(f"{chosen_webroot}/.well-known/acme-challenge", exist_ok=True)
+            cmd.extend(["--webroot", "-w", chosen_webroot])
+        else:
+            cmd.append("--standalone")
+
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        le_crt = f"/etc/letsencrypt/live/{domain}/fullchain.pem"
+        le_key = f"/etc/letsencrypt/live/{domain}/privkey.pem"
+        if res.returncode != 0 or not os.path.isfile(le_crt):
+            err_msg = (res.stderr or res.stdout or "Certbot failed").strip().splitlines()[-3:]
+            raise HTTPException(status_code=400, detail="Let's Encrypt failed: " + " | ".join(err_msg))
+
+        subprocess.run(["sudo", "mkdir", "-p", ssl_dir], check=True)
+        subprocess.run(["sudo", "cp", le_crt, panel_crt], check=True)
+        subprocess.run(["sudo", "cp", le_key, panel_key], check=True)
+        _update_conf_key("ssl", "1")
+        _update_conf_key("panel_domain", domain)
+        _update_conf_key("ssl_cert", panel_crt)
+        _update_conf_key("ssl_key", panel_key)
+        subprocess.run(["sudo", "/bin/bash", "/opt/presspanel/scripts/panel_proxy.sh", "sync"], check=False)
+        return {"status": "ok", "message": f"Let's Encrypt SSL installed for {domain}.", "ssl": _parse_panel_ssl_info()}
+
+    raise HTTPException(status_code=400, detail="Unknown SSL action")
+
+
+@router.post("/admin-settings/sync-time")
+async def sync_server_clock(current_user: dict = Depends(get_current_user)):
+    """Synchronize Linux server clock using NTP/chrony/timedatectl."""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Administrator privileges required")
+    if platform.system() == "Linux":
+        subprocess.run(["sudo", "timedatectl", "set-ntp", "true"], check=False)
+        subprocess.run(["sudo", "chronyc", "makestep"], check=False)
+    dt_res = subprocess.run(["date", "+%Y-%m-%d %H:%M:%S %z"], capture_output=True, text=True, timeout=3)
+    return {"status": "ok", "server_time": dt_res.stdout.strip() if dt_res.returncode == 0 else time.strftime("%Y-%m-%d %H:%M:%S %z")}
+
+
+@router.post("/admin-settings/panel-backup")
+async def manage_panel_config_backup(payload: dict, current_user: dict = Depends(get_current_user)):
+    """Create or clear lightweight backups of PressPanel DB & configuration files."""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Administrator privileges required")
+    action = str(payload.get("action", "backup")).lower()
+    bdir = "/opt/presspanel/data/panel_backups"
+    os.makedirs(bdir, exist_ok=True)
+
+    if action == "clear":
+        removed = 0
+        for fn in os.listdir(bdir):
+            fp = os.path.join(bdir, fn)
+            if os.path.isfile(fp) and fn.endswith(".tar.gz"):
+                os.remove(fp)
+                removed += 1
+        return {"status": "ok", "message": f"Cleared {removed} panel backup archives.", "count": 0, "size_mb": 0.0}
+
+    ts = time.strftime("%Y%m%d_%H%M%S")
+    archive = os.path.join(bdir, f"presspanel_config_{ts}.tar.gz")
+    subprocess.run(
+        ["tar", "-czf", archive, "-C", "/opt/presspanel", "data/panel.db", "conf"],
+        check=False,
+    )
+    cnt, sz = 0, 0.0
+    for fn in os.listdir(bdir):
+        fp = os.path.join(bdir, fn)
+        if os.path.isfile(fp) and fn.endswith(".tar.gz"):
+            cnt += 1
+            sz += os.path.getsize(fp) / (1024 * 1024)
+    return {"status": "ok", "message": f"Created panel backup: presspanel_config_{ts}.tar.gz", "count": cnt, "size_mb": round(sz, 2)}
+
+
+
 
 

@@ -112,10 +112,10 @@ class Settings:
     ACCESS_TOKEN_EXPIRE_MINUTES: int = int(CONF_DATA.get("access_token_expire_days", 1)) * 24 * 60
     SESSION_TIMEOUT: int = int(CONF_DATA.get("session_timeout", 60))
     
-    # SSL Panel
-    ENABLE_SSL: bool = CONF_DATA.get("ssl", "0") in ("1", "true", "yes")
-    SSL_CERT: str = CONF_DATA.get("ssl_cert", f"{CONF_DATA.get('base_dir', '/opt/presspanel')}/data/ssl/panel.crt")
-    SSL_KEY: str = CONF_DATA.get("ssl_key", f"{CONF_DATA.get('base_dir', '/opt/presspanel')}/data/ssl/panel.key")
+    # SSL Panel (Mặc định bật HTTPS với chứng chỉ tự ký)
+    ENABLE_SSL: bool = CONF_DATA.get("ssl", "1") in ("1", "true", "yes")
+    SSL_CERT: str = CONF_DATA.get("ssl_cert", "/etc/ssl/presspanel/panel.crt")
+    SSL_KEY: str = CONF_DATA.get("ssl_key", "/etc/ssl/presspanel/panel.key")
     
     # Dịch vụ mặc định
     DEFAULT_WEBSERVER: str = CONF_DATA.get("default_webserver", "ols")

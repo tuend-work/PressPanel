@@ -1,0 +1,803 @@
+<!-- ADMIN SYSTEM SETTINGS & WHITE LABEL VIEW -->
+<div v-if="currentTab === 'tools_settings' && currentUser.role === 'admin'" class="space-y-5 max-w-6xl mx-auto">
+
+    <!-- Top Header & Actions -->
+    <div class="rounded-xl p-5 border border-default bg-surface shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="flex items-center gap-3.5">
+            <div class="w-10 h-10 rounded-xl bg-blue-600/15 border border-blue-500/30 flex items-center justify-center text-blue-400 shrink-0">
+                <i data-lucide="settings" class="w-5 h-5"></i>
+            </div>
+            <div>
+                <h2 class="text-lg font-bold tracking-tight text-main">System Settings</h2>
+                <p class="text-xs text-muted mt-0.5">Configure panel network, SSL / HTTP/3, security policies, server preferences, and White Label branding.</p>
+            </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+            <button type="button" @click="fetchAdminSettings(); fetchWhiteLabelConfig();" :disabled="loadingAdminSettings"
+                class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-default bg-surface-subtle hover:bg-surface-hover text-sub hover:text-main flex items-center gap-1.5 cursor-pointer">
+                <i data-lucide="refresh-cw" class="w-3.5 h-3.5" :class="loadingAdminSettings ? 'animate-spin' : ''"></i>
+                <span>Refresh</span>
+            </button>
+            <button type="button" @click="handleRestartPanel"
+                class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500 text-amber-400 hover:text-white flex items-center gap-1.5 cursor-pointer transition">
+                <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i>
+                <span>Restart Panel</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Settings Sub-Tabs -->
+    <div class="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-surface border border-default w-fit">
+        <button type="button" @click="settingsSubTab = 'general'; setTimeout(refreshLucideIcons, 20)"
+            class="px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+            :class="settingsSubTab === 'general' ? 'bg-blue-600 text-white shadow-sm' : 'text-muted hover:text-main hover:bg-surface-hover'">
+            <i data-lucide="globe" class="w-3.5 h-3.5"></i>
+            <span>General & SSL</span>
+        </button>
+        <button type="button" @click="settingsSubTab = 'preferences'; setTimeout(refreshLucideIcons, 20)"
+            class="px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+            :class="settingsSubTab === 'preferences' ? 'bg-blue-600 text-white shadow-sm' : 'text-muted hover:text-main hover:bg-surface-hover'">
+            <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
+            <span>Panel Settings</span>
+        </button>
+        <button type="button" @click="settingsSubTab = 'security'; setTimeout(refreshLucideIcons, 20)"
+            class="px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+            :class="settingsSubTab === 'security' ? 'bg-blue-600 text-white shadow-sm' : 'text-muted hover:text-main hover:bg-surface-hover'">
+            <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+            <span>Security</span>
+        </button>
+        <button type="button" @click="settingsSubTab = 'whitelabel'; setTimeout(refreshLucideIcons, 20)"
+            class="px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+            :class="settingsSubTab === 'whitelabel' ? 'bg-blue-600 text-white shadow-sm' : 'text-muted hover:text-main hover:bg-surface-hover'">
+            <i data-lucide="palette" class="w-3.5 h-3.5"></i>
+            <span>White Label</span>
+        </button>
+    </div>
+
+    <!-- Feedback Banner -->
+    <div v-if="adminSettingsMsg" class="p-3 rounded-xl text-xs flex items-center justify-between gap-2 border"
+        :class="adminSettingsMsgType === 'error' ? 'bg-rose-500/10 border-rose-500/30 text-rose-400' : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'">
+        <div class="flex items-center gap-2">
+            <i :data-lucide="adminSettingsMsgType === 'error' ? 'alert-circle' : 'check-circle-2'" class="w-4 h-4 shrink-0"></i>
+            <span>{{ adminSettingsMsg }}</span>
+        </div>
+        <button type="button" @click="adminSettingsMsg = ''" class="text-xs opacity-70 hover:opacity-100 cursor-pointer">
+            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+        </button>
+    </div>
+
+    <!-- TAB 1: GENERAL & SSL (aaPanel parity in PressPanel Design System) -->
+    <div v-if="settingsSubTab === 'general'" class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <!-- Left Card: Network & Access -->
+        <div class="rounded-xl p-5 border border-default bg-surface shadow-sm space-y-4">
+            <div class="flex items-center gap-3 pb-3 border-b border-default">
+                <div class="w-9 h-9 rounded-lg bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400 shrink-0">
+                    <i data-lucide="globe" class="w-4 h-4"></i>
+                </div>
+                <div>
+                    <h3 class="text-sm font-bold text-main">Network & Access</h3>
+                    <p class="text-[11px] text-muted">Configure panel URL domain, hostname, port, and security entrance</p>
+                </div>
+            </div>
+
+            <!-- Panel URL Domain -->
+            <div class="space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                    <label class="text-xs font-semibold text-sub">Panel URL Domain <span class="text-muted font-normal">- Bind domain to panel</span></label>
+                    <button type="button" @click="handleAutoPresspanelDomain(false)" :disabled="savingAdminSettings"
+                        class="text-[11px] font-semibold text-blue-400 hover:text-blue-300 flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        title="Auto set {IP}.presspanel.org & sync Cloudflare DNS">
+                        <i data-lucide="sparkles" class="w-3 h-3"></i>
+                        <span>Auto {IP}.presspanel.org</span>
+                    </button>
+                </div>
+                <div class="flex items-center gap-2">
+                    <input type="text" v-model="adminSettingsForm.network.panel_domain" placeholder="e.g. 103.195.239.107.presspanel.org"
+                        class="flex-1 px-3 py-2 rounded-lg text-xs font-mono bg-canvas border border-default text-main focus:outline-none focus:border-blue-500 transition">
+                    <button type="button" @click="saveAdminSettingsPatch({ panel_domain: adminSettingsForm.network.panel_domain })" :disabled="savingAdminSettings"
+                        class="px-3.5 py-2 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shrink-0 cursor-pointer disabled:opacity-50">
+                        Save
+                    </button>
+                </div>
+                <div class="px-3 py-1.5 rounded-lg bg-slate-900/70 border border-slate-800 text-[11px] text-slate-400 flex items-center gap-1.5">
+                    <i data-lucide="info" class="w-3.5 h-3.5 text-blue-400 shrink-0"></i>
+                    <span>Auto-domain syncs an unproxied A record on presspanel.org DNS for direct HTTPS & HTTP/3 access.</span>
+                </div>
+            </div>
+
+            <!-- Linux Server Hostname -->
+            <div class="space-y-1.5">
+                <label class="block text-xs font-semibold text-sub">Server Hostname <span class="text-muted font-normal">- System FQDN</span></label>
+                <div class="flex items-center gap-2">
+                    <input type="text" v-model="adminSettingsForm.network.server_hostname" placeholder="server.presspanel.org"
+                        class="flex-1 px-3 py-2 rounded-lg text-xs font-mono bg-canvas border border-default text-main focus:outline-none focus:border-blue-500 transition">
+                    <button type="button" @click="saveAdminSettingsPatch({ server_hostname: adminSettingsForm.network.server_hostname })" :disabled="savingAdminSettings"
+                        class="px-3.5 py-2 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shrink-0 cursor-pointer disabled:opacity-50">
+                        Modify
+                    </button>
+                </div>
+            </div>
+
+            <!-- Panel Port -->
+            <div class="space-y-1.5">
+                <label class="block text-xs font-semibold text-sub">Panel Port <span class="text-muted font-normal">- Suggested: 8888-65535</span></label>
+                <div class="flex items-center gap-2">
+                    <input type="number" min="1024" max="65535" v-model.number="adminSettingsForm.network.port"
+                        class="flex-1 px-3 py-2 rounded-lg text-xs font-mono bg-canvas border border-default text-main focus:outline-none focus:border-blue-500 transition">
+                    <button type="button" @click="saveAdminSettingsPatch({ port: Number(adminSettingsForm.network.port) })" :disabled="savingAdminSettings"
+                        class="px-3.5 py-2 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shrink-0 cursor-pointer disabled:opacity-50">
+                        Modify
+                    </button>
+                </div>
+                <div class="px-3 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-[11px] text-rose-300 flex items-center gap-1.5">
+                    <i data-lucide="alert-triangle" class="w-3.5 h-3.5 shrink-0"></i>
+                    <span>If using a cloud Security Group, open both TCP and UDP (for HTTP/3 QUIC) on the new port.</span>
+                </div>
+            </div>
+
+            <!-- Security Entrance -->
+            <div class="space-y-1.5">
+                <label class="block text-xs font-semibold text-sub">Security Entrance <span class="text-muted font-normal">- Panel Admin URI path</span></label>
+                <div class="flex items-center gap-2">
+                    <div class="flex-1 flex items-center rounded-lg bg-canvas border border-default overflow-hidden focus-within:border-blue-500">
+                        <span class="px-2.5 py-2 text-xs font-mono text-muted bg-surface-subtle border-r border-default">/</span>
+                        <input type="text" v-model="adminSettingsForm.network.secret_uri" placeholder="pp8a9b1c2d"
+                            class="flex-1 px-2.5 py-2 text-xs font-mono bg-transparent text-main focus:outline-none">
+                    </div>
+                    <button type="button" @click="saveAdminSettingsPatch({ secret_uri: adminSettingsForm.network.secret_uri })" :disabled="savingAdminSettings"
+                        class="px-3.5 py-2 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shrink-0 cursor-pointer disabled:opacity-50">
+                        Modify
+                    </button>
+                </div>
+                <div class="px-3 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-300 flex items-center gap-1.5">
+                    <i data-lucide="shield-alert" class="w-3.5 h-3.5 shrink-0"></i>
+                    <span>When set, visitors must first enter via <span class="font-mono">https://host:{{ adminSettingsForm.network.port }}/{{ adminSettingsForm.network.secret_uri || '...' }}</span></span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Card: Panel SSL & HTTP/3 -->
+        <div class="rounded-xl p-5 border border-default bg-surface shadow-sm flex flex-col justify-between space-y-4">
+            <div class="space-y-4">
+                <div class="flex items-center justify-between pb-3 border-b border-default">
+                    <div class="flex items-center gap-3">
+                        <div class="w-9 h-9 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 shrink-0">
+                            <i data-lucide="shield-check" class="w-4 h-4"></i>
+                        </div>
+                        <div>
+                            <h3 class="text-sm font-bold text-main">Panel SSL & HTTP/3</h3>
+                            <p class="text-[11px] text-muted">Configure HTTPS certificate & QUIC HTTP/3 edge proxy</p>
+                        </div>
+                    </div>
+                    <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase border"
+                        :class="adminSettingsForm.ssl.http3_enabled ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25' : 'bg-blue-500/10 text-blue-400 border-blue-500/25'">
+                        {{ adminSettingsForm.ssl.http3_enabled ? 'HTTP/3 + TLS 1.3' : (adminSettingsForm.ssl.ssl_enabled ? 'HTTPS TLS' : 'HTTP') }}
+                    </span>
+                </div>
+
+                <!-- Toggle Row -->
+                <div class="flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-3">
+                        <button type="button" @click="handlePanelSslAction('toggle', { enabled: !adminSettingsForm.ssl.ssl_enabled })" :disabled="savingAdminSettings"
+                            class="w-11 h-6 rounded-full transition-colors p-0.5 cursor-pointer flex items-center shrink-0"
+                            :class="adminSettingsForm.ssl.ssl_enabled ? 'bg-emerald-500 justify-end' : 'bg-slate-700 justify-start'">
+                            <span class="w-5 h-5 rounded-full bg-white shadow"></span>
+                        </button>
+                        <div>
+                            <div class="text-xs font-bold text-main">SSL Certificate</div>
+                            <div class="text-[11px] text-muted">
+                                {{ adminSettingsForm.ssl.ssl_enabled ? 'HTTPS secure connection Enabled' : 'Running plain HTTP (not recommended)' }}
+                            </div>
+                        </div>
+                    </div>
+                    <button type="button" @click="openPanelSslModal"
+                        class="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white cursor-pointer shrink-0">
+                        Modify SSL
+                    </button>
+                </div>
+
+                <!-- Certificate Status Box -->
+                <div class="rounded-xl p-4 bg-canvas border border-default space-y-3.5">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-bold text-main">Certificate Status</span>
+                        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold flex items-center gap-1 border"
+                            :class="adminSettingsForm.ssl.trusted ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30' : (adminSettingsForm.ssl.is_self_signed ? 'bg-amber-500/15 text-amber-400 border-amber-500/30' : 'bg-rose-500/15 text-rose-400 border-rose-500/30')">
+                            <i :data-lucide="adminSettingsForm.ssl.trusted ? 'badge-check' : 'shield-alert'" class="w-3 h-3"></i>
+                            <span>{{ adminSettingsForm.ssl.status_label || 'Self-Signed' }}</span>
+                        </span>
+                    </div>
+
+                    <div class="space-y-1.5">
+                        <div class="flex items-center justify-between text-xs">
+                            <span class="text-muted font-medium">Validity Period</span>
+                            <span class="font-mono font-bold text-main">
+                                {{ adminSettingsForm.ssl.days_remaining || 0 }}/{{ adminSettingsForm.ssl.total_days || 90 }} Day(s)
+                            </span>
+                        </div>
+                        <div class="w-full h-2 rounded-full bg-surface-subtle overflow-hidden">
+                            <div class="h-full rounded-full transition-all duration-500"
+                                :class="adminSettingsForm.ssl.trusted ? 'bg-emerald-500' : 'bg-amber-500'"
+                                :style="{ width: Math.min(100, Math.max(4, Math.round(((adminSettingsForm.ssl.days_remaining || 0) / Math.max(1, adminSettingsForm.ssl.total_days || 90)) * 100))) + '%' }"></div>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-3 pt-1 text-xs">
+                        <div>
+                            <div class="text-[11px] text-muted">Domain / CN</div>
+                            <div class="font-mono font-semibold text-main truncate mt-0.5">{{ adminSettingsForm.ssl.domain || '-' }}</div>
+                        </div>
+                        <div>
+                            <div class="text-[11px] text-muted">Issuer</div>
+                            <div class="font-semibold text-main truncate mt-0.5">{{ adminSettingsForm.ssl.issuer || '-' }}</div>
+                        </div>
+                        <div>
+                            <div class="text-[11px] text-muted">Expiration Date</div>
+                            <div class="font-mono font-semibold text-main mt-0.5">{{ adminSettingsForm.ssl.not_after || '-' }}</div>
+                        </div>
+                        <div>
+                            <div class="text-[11px] text-muted">Days Remaining</div>
+                            <div class="font-mono font-bold mt-0.5" :class="adminSettingsForm.ssl.days_remaining > 14 ? 'text-emerald-400' : 'text-rose-400'">
+                                {{ adminSettingsForm.ssl.days_remaining || 0 }} Day(s)
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Quick Actions -->
+            <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-default">
+                <button type="button" @click="handlePanelSslAction('regen_selfsigned')" :disabled="savingAdminSettings"
+                    class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-default bg-surface-subtle hover:bg-surface-hover text-main flex items-center gap-1.5 cursor-pointer">
+                    <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                    <span>Regenerate Self-Signed</span>
+                </button>
+                <button type="button" @click="openPanelSslModal('letsencrypt')"
+                    class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600/15 hover:bg-emerald-600 text-emerald-400 hover:text-white border border-emerald-500/30 flex items-center gap-1.5 cursor-pointer transition">
+                    <i data-lucide="lock" class="w-3.5 h-3.5"></i>
+                    <span>Issue Let's Encrypt SSL</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- TAB 2: PANEL PREFERENCES (aaPanel Panel Setting parity) -->
+    <div v-if="settingsSubTab === 'preferences'" class="rounded-xl p-5 border border-default bg-surface shadow-sm space-y-5">
+        <div class="flex items-center justify-between pb-3 border-b border-default">
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-lg bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 shrink-0">
+                    <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+                </div>
+                <div>
+                    <h3 class="text-sm font-bold text-main">Panel Setting & Environment</h3>
+                    <p class="text-[11px] text-muted">Configure panel timeout, default stack directories, server IP, auto-backup, and system clock</p>
+                </div>
+            </div>
+            <button type="button" @click="saveAllPanelPreferences" :disabled="savingAdminSettings"
+                class="px-4 py-2 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50">
+                <i data-lucide="save" class="w-3.5 h-3.5"></i>
+                <span>Save All Preferences</span>
+            </button>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+            <!-- Panel Alias -->
+            <div>
+                <label class="block font-semibold text-sub mb-1">Panel Alias</label>
+                <input type="text" v-model="adminSettingsForm.preferences.panel_alias" placeholder="e.g. SG-Node-01"
+                    class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-main focus:outline-none focus:border-blue-500">
+            </div>
+
+            <!-- Session Timeout -->
+            <div>
+                <label class="block font-semibold text-sub mb-1">Session Timeout (Hours)</label>
+                <input type="number" min="1" max="720" v-model.number="adminSettingsForm.preferences.session_timeout_hours"
+                    class="w-full px-3 py-2 rounded-lg font-mono bg-canvas border border-default text-main focus:outline-none focus:border-blue-500">
+            </div>
+
+            <!-- Default Site Folder -->
+            <div>
+                <label class="block font-semibold text-sub mb-1">Default Site Root Base</label>
+                <input type="text" v-model="adminSettingsForm.preferences.default_site_folder" placeholder="/home"
+                    class="w-full px-3 py-2 rounded-lg font-mono bg-canvas border border-default text-main focus:outline-none focus:border-blue-500">
+            </div>
+
+            <!-- Default Backup Folder -->
+            <div>
+                <label class="block font-semibold text-sub mb-1">Default Backup Folder</label>
+                <input type="text" v-model="adminSettingsForm.preferences.default_backup_folder" placeholder="/opt/presspanel/data/backups"
+                    class="w-full px-3 py-2 rounded-lg font-mono bg-canvas border border-default text-main focus:outline-none focus:border-blue-500">
+            </div>
+
+            <!-- Default Webserver & PHP -->
+            <div>
+                <label class="block font-semibold text-sub mb-1">Default Web Engine</label>
+                <select v-model="adminSettingsForm.preferences.default_webserver"
+                    class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-main focus:outline-none focus:border-blue-500">
+                    <option value="ols">OpenLiteSpeed (HTTP/3 + LSCache)</option>
+                    <option value="nginx">Nginx (FastCGI + HTTP/3)</option>
+                </select>
+            </div>
+            <div>
+                <label class="block font-semibold text-sub mb-1">Default PHP Version</label>
+                <select v-model="adminSettingsForm.preferences.default_php"
+                    class="w-full px-3 py-2 rounded-lg font-mono bg-canvas border border-default text-main focus:outline-none focus:border-blue-500">
+                    <option value="8.4">PHP 8.4</option>
+                    <option value="8.3">PHP 8.3</option>
+                    <option value="8.2">PHP 8.2</option>
+                    <option value="8.1">PHP 8.1</option>
+                    <option value="7.4">PHP 7.4</option>
+                </select>
+            </div>
+
+            <!-- Server IP -->
+            <div>
+                <label class="block font-semibold text-sub mb-1">Server Public IP</label>
+                <input type="text" v-model="adminSettingsForm.preferences.server_ip"
+                    class="w-full px-3 py-2 rounded-lg font-mono bg-canvas border border-default text-main focus:outline-none focus:border-blue-500">
+            </div>
+
+            <!-- Server Timezone -->
+            <div>
+                <label class="block font-semibold text-sub mb-1">Server Timezone</label>
+                <select v-model="adminSettingsForm.preferences.timezone"
+                    class="w-full px-3 py-2 rounded-lg font-mono bg-canvas border border-default text-main focus:outline-none focus:border-blue-500">
+                    <option v-for="tz in adminSettingsForm.timezones" :key="tz" :value="tz">{{ tz }}</option>
+                </select>
+            </div>
+        </div>
+
+        <!-- Server Clock & Auto Backup Panel Row -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-default">
+            <div class="p-4 rounded-xl bg-canvas border border-default flex items-center justify-between gap-3">
+                <div>
+                    <div class="text-xs font-bold text-main flex items-center gap-1.5">
+                        <i data-lucide="clock" class="w-3.5 h-3.5 text-sky-400"></i>
+                        <span>Server Time</span>
+                    </div>
+                    <div class="font-mono text-xs text-muted mt-1">{{ adminSettingsForm.preferences.server_time || '-' }}</div>
+                </div>
+                <button type="button" @click="handleSyncServerClock"
+                    class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-default bg-surface hover:bg-surface-hover text-main cursor-pointer shrink-0">
+                    Sync NTP
+                </button>
+            </div>
+
+            <div class="p-4 rounded-xl bg-canvas border border-default flex items-center justify-between gap-3 flex-wrap">
+                <div>
+                    <div class="text-xs font-bold text-main flex items-center gap-2">
+                        <span>Auto Backup Panel Config</span>
+                        <span class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-surface-subtle border border-default text-muted">
+                            {{ adminSettingsForm.preferences.panel_backups_count || 0 }} archives ({{ adminSettingsForm.preferences.panel_backups_size_mb || 0 }} MB)
+                        </span>
+                    </div>
+                    <div class="text-[11px] text-muted mt-0.5">Archives panel SQLite DB & configuration (excludes website files)</div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button type="button" @click="handlePanelConfigBackup('backup')"
+                        class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600/15 hover:bg-blue-600 text-blue-400 hover:text-white border border-blue-500/30 cursor-pointer transition">
+                        Backup Now
+                    </button>
+                    <button type="button" @click="handlePanelConfigBackup('clear')"
+                        class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-500/10 hover:bg-rose-500 text-rose-400 hover:text-white border border-rose-500/25 cursor-pointer transition">
+                        Clear
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- TAB 3: SECURITY & ACCESS CONTROL (aaPanel Authentication & Security parity) -->
+    <div v-if="settingsSubTab === 'security'" class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div class="rounded-xl p-5 border border-default bg-surface shadow-sm space-y-4">
+            <div class="flex items-center gap-3 pb-3 border-b border-default">
+                <div class="w-9 h-9 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 shrink-0">
+                    <i data-lucide="shield" class="w-4 h-4"></i>
+                </div>
+                <div>
+                    <h3 class="text-sm font-bold text-main">Access Control & Firewall Policies</h3>
+                    <p class="text-[11px] text-muted">Restrict panel access by IP, harden responses, and configure login rules</p>
+                </div>
+            </div>
+
+            <!-- Authorized IP Whitelist -->
+            <div class="space-y-1.5">
+                <label class="block text-xs font-semibold text-sub">Authorized IP Whitelist</label>
+                <div class="flex items-center gap-2">
+                    <input type="text" v-model="adminSettingsForm.security.authorized_ips" placeholder="e.g. 1.1.1.1, 10.0.0.0/24 (empty = allow all)"
+                        class="flex-1 px-3 py-2 rounded-lg text-xs font-mono bg-canvas border border-default text-main focus:outline-none focus:border-blue-500">
+                    <button type="button" @click="saveAdminSettingsPatch({ authorized_ips: adminSettingsForm.security.authorized_ips })" :disabled="savingAdminSettings"
+                        class="px-3.5 py-2 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shrink-0 cursor-pointer">
+                        Save
+                    </button>
+                </div>
+                <p class="text-[11px] text-rose-400">Warning: If set, ONLY listed IPs or CIDR ranges can access the panel web UI & API.</p>
+            </div>
+
+            <!-- Not Logged-in Response -->
+            <div class="space-y-1.5">
+                <label class="block text-xs font-semibold text-sub">Not Logged-in / Invalid Entrance Response</label>
+                <div class="flex items-center gap-2">
+                    <select v-model="adminSettingsForm.network.not_logged_in_response"
+                        class="flex-1 px-3 py-2 rounded-lg text-xs bg-canvas border border-default text-main focus:outline-none focus:border-blue-500">
+                        <option value="404">404 - Not Found (Recommended stealth)</option>
+                        <option value="403">403 - Forbidden</option>
+                        <option value="400">400 - Bad Request</option>
+                    </select>
+                    <button type="button" @click="saveAdminSettingsPatch({ not_logged_in_response: adminSettingsForm.network.not_logged_in_response })"
+                        class="px-3.5 py-2 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shrink-0 cursor-pointer">
+                        Save
+                    </button>
+                </div>
+            </div>
+
+            <!-- Security Toggles -->
+            <div class="space-y-3 pt-2 border-t border-default">
+                <label class="flex items-center justify-between gap-3 cursor-pointer">
+                    <div>
+                        <div class="text-xs font-semibold text-main">Enforce Strong Passwords</div>
+                        <div class="text-[11px] text-muted">Require 8+ characters with mixed case, digits, and symbols</div>
+                    </div>
+                    <input type="checkbox" v-model="adminSettingsForm.security.strong_password_enabled"
+                        @change="saveAdminSettingsPatch({ strong_password_enabled: adminSettingsForm.security.strong_password_enabled })"
+                        class="w-4 h-4 accent-blue-600 rounded cursor-pointer">
+                </label>
+
+                <label class="flex items-center justify-between gap-3 cursor-pointer">
+                    <div>
+                        <div class="text-xs font-semibold text-main">Panel Security Alarm (Telegram Alerts)</div>
+                        <div class="text-[11px] text-muted">Notify on admin password/username changes, developer mode, or critical events</div>
+                    </div>
+                    <input type="checkbox" v-model="adminSettingsForm.security.panel_security_alarm"
+                        @change="saveAdminSettingsPatch({ panel_security_alarm: adminSettingsForm.security.panel_security_alarm })"
+                        class="w-4 h-4 accent-blue-600 rounded cursor-pointer">
+                </label>
+
+                <label class="flex items-center justify-between gap-3 cursor-pointer">
+                    <div>
+                        <div class="text-xs font-semibold text-main">IPv6 Dual-Stack Binding</div>
+                        <div class="text-[11px] text-muted">Allow accessing panel endpoints over IPv6</div>
+                    </div>
+                    <input type="checkbox" v-model="adminSettingsForm.network.ipv6_enabled"
+                        @change="saveAdminSettingsPatch({ ipv6_enabled: adminSettingsForm.network.ipv6_enabled })"
+                        class="w-4 h-4 accent-blue-600 rounded cursor-pointer">
+                </label>
+            </div>
+        </div>
+
+        <!-- Account Credentials & Hardening Summary -->
+        <div class="rounded-xl p-5 border border-default bg-surface shadow-sm space-y-4">
+            <div class="flex items-center gap-3 pb-3 border-b border-default">
+                <div class="w-9 h-9 rounded-lg bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400 shrink-0">
+                    <i data-lucide="user-check" class="w-4 h-4"></i>
+                </div>
+                <div>
+                    <h3 class="text-sm font-bold text-main">Administrator Credentials & API Keys</h3>
+                    <p class="text-[11px] text-muted">Manage panel admin username, password, and programmatic API keys</p>
+                </div>
+            </div>
+
+            <div class="p-4 rounded-xl bg-canvas border border-default space-y-3">
+                <div class="flex items-center justify-between text-xs">
+                    <span class="text-muted">Current Admin User</span>
+                    <span class="font-mono font-bold text-main">{{ currentUser.username }}</span>
+                </div>
+                <div class="flex items-center justify-between text-xs">
+                    <span class="text-muted">Active Personal API Keys</span>
+                    <span class="font-mono font-bold text-blue-400">{{ apiKeysList.length }} key(s)</span>
+                </div>
+                <div class="pt-2 flex flex-wrap gap-2">
+                    <button type="button" @click="currentTab = 'profile'; profileSubTab = 'security'; fetchUserProfile();"
+                        class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-surface-subtle hover:bg-surface-hover border border-default text-main cursor-pointer">
+                        Change Password / Username
+                    </button>
+                    <button type="button" @click="currentTab = 'profile'; profileSubTab = 'apikeys'; fetchApiKeys();"
+                        class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600/15 hover:bg-blue-600 text-blue-400 hover:text-white border border-blue-500/30 cursor-pointer transition">
+                        Manage API Keys
+                    </button>
+                </div>
+            </div>
+
+            <div class="p-4 rounded-xl bg-canvas border border-default flex items-center justify-between gap-3">
+                <div>
+                    <div class="text-xs font-bold text-main">Server Firewall & Brute-Force Protection</div>
+                    <div class="text-[11px] text-muted mt-0.5">Manage UFW/iptables rules, Fail2ban jails, and CloudLinux kernel audit</div>
+                </div>
+                <button type="button" @click="currentTab = 'firewall'"
+                    class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-default bg-surface-subtle hover:bg-surface-hover text-main shrink-0 cursor-pointer">
+                    Open Security
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- TAB 4: WHITE LABEL -->
+    <div v-if="settingsSubTab === 'whitelabel'" class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <!-- Left 2 Columns: Branding & Color Theme -->
+        <div class="lg:col-span-2 space-y-5">
+            <!-- Brand Identity -->
+            <div class="rounded-xl p-5 border border-default bg-surface shadow-sm space-y-4">
+                <div class="flex items-center justify-between pb-3 border-b border-default">
+                    <div class="flex items-center gap-3">
+                        <div class="w-9 h-9 rounded-lg bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400 shrink-0">
+                            <i data-lucide="sparkles" class="w-4 h-4"></i>
+                        </div>
+                        <div>
+                            <h3 class="text-sm font-bold text-main">Brand Identity & Footer</h3>
+                            <p class="text-[11px] text-muted">Customize the panel brand name, tagline, badge, and footer across Login and Dashboard</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                    <div>
+                        <label class="block font-semibold text-sub mb-1">Brand Name</label>
+                        <input type="text" v-model="whiteLabelForm.brand_name" placeholder="PressPanel"
+                            class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-main focus:outline-none focus:border-blue-500">
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-sub mb-1">Tagline / Subtitle</label>
+                        <input type="text" v-model="whiteLabelForm.tagline" placeholder="Enterprise Cloud Panel"
+                            class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-main focus:outline-none focus:border-blue-500">
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-sub mb-1">Browser Page Title</label>
+                        <input type="text" v-model="whiteLabelForm.page_title" placeholder="Leave empty to auto-use Brand Name"
+                            class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-main focus:outline-none focus:border-blue-500">
+                    </div>
+                    <div class="flex items-end gap-3">
+                        <div class="flex-1">
+                            <label class="block font-semibold text-sub mb-1">Badge Text</label>
+                            <input type="text" v-model="whiteLabelForm.badge_text" placeholder="PRO"
+                                class="w-full px-3 py-2 rounded-lg font-mono bg-canvas border border-default text-main focus:outline-none focus:border-blue-500">
+                        </div>
+                        <label class="flex items-center gap-2 pb-2 cursor-pointer text-xs text-main">
+                            <input type="checkbox" v-model="whiteLabelForm.show_pro_badge" class="w-4 h-4 accent-blue-600 rounded">
+                            <span>Show Badge</span>
+                        </label>
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-sub mb-1">Sidebar Status Label</label>
+                        <input type="text" v-model="whiteLabelForm.sidebar_footer" placeholder="Online"
+                            class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-main focus:outline-none focus:border-blue-500">
+                    </div>
+                    <div class="flex items-end pb-2">
+                        <label class="flex items-center gap-2 cursor-pointer text-xs text-main">
+                            <input type="checkbox" v-model="whiteLabelForm.show_version" class="w-4 h-4 accent-blue-600 rounded">
+                            <span>Show Version in Sidebar Footer</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="text-xs">
+                    <label class="block font-semibold text-sub mb-1">Login Footer Copyright Text</label>
+                    <input type="text" v-model="whiteLabelForm.footer_text" placeholder="Your Company © 2026. All rights reserved."
+                        class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-main focus:outline-none focus:border-blue-500">
+                </div>
+            </div>
+
+            <!-- Logo, Color Theme & Custom CSS -->
+            <div class="rounded-xl p-5 border border-default bg-surface shadow-sm space-y-4">
+                <div class="flex items-center gap-3 pb-3 border-b border-default">
+                    <div class="w-9 h-9 rounded-lg bg-pink-500/10 border border-pink-500/20 flex items-center justify-center text-pink-400 shrink-0">
+                        <i data-lucide="palette" class="w-4 h-4"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-sm font-bold text-main">Logo, Color Theme & Custom CSS</h3>
+                        <p class="text-[11px] text-muted">Upload your logo/favicon and choose the primary accent theme</p>
+                    </div>
+                </div>
+
+                <!-- Logo & Favicon Uploads -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                    <div class="space-y-1.5">
+                        <label class="block font-semibold text-sub">Logo Image URL or Upload</label>
+                        <div class="flex items-center gap-2">
+                            <input type="text" v-model="whiteLabelForm.logo_url" placeholder="/static/uploads/... or https://..."
+                                class="flex-1 px-3 py-2 rounded-lg font-mono bg-canvas border border-default text-main focus:outline-none focus:border-blue-500">
+                            <label class="px-3 py-2 rounded-lg bg-surface-subtle hover:bg-surface-hover border border-default text-main font-semibold cursor-pointer shrink-0">
+                                <span>Upload</span>
+                                <input type="file" accept=".png,.jpg,.jpeg,.svg,.webp" class="hidden" @change="handleUploadWhiteLabelAsset($event, 'logo')">
+                            </label>
+                        </div>
+                    </div>
+                    <div class="space-y-1.5">
+                        <label class="block font-semibold text-sub">Favicon URL or Upload</label>
+                        <div class="flex items-center gap-2">
+                            <input type="text" v-model="whiteLabelForm.favicon_url" placeholder="/static/uploads/... or https://..."
+                                class="flex-1 px-3 py-2 rounded-lg font-mono bg-canvas border border-default text-main focus:outline-none focus:border-blue-500">
+                            <label class="px-3 py-2 rounded-lg bg-surface-subtle hover:bg-surface-hover border border-default text-main font-semibold cursor-pointer shrink-0">
+                                <span>Upload</span>
+                                <input type="file" accept=".png,.ico,.svg,.webp" class="hidden" @change="handleUploadWhiteLabelAsset($event, 'favicon')">
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Color Theme Swatches -->
+                <div class="space-y-2 text-xs">
+                    <label class="block font-semibold text-sub">Primary Accent Color Theme</label>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button v-for="preset in whiteLabelColorPresets" :key="preset.id" type="button"
+                            @click="selectWhiteLabelThemePreset(preset)"
+                            class="px-3 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-2 cursor-pointer transition"
+                            :class="whiteLabelForm.accent_theme === preset.id ? 'border-white bg-surface-hover text-main' : 'border-default bg-canvas text-muted hover:text-main'">
+                            <span class="w-3.5 h-3.5 rounded-full shrink-0" :style="{ backgroundColor: preset.color }"></span>
+                            <span>{{ preset.label }}</span>
+                        </button>
+
+                        <label class="px-3 py-1.5 rounded-lg border border-default bg-canvas text-xs font-semibold flex items-center gap-2 cursor-pointer">
+                            <input type="color" v-model="whiteLabelForm.primary_color" @input="whiteLabelForm.accent_theme = 'custom'; applyWhiteLabelToDom(whiteLabelForm)"
+                                class="w-4 h-4 rounded border-0 bg-transparent cursor-pointer p-0">
+                            <span class="font-mono">{{ whiteLabelForm.primary_color || '#3b82f6' }}</span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Custom CSS -->
+                <div class="text-xs space-y-1.5">
+                    <label class="block font-semibold text-sub">Custom CSS Overrides (Optional)</label>
+                    <textarea v-model="whiteLabelForm.custom_css" rows="3" placeholder="/* e.g. aside { border-right: 1px solid #1e293b; } */"
+                        class="w-full px-3 py-2 rounded-lg font-mono text-[11px] bg-canvas border border-default text-main focus:outline-none focus:border-blue-500"></textarea>
+                </div>
+
+                <div class="pt-2 flex flex-wrap items-center justify-between gap-2">
+                    <button type="button" @click="handleResetWhiteLabel"
+                        class="px-3.5 py-2 rounded-lg text-xs font-semibold border border-default bg-surface-subtle hover:bg-surface-hover text-muted hover:text-main cursor-pointer">
+                        Reset to Defaults
+                    </button>
+                    <button type="button" @click="handleSaveWhiteLabel" :disabled="savingWhiteLabel"
+                        class="px-5 py-2 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-sm flex items-center gap-2 cursor-pointer disabled:opacity-50">
+                        <i data-lucide="save" class="w-3.5 h-3.5"></i>
+                        <span>{{ savingWhiteLabel ? 'Saving...' : 'Save White Label' }}</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Column: Live Brand Preview -->
+        <div class="space-y-4">
+            <div class="rounded-xl p-5 border border-default bg-surface shadow-sm space-y-4">
+                <div class="flex items-center gap-2 pb-3 border-b border-default text-xs font-bold text-main">
+                    <i data-lucide="eye" class="w-4 h-4 text-blue-400"></i>
+                    <span>Live Preview</span>
+                </div>
+
+                <!-- Mock Sidebar Header Preview -->
+                <div class="rounded-xl overflow-hidden border border-slate-800 bg-[#0d1624]">
+                    <div class="h-14 px-4 flex items-center space-x-2.5 border-b border-slate-800/80 bg-[#0a111c]">
+                        <div class="w-8 h-8 rounded-lg flex items-center justify-center text-white font-bold shrink-0 overflow-hidden"
+                            :style="{ backgroundColor: whiteLabelForm.primary_color || '#3b82f6' }">
+                            <img v-if="whiteLabelForm.logo_url" :src="whiteLabelForm.logo_url" alt="Preview" class="w-full h-full object-contain p-0.5">
+                            <i v-else data-lucide="cloud" class="w-4 h-4"></i>
+                        </div>
+                        <div class="flex flex-col min-w-0">
+                            <span class="text-sm font-bold text-white leading-tight flex items-center gap-1.5 truncate">
+                                <span class="truncate">{{ whiteLabelForm.brand_name || 'PressPanel' }}</span>
+                                <span v-if="whiteLabelForm.show_pro_badge !== false" class="text-[9px] font-mono px-1.5 py-0.5 rounded border font-bold uppercase"
+                                    :style="{ color: whiteLabelForm.primary_color || '#3b82f6', borderColor: (whiteLabelForm.primary_color || '#3b82f6') + '55', backgroundColor: (whiteLabelForm.primary_color || '#3b82f6') + '18' }">
+                                    {{ whiteLabelForm.badge_text || 'PRO' }}
+                                </span>
+                            </span>
+                            <span class="text-[10px] text-slate-400 truncate">{{ whiteLabelForm.tagline || 'Enterprise Cloud Panel' }}</span>
+                        </div>
+                    </div>
+                    <div class="p-3 space-y-1.5 text-xs">
+                        <div class="px-3 py-2 rounded-lg font-semibold flex items-center gap-2"
+                            :style="{ color: whiteLabelForm.primary_color || '#3b82f6', backgroundColor: (whiteLabelForm.primary_color || '#3b82f6') + '1a' }">
+                            <i data-lucide="layout-dashboard" class="w-3.5 h-3.5"></i>
+                            <span>Dashboard</span>
+                        </div>
+                        <div class="px-3 py-2 rounded-lg text-slate-400 flex items-center gap-2">
+                            <i data-lucide="globe" class="w-3.5 h-3.5"></i>
+                            <span>Web Application</span>
+                        </div>
+                    </div>
+                    <div class="p-2.5 border-t border-slate-800/60 flex items-center justify-between text-[10px] font-mono text-slate-400">
+                        <span class="flex items-center gap-1.5">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                            <span>{{ whiteLabelForm.sidebar_footer || 'Online' }}</span>
+                        </span>
+                        <span v-if="whiteLabelForm.show_version !== false">v{{ panelVersion }}</span>
+                    </div>
+                </div>
+
+                <div class="p-3 rounded-lg bg-canvas border border-default text-[11px] text-muted space-y-1">
+                    <div class="font-semibold text-sub">Footer Preview</div>
+                    <div class="text-slate-400">{{ whiteLabelForm.footer_text || 'PressPanel © 2026' }}</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- PANEL SSL MODAL -->
+    <div v-if="showPanelSslModal" class="fixed inset-0 z-modal flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+        <div class="w-full max-w-xl rounded-2xl bg-surface border border-default shadow-2xl overflow-hidden">
+            <div class="px-5 py-4 border-b border-default flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <i data-lucide="shield-check" class="w-5 h-5 text-emerald-400"></i>
+                    <h3 class="text-sm font-bold text-main">Configure Panel SSL Certificate</h3>
+                </div>
+                <button type="button" @click="showPanelSslModal = false" class="text-muted hover:text-main cursor-pointer">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <div class="p-5 space-y-4">
+                <div class="flex items-center gap-1.5 p-1 rounded-lg bg-canvas border border-default w-fit">
+                    <button type="button" @click="panelSslModalTab = 'letsencrypt'"
+                        class="px-3 py-1 rounded text-xs font-semibold cursor-pointer"
+                        :class="panelSslModalTab === 'letsencrypt' ? 'bg-blue-600 text-white' : 'text-muted hover:text-main'">
+                        Let's Encrypt
+                    </button>
+                    <button type="button" @click="panelSslModalTab = 'custom'"
+                        class="px-3 py-1 rounded text-xs font-semibold cursor-pointer"
+                        :class="panelSslModalTab === 'custom' ? 'bg-blue-600 text-white' : 'text-muted hover:text-main'">
+                        Custom PEM
+                    </button>
+                    <button type="button" @click="panelSslModalTab = 'selfsigned'"
+                        class="px-3 py-1 rounded text-xs font-semibold cursor-pointer"
+                        :class="panelSslModalTab === 'selfsigned' ? 'bg-blue-600 text-white' : 'text-muted hover:text-main'">
+                        Self-Signed
+                    </button>
+                </div>
+
+                <!-- Let's Encrypt Form -->
+                <div v-if="panelSslModalTab === 'letsencrypt'" class="space-y-3 text-xs">
+                    <div>
+                        <label class="block font-semibold text-sub mb-1">Panel Domain (Must resolve to server IP)</label>
+                        <input type="text" v-model="panelSslForm.le_domain" placeholder="e.g. 103.195.239.107.presspanel.org"
+                            class="w-full px-3 py-2 rounded-lg font-mono bg-canvas border border-default text-main focus:outline-none focus:border-blue-500">
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-sub mb-1">Notification Email</label>
+                        <input type="email" v-model="panelSslForm.le_email" placeholder="admin@example.com"
+                            class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-main focus:outline-none focus:border-blue-500">
+                    </div>
+                    <div class="pt-2 flex justify-end gap-2">
+                        <button type="button" @click="showPanelSslModal = false" class="px-3.5 py-2 rounded-lg text-xs font-semibold border border-default text-muted cursor-pointer">Cancel</button>
+                        <button type="button" @click="handlePanelSslAction('letsencrypt', { domain: panelSslForm.le_domain, email: panelSslForm.le_email })" :disabled="savingAdminSettings"
+                            class="px-4 py-2 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer disabled:opacity-50">
+                            {{ savingAdminSettings ? 'Issuing Certificate...' : 'Issue & Apply SSL' }}
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Custom PEM Form -->
+                <div v-if="panelSslModalTab === 'custom'" class="space-y-3 text-xs">
+                    <div>
+                        <label class="block font-semibold text-sub mb-1">Certificate Fullchain (PEM)</label>
+                        <textarea v-model="panelSslForm.cert_pem" rows="4" placeholder="-----BEGIN CERTIFICATE-----"
+                            class="w-full px-3 py-2 rounded-lg font-mono text-[11px] bg-canvas border border-default text-main focus:outline-none focus:border-blue-500"></textarea>
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-sub mb-1">Private Key (PEM)</label>
+                        <textarea v-model="panelSslForm.key_pem" rows="4" placeholder="-----BEGIN PRIVATE KEY-----"
+                            class="w-full px-3 py-2 rounded-lg font-mono text-[11px] bg-canvas border border-default text-main focus:outline-none focus:border-blue-500"></textarea>
+                    </div>
+                    <div class="pt-2 flex justify-end gap-2">
+                        <button type="button" @click="showPanelSslModal = false" class="px-3.5 py-2 rounded-lg text-xs font-semibold border border-default text-muted cursor-pointer">Cancel</button>
+                        <button type="button" @click="handlePanelSslAction('custom', { cert_pem: panelSslForm.cert_pem, key_pem: panelSslForm.key_pem })" :disabled="savingAdminSettings"
+                            class="px-4 py-2 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white cursor-pointer disabled:opacity-50">
+                            {{ savingAdminSettings ? 'Saving...' : 'Save & Apply SSL' }}
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Self-Signed Tab -->
+                <div v-if="panelSslModalTab === 'selfsigned'" class="space-y-3 text-xs">
+                    <p class="text-muted leading-relaxed">
+                        Regenerates a fresh 2048-bit RSA self-signed SSL certificate valid for 10 years, automatically including your server IPv4, hostname, and panel domain in the Subject Alternative Name (SAN) extension.
+                    </p>
+                    <div class="pt-2 flex justify-end gap-2">
+                        <button type="button" @click="showPanelSslModal = false" class="px-3.5 py-2 rounded-lg text-xs font-semibold border border-default text-muted cursor-pointer">Cancel</button>
+                        <button type="button" @click="handlePanelSslAction('regen_selfsigned')" :disabled="savingAdminSettings"
+                            class="px-4 py-2 rounded-lg text-xs font-bold bg-amber-600 hover:bg-amber-500 text-white cursor-pointer disabled:opacity-50">
+                            {{ savingAdminSettings ? 'Generating...' : 'Regenerate Self-Signed SSL' }}
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+</div>

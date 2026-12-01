@@ -61,9 +61,33 @@ if ! "$PY_BIN" -c "import uvicorn, fastapi" &>/dev/null; then
     fi
 fi
 
-echo "[$(date '+%Y-%m-%d %H:%M:%S')] [INFO] Khởi động PressPanel Server trên cổng $PANEL_PORT sử dụng $PY_BIN..."
+echo "[$(date '+%Y-%m-%d %H:%M:%S')] [INFO] Đồng bộ HTTPS / HTTP3 Panel Edge Proxy..."
+UVICORN_HOST="0.0.0.0"
+UVICORN_PORT="$PANEL_PORT"
+UVICORN_SSL="0"
+SSL_CERT=""
+SSL_KEY=""
+
+if [ -f "$INSTALL_DIR/scripts/panel_proxy.sh" ]; then
+    if [ "$EUID" -eq 0 ]; then
+        /bin/bash "$INSTALL_DIR/scripts/panel_proxy.sh" sync || true
+    elif command -v sudo &>/dev/null; then
+        sudo -n /bin/bash "$INSTALL_DIR/scripts/panel_proxy.sh" sync || true
+    fi
+fi
+
+if [ -f "/run/presspanel/proxy.env" ]; then
+    # shellcheck disable=SC1091
+    source "/run/presspanel/proxy.env" 2>/dev/null || true
+fi
+
+echo "[$(date '+%Y-%m-%d %H:%M:%S')] [INFO] Khởi động PressPanel Server trên ${UVICORN_HOST}:${UVICORN_PORT} (Edge: ${MODE:-direct}, SSL: ${UVICORN_SSL:-0})..."
 
 # 4. Thực thi Uvicorn với exec để systemd quản lý PID trực tiếp
 export PYTHONUNBUFFERED=1
 export PYTHONPATH="$INSTALL_DIR"
-exec "$PY_BIN" -m uvicorn app.main:app --host 0.0.0.0 --port "$PANEL_PORT" --workers 1
+UVICORN_ARGS=(app.main:app --host "$UVICORN_HOST" --port "$UVICORN_PORT" --workers 1 --proxy-headers --forwarded-allow-ips=*)
+if [ "${UVICORN_SSL:-0}" = "1" ] && [ -s "${SSL_CERT:-}" ] && [ -s "${SSL_KEY:-}" ]; then
+    UVICORN_ARGS+=(--ssl-certfile "$SSL_CERT" --ssl-keyfile "$SSL_KEY")
+fi
+exec "$PY_BIN" -m uvicorn "${UVICORN_ARGS[@]}"

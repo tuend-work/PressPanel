@@ -553,6 +553,21 @@ async def init_database():
         except Exception:
             pass
 
+        # Migration: Bổ sung cột quản trị API Keys hiện đại
+        for alter_sql in [
+            "ALTER TABLE api_keys ADD COLUMN key_prefix TEXT DEFAULT ''",
+            "ALTER TABLE api_keys ADD COLUMN last_used_at DATETIME DEFAULT NULL",
+            "ALTER TABLE api_keys ADD COLUMN last_used_ip TEXT DEFAULT ''",
+            "ALTER TABLE api_keys ADD COLUMN expires_at DATETIME DEFAULT NULL",
+            "ALTER TABLE api_keys ADD COLUMN status TEXT NOT NULL DEFAULT 'active'",
+            "ALTER TABLE api_keys ADD COLUMN web_domain_id INTEGER DEFAULT NULL",
+            "ALTER TABLE api_keys ADD COLUMN web_user_name TEXT DEFAULT ''",
+        ]:
+            try:
+                await db.execute(alter_sql)
+            except Exception:
+                pass
+
         # Khởi tạo Secret URI bí mật cho Panel nếu chưa có
         import secrets
         import string

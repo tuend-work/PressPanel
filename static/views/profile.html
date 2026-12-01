@@ -1,450 +1,480 @@
-<div v-if="currentTab === 'profile'" class="space-y-4 max-w-7xl mx-auto animate-fadeIn">
-    <div class="flex flex-wrap items-center justify-end gap-2">
-        <button @click="fetchUserProfile" :disabled="loadingProfile" class="ui-btn ui-btn-outline ui-btn-sm">
-            <i data-lucide="rotate-cw" :class="{'animate-spin': loadingProfile}" class="w-3.5 h-3.5"></i>
-            <span>Làm mới</span>
-        </button>
-        <button @click="handleLogout" class="ui-btn ui-btn-danger ui-btn-sm">
-            <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
-            <span>Đăng xuất</span>
-        </button>
-    </div>
+<!-- PROFILE & SECURITY VIEW -->
+<div v-if="currentTab === 'profile'" class="space-y-5 max-w-6xl mx-auto">
 
-    <!-- Main Grid: 2 Columns Layout -->
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <!-- Left Column: Resource Quota & Account Specs -->
-        <div class="space-y-6 lg:col-span-1">
-            <!-- Card 1: Hạn mức tài nguyên được cấp phát -->
-            <div class="bg-slate-900/60 rounded-2xl p-5 border border-slate-800/80 shadow-sm space-y-4">
-                <div class="flex items-center justify-between border-b border-slate-800/80 pb-3">
-                    <h3 class="font-bold text-slate-100 text-sm flex items-center gap-2">
-                        <i data-lucide="pie-chart" class="w-4 h-4 text-blue-600"></i>
-                        <span>Tài Nguyên Được Cấp Phát</span>
-                    </h3>
-                    <span class="text-[11px] font-mono font-bold bg-blue-950/40 text-blue-400 border border-blue-800/60 px-2 py-0.5 rounded-lg whitespace-nowrap shrink-0">
-                        {{ profileData.package_name || 'Standard Plan' }}
+    <!-- Header Profile Banner -->
+    <div class="rounded-xl p-5 border border-default bg-surface shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div class="flex items-center gap-4 min-w-0">
+            <div class="w-12 h-12 rounded-xl bg-blue-600/15 border border-blue-500/30 flex items-center justify-center text-blue-400 font-extrabold text-base shrink-0">
+                {{ (profileData.full_name || profileData.username || 'U').slice(0, 2).toUpperCase() }}
+            </div>
+            <div class="min-w-0">
+                <div class="flex items-center flex-wrap gap-2">
+                    <h2 class="text-lg font-bold tracking-tight text-main truncate">
+                        {{ profileData.full_name || profileData.username || 'Account' }}
+                    </h2>
+                    <span class="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded bg-blue-500/15 text-blue-400 border border-blue-500/30">
+                        {{ profileData.role === 'admin' ? 'Administrator' : (profileData.role === 'application' ? 'Website User' : 'Hosting User') }}
+                    </span>
+                    <span class="px-2 py-0.5 text-[10px] font-semibold rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center gap-1">
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                        Active
                     </span>
                 </div>
-
-                <!-- 1. Dung Lượng Ổ Cứng (Disk Quota) -->
-                <div class="space-y-1.5">
-                    <div class="flex justify-between text-xs">
-                        <span class="text-slate-500 flex items-center gap-1.5 font-medium">
-                            <i data-lucide="hard-drive" class="w-3.5 h-3.5 text-blue-500"></i>
-                            <span>Dung lượng ổ cứng:</span>
-                        </span>
-                        <span class="font-mono font-bold text-slate-100">
-                            {{ profileData.disk_used_mb ? (profileData.disk_used_mb >= 1024 ? (profileData.disk_used_mb/1024).toFixed(2) + ' GB' : profileData.disk_used_mb + ' MB') : '0 MB' }}
-                            /
-                            {{ (profileData.disk_mb / 1024).toFixed(1) }} GB
-                        </span>
-                    </div>
-                    <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden shadow-inner">
-                        <div class="h-full rounded-full transition-all duration-500"
-                            :class="{
-                                'bg-blue-600': diskPercent < 75,
-                                'bg-amber-950/40 text-amber-400 border border-amber-800/60': diskPercent >= 75 && diskPercent < 90,
-                                'bg-rose-500': diskPercent >= 90
-                            }"
-                            :style="{ width: Math.min(100, Math.max(2, diskPercent)) + '%' }"></div>
-                    </div>
-                    <div class="flex justify-between text-[10px] text-slate-400">
-                        <span>Đã sử dụng: {{ diskPercent.toFixed(1) }}%</span>
-                        <span>Còn trống: {{ Math.max(0, (profileData.disk_mb - (profileData.disk_used_mb || 0)) / 1024).toFixed(1) }} GB</span>
-                    </div>
-                </div>
-
-                <!-- 2. CPU & RAM -->
-                <div class="grid grid-cols-2 gap-3 pt-2">
-                    <div class="p-3 rounded-xl bg-slate-800/50 border border-slate-800/80">
-                        <div class="text-[11px] text-slate-500 flex items-center gap-1 mb-1 font-medium">
-                            <i data-lucide="cpu" class="w-3.5 h-3.5 text-purple-500"></i>
-                            <span>Hạn mức CPU</span>
-                        </div>
-                        <div class="text-base font-extrabold text-slate-100 font-mono">
-                            {{ profileData.cpu_pct }}%
-                            <span class="text-[10px] font-normal text-slate-400">Core</span>
-                        </div>
-                    </div>
-                    <div class="p-3 rounded-xl bg-slate-800/50 border border-slate-800/80">
-                        <div class="text-[11px] text-slate-500 flex items-center gap-1 mb-1 font-medium">
-                            <i data-lucide="zap" class="w-3.5 h-3.5 text-amber-500"></i>
-                            <span>Bộ nhớ RAM</span>
-                        </div>
-                        <div class="text-base font-extrabold text-slate-100 font-mono">
-                            {{ profileData.mem_mb >= 1024 ? (profileData.mem_mb/1024).toFixed(1) + ' GB' : profileData.mem_mb + ' MB' }}
-                        </div>
-                    </div>
-                </div>
-
-                <!-- 3. Quy mô Domain & Database -->
-                <div class="divide-y divide-slate-100 text-xs">
-                    <div class="flex justify-between py-2 text-slate-600">
-                        <span class="text-slate-500 flex items-center gap-1.5 font-medium">
-                            <i data-lucide="globe" class="w-3.5 h-3.5 text-emerald-500"></i>
-                            <span>Website đang chạy:</span>
-                        </span>
-                        <span class="font-mono font-bold text-slate-100">
-                            {{ profileData.domains_count || 0 }} / {{ profileData.max_domains || 'Không giới hạn' }}
-                        </span>
-                    </div>
-                    <div class="flex justify-between py-2 text-slate-600">
-                        <span class="text-slate-500 flex items-center gap-1.5 font-medium">
-                            <i data-lucide="database" class="w-3.5 h-3.5 text-indigo-500"></i>
-                            <span>Cơ sở dữ liệu MariaDB:</span>
-                        </span>
-                        <span class="font-mono font-bold text-slate-100">
-                            {{ profileData.databases_count || 0 }} / {{ profileData.max_databases || 'Không giới hạn' }}
-                        </span>
-                    </div>
-                    <div class="flex justify-between py-2 text-slate-600">
-                        <span class="text-slate-500 flex items-center gap-1.5 font-medium">
-                            <i data-lucide="terminal" class="w-3.5 h-3.5 text-emerald-500"></i>
-                            <span>Quyền SSH Terminal:</span>
-                        </span>
-                        <span v-if="profileData.role === 'admin'" class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-950/40 text-emerald-400 border border-emerald-800/60 text-emerald-700 border border-emerald-200">
-                            ✓ Toàn quyền root
-                        </span>
-                        <span v-else class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-800/80">
-                            ✗ Đã tắt (Chỉ dành cho Admin)
-                        </span>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Card 2: Thông tin hệ thống Linux & An toàn -->
-            <div class="bg-gradient-to-br from-slate-900 to-slate-800 rounded-2xl p-5 text-white shadow-lg space-y-4">
-                <div class="flex items-center space-x-2 text-xs font-bold text-blue-400 uppercase tracking-wider">
-                    <i data-lucide="shield-check" class="w-4 h-4"></i>
-                    <span>Bảo Mật Máy Chủ (Kernel Hardening)</span>
-                </div>
-                <p class="text-xs text-slate-300 leading-relaxed">
-                    Tài khoản của bạn được cô lập tuyệt đối bằng công nghệ <b>Linux Mount Namespace (Cage)</b>, tiến trình cá nhân <b>/proc hidepid=2</b> và khóa cứng tài nguyên qua <b>Cgroups v2</b>.
+                <p class="text-xs text-muted mt-1 font-mono truncate">
+                    @{{ profileData.username || currentUser.username }} · {{ profileData.email || 'No email set' }} · Plan: {{ profileData.package_name || 'Standard' }}
                 </p>
-                <div class="space-y-2 text-xs font-mono pt-2 border-t border-slate-700/60">
-                    <div class="flex justify-between text-slate-400">
-                        <span>Linux User:</span>
-                        <span class="text-white font-bold">{{ profileData.username }}</span>
-                    </div>
-                    <div class="flex justify-between text-slate-400">
-                        <span>Thư mục Home:</span>
-                        <span class="text-white font-bold">/home/{{ profileData.username }}</span>
-                    </div>
-                    <div v-if="profileData.domain_name" class="flex justify-between text-slate-400">
-                        <span>Website VirtualHost:</span>
-                        <span class="text-emerald-400 font-bold truncate max-w-[150px]">{{ profileData.domain_name }}</span>
-                    </div>
-                    <div class="flex justify-between text-slate-400">
-                        <span>Phân quyền thư mục:</span>
-                        <span class="text-emerald-400 font-bold">0750 (Isolated)</span>
-                    </div>
-                    <div class="flex justify-between text-slate-400">
-                        <span>Ngày khởi tạo:</span>
-                        <span class="text-slate-300">{{ profileData.created_at ? profileData.created_at.split(' ')[0] : 'N/A' }}</span>
-                    </div>
-                </div>
             </div>
         </div>
 
-        <!-- Right Column: Edit Forms (Profile Info & Password Change) -->
-        <div class="space-y-6 lg:col-span-2">
-            <!-- Form 1: Cập Nhật Thông Tin Cá Nhân -->
-            <div class="bg-slate-900/60 rounded-2xl p-6 border border-slate-800/80 shadow-sm space-y-5">
-                <div class="border-b border-slate-800/80 pb-4">
-                    <h3 class="text-lg font-bold text-slate-100 flex items-center gap-2">
-                        <i data-lucide="user-check" class="w-5 h-5 text-blue-600"></i>
-                        <span>Thông Tin Cá Nhân</span>
-                    </h3>
-                    <p class="text-xs text-slate-500 mt-1">
-                        Cập nhật họ tên hiển thị, địa chỉ email và số điện thoại liên hệ của bạn.
-                    </p>
-                </div>
+        <div class="flex items-center gap-2 shrink-0">
+            <button type="button" @click="fetchUserProfile(); fetchApiKeys();" :disabled="loadingProfile"
+                class="px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition border border-default bg-surface-subtle hover:bg-surface-hover text-sub hover:text-main cursor-pointer">
+                <i data-lucide="refresh-cw" class="w-3.5 h-3.5" :class="loadingProfile ? 'animate-spin' : ''"></i>
+                <span>Refresh</span>
+            </button>
+        </div>
+    </div>
 
-                <!-- Alert Messages -->
-                <div v-if="profileSuccessMsg" class="p-3.5 rounded-xl bg-emerald-950/40 text-emerald-400 border border-emerald-800/60 text-emerald-800 text-xs flex items-center gap-2 animate-fadeIn font-medium">
-                    <i data-lucide="check-circle" class="w-4 h-4 text-emerald-600 shrink-0"></i>
-                    <span>{{ profileSuccessMsg }}</span>
-                </div>
-                <div v-if="profileErrorMsg" class="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2 animate-fadeIn font-medium">
-                    <i data-lucide="alert-circle" class="w-4 h-4 text-rose-600 shrink-0"></i>
-                    <span>{{ profileErrorMsg }}</span>
-                </div>
+    <!-- Navigation Sub-Tabs -->
+    <div class="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-surface border border-default w-fit">
+        <button type="button" @click="profileSubTab = 'overview'; setTimeout(refreshLucideIcons, 20)"
+            class="px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+            :class="profileSubTab === 'overview' ? 'bg-blue-600 text-white shadow-sm' : 'text-muted hover:text-main hover:bg-surface-hover'">
+            <i data-lucide="user" class="w-3.5 h-3.5"></i>
+            <span>Profile & Quotas</span>
+        </button>
+        <button type="button" @click="profileSubTab = 'security'; setTimeout(refreshLucideIcons, 20)"
+            class="px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+            :class="profileSubTab === 'security' ? 'bg-blue-600 text-white shadow-sm' : 'text-muted hover:text-main hover:bg-surface-hover'">
+            <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+            <span>Security & Credentials</span>
+        </button>
+        <button type="button" @click="profileSubTab = 'apikeys'; fetchApiKeys(); setTimeout(refreshLucideIcons, 20)"
+            class="px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+            :class="profileSubTab === 'apikeys' ? 'bg-blue-600 text-white shadow-sm' : 'text-muted hover:text-main hover:bg-surface-hover'">
+            <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
+            <span>API Keys</span>
+            <span class="px-1.5 py-0.2 rounded text-[10px] font-mono"
+                :class="profileSubTab === 'apikeys' ? 'bg-white/20 text-white' : 'bg-surface-subtle text-muted'">
+                {{ apiKeysList.length }}
+            </span>
+        </button>
+    </div>
 
-                <form @submit.prevent="handleUpdateProfile" class="space-y-4">
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <!-- Tên đăng nhập (Readonly) -->
-                        <div>
-                            <label class="block text-xs font-bold text-slate-300 mb-1.5 flex items-center gap-1">
-                                <span>Tên đăng nhập hệ thống:</span>
-                                <i data-lucide="lock" class="w-3 h-3 text-slate-400"></i>
-                            </label>
-                            <input type="text" :value="profileData.username" disabled
-                                class="w-full px-3.5 py-2.5 rounded-xl bg-surface-subtle border border-default text-xs text-muted font-mono cursor-not-allowed">
-                            <span class="text-[10px] text-slate-400 mt-1 block">Tên Linux user cố định không thể thay đổi</span>
-                        </div>
-
-                        <!-- Vai trò (Readonly) -->
-                        <div>
-                            <label class="block text-xs font-bold text-slate-300 mb-1.5">Vai trò tài khoản:</label>
-                            <input type="text" :value="profileData.role === 'admin' ? 'Quản trị viên cấp cao (Admin)' : (profileData.role === 'reseller' ? 'Hosting Reseller' : (profileData.is_web_user ? 'Khách hàng Website (Website User)' : 'Website Owner'))" disabled
-                                class="w-full px-3.5 py-2.5 rounded-xl bg-surface-subtle border border-default text-xs text-muted font-semibold cursor-not-allowed">
-                        </div>
+    <!-- TAB 1: PROFILE & QUOTAS -->
+    <div v-if="profileSubTab === 'overview'" class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <!-- Left Column: Account Details Form -->
+        <div class="lg:col-span-2 rounded-xl p-5 border border-default bg-surface shadow-sm space-y-4">
+            <div class="flex items-center justify-between pb-3 border-b border-default">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-8 h-8 rounded-lg bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400">
+                        <i data-lucide="id-card" class="w-4 h-4"></i>
                     </div>
-
-                    <!-- Hiển thị cấu hình tên miền nếu là Website User -->
-                    <div v-if="profileData.is_web_user" class="grid grid-cols-1 sm:grid-cols-2 gap-4 p-3.5 rounded-xl bg-blue-950/40 text-blue-400 border border-blue-800/60 border border-blue-100 text-xs">
-                        <div>
-                            <span class="text-slate-500 font-semibold block mb-1">Tên miền quản trị:</span>
-                            <span class="font-bold text-blue-700 font-mono text-sm flex items-center gap-1.5">
-                                <i data-lucide="globe" class="w-4 h-4 text-blue-500"></i>
-                                <span>{{ profileData.domain_name }}</span>
-                            </span>
-                        </div>
-                        <div>
-                            <span class="text-slate-500 font-semibold block mb-1">Máy chủ web & PHP:</span>
-                            <span class="font-bold text-slate-100 font-mono text-xs flex items-center gap-1.5 mt-0.5">
-                                <i data-lucide="server" class="w-4 h-4 text-purple-500"></i>
-                                <span>{{ (profileData.webserver || 'ols').toUpperCase() }} • PHP {{ profileData.php_version || '8.2' }}</span>
-                            </span>
-                        </div>
-                    </div>
-
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <!-- Họ và Tên -->
-                        <div>
-                            <label class="block text-xs font-bold text-slate-300 mb-1.5">{{ profileData.is_web_user ? 'Tiêu đề Website / Tên hiển thị:' : 'Họ và Tên hiển thị:' }}</label>
-                            <div class="relative">
-                                <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                                    <i data-lucide="badge-check" class="w-4 h-4"></i>
-                                </span>
-                                <input type="text" v-model="profileForm.full_name" :placeholder="profileData.is_web_user ? 'Ví dụ: Website Của Tôi' : 'Ví dụ: Nguyễn Văn A'"
-                                    class="w-full pl-9 pr-3.5 py-2.5 rounded-xl border border-slate-800/80 text-xs text-slate-100 placeholder-slate-400 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10 transition">
-                            </div>
-                        </div>
-
-                        <!-- Số điện thoại -->
-                        <div>
-                            <label class="block text-xs font-bold text-slate-300 mb-1.5">Số điện thoại:</label>
-                            <div class="relative">
-                                <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                                    <i data-lucide="phone" class="w-4 h-4"></i>
-                                </span>
-                                <input type="tel" v-model="profileForm.phone" placeholder="Ví dụ: 0912345678"
-                                    class="w-full pl-9 pr-3.5 py-2.5 rounded-xl border border-slate-800/80 text-xs text-slate-100 placeholder-slate-400 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10 transition">
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Email -->
                     <div>
-                        <label class="block text-xs font-bold text-slate-300 mb-1.5">Địa chỉ Email:</label>
-                        <div class="relative">
-                            <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                                <i data-lucide="mail" class="w-4 h-4"></i>
-                            </span>
-                            <input type="email" v-model="profileForm.email" required placeholder="name@domain.com"
-                                class="w-full pl-9 pr-3.5 py-2.5 rounded-xl border border-slate-800/80 text-xs text-slate-100 placeholder-slate-400 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10 transition">
+                        <h3 class="text-sm font-bold text-main">Personal Information</h3>
+                        <p class="text-[11px] text-muted">Manage display name, contact email, and phone number</p>
+                    </div>
+                </div>
+            </div>
+
+            <div v-if="profileSuccessMsg" class="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs flex items-center gap-2">
+                <i data-lucide="check-circle-2" class="w-4 h-4 shrink-0"></i>
+                <span>{{ profileSuccessMsg }}</span>
+            </div>
+            <div v-if="profileErrorMsg" class="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs flex items-center gap-2">
+                <i data-lucide="alert-circle" class="w-4 h-4 shrink-0"></i>
+                <span>{{ profileErrorMsg }}</span>
+            </div>
+
+            <form @submit.prevent="handleUpdateProfile" class="space-y-4">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-[11px] font-semibold uppercase tracking-wider text-muted mb-1.5">Username</label>
+                        <input type="text" :value="profileData.username" disabled
+                            class="w-full px-3.5 py-2 rounded-lg text-sm font-mono bg-surface-subtle border border-default text-muted cursor-not-allowed">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-semibold uppercase tracking-wider text-muted mb-1.5">Account Role</label>
+                        <input type="text" :value="profileData.role === 'admin' ? 'System Administrator' : (profileData.role === 'application' ? 'Website Application User' : 'Hosting User')" disabled
+                            class="w-full px-3.5 py-2 rounded-lg text-sm bg-surface-subtle border border-default text-muted cursor-not-allowed">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-[11px] font-semibold uppercase tracking-wider text-sub mb-1.5">Full Name</label>
+                    <input type="text" v-model="profileForm.full_name" placeholder="Enter your full name"
+                        class="w-full px-3.5 py-2 rounded-lg text-sm bg-canvas border border-default text-main focus:outline-none focus:border-blue-500 transition">
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-[11px] font-semibold uppercase tracking-wider text-sub mb-1.5">Email Address</label>
+                        <input type="email" v-model="profileForm.email" required placeholder="admin@example.com"
+                            class="w-full px-3.5 py-2 rounded-lg text-sm bg-canvas border border-default text-main focus:outline-none focus:border-blue-500 transition">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-semibold uppercase tracking-wider text-sub mb-1.5">Phone Number</label>
+                        <input type="text" v-model="profileForm.phone" placeholder="+1 555 0100"
+                            class="w-full px-3.5 py-2 rounded-lg text-sm bg-canvas border border-default text-main focus:outline-none focus:border-blue-500 transition">
+                    </div>
+                </div>
+
+                <div class="pt-2 flex justify-end">
+                    <button type="submit" :disabled="savingProfile"
+                        class="px-4 py-2 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-sm transition flex items-center gap-2 cursor-pointer disabled:opacity-50">
+                        <i data-lucide="save" class="w-3.5 h-3.5"></i>
+                        <span>{{ savingProfile ? 'Saving...' : 'Save Changes' }}</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+
+        <!-- Right Column: Resource Quotas & Isolation -->
+        <div class="space-y-5">
+            <div class="rounded-xl p-5 border border-default bg-surface shadow-sm space-y-4">
+                <div class="flex items-center justify-between pb-3 border-b border-default">
+                    <div class="flex items-center gap-2">
+                        <i data-lucide="gauge" class="w-4 h-4 text-emerald-400"></i>
+                        <h3 class="text-sm font-bold text-main">Resource Quotas</h3>
+                    </div>
+                    <span class="px-2 py-0.5 text-[10px] font-bold rounded bg-blue-500/10 text-blue-400 border border-blue-500/20">
+                        {{ profileData.package_name || 'Standard' }}
+                    </span>
+                </div>
+
+                <!-- Disk Bar -->
+                <div>
+                    <div class="flex justify-between text-xs mb-1.5">
+                        <span class="text-sub font-medium flex items-center gap-1.5">
+                            <i data-lucide="hard-drive" class="w-3.5 h-3.5 text-sky-400"></i> Storage
+                        </span>
+                        <span class="font-mono font-semibold text-main">
+                            {{ ((profileData.disk_used_mb || 0) / 1024).toFixed(2) }} / {{ ((profileData.disk_mb || 0) / 1024).toFixed(1) }} GB
+                        </span>
+                    </div>
+                    <div class="w-full h-2 rounded-full bg-surface-subtle overflow-hidden">
+                        <div class="h-full rounded-full transition-all duration-500"
+                             :class="diskPercent > 85 ? 'bg-rose-500' : (diskPercent > 65 ? 'bg-amber-500' : 'bg-blue-500')"
+                             :style="{ width: Math.min(100, diskPercent) + '%' }"></div>
+                    </div>
+                    <div class="text-right text-[10px] text-muted mt-1 font-mono">{{ diskPercent.toFixed(1) }}% used</div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2.5 text-xs">
+                    <div class="p-2.5 rounded-lg bg-surface-subtle border border-default">
+                        <div class="text-[10px] uppercase tracking-wider text-muted font-semibold">CPU Limit</div>
+                        <div class="font-mono font-bold text-main mt-0.5">{{ profileData.cpu_pct || 100 }}%</div>
+                    </div>
+                    <div class="p-2.5 rounded-lg bg-surface-subtle border border-default">
+                        <div class="text-[10px] uppercase tracking-wider text-muted font-semibold">RAM Limit</div>
+                        <div class="font-mono font-bold text-main mt-0.5">{{ ((profileData.mem_mb || 1024) / 1024).toFixed(1) }} GB</div>
+                    </div>
+                    <div class="p-2.5 rounded-lg bg-surface-subtle border border-default">
+                        <div class="text-[10px] uppercase tracking-wider text-muted font-semibold">Websites</div>
+                        <div class="font-mono font-bold text-main mt-0.5">
+                            {{ profileData.domains_count || 0 }} / {{ profileData.max_domains === 0 ? 'Unlimited' : profileData.max_domains }}
                         </div>
-                        <span class="text-[10px] text-slate-400 mt-1 block">Email được sử dụng để nhận thông báo khẩn cấp về máy chủ, chứng chỉ SSL và thông báo quản trị</span>
+                    </div>
+                    <div class="p-2.5 rounded-lg bg-surface-subtle border border-default">
+                        <div class="text-[10px] uppercase tracking-wider text-muted font-semibold">Databases</div>
+                        <div class="font-mono font-bold text-main mt-0.5">
+                            {{ profileData.databases_count || 0 }} / {{ profileData.max_databases === 0 ? 'Unlimited' : profileData.max_databases }}
+                        </div>
+                    </div>
+                </div>
+
+                <div class="pt-3 border-t border-default flex items-center justify-between text-xs">
+                    <span class="text-muted flex items-center gap-1.5">
+                        <i data-lucide="terminal" class="w-3.5 h-3.5 text-emerald-400"></i> SSH / Cage Terminal
+                    </span>
+                    <span class="font-semibold" :class="profileData.allow_ssh ? 'text-emerald-400' : 'text-rose-400'">
+                        {{ profileData.allow_ssh ? 'Enabled' : 'Disabled' }}
+                    </span>
+                </div>
+            </div>
+
+            <div class="rounded-xl p-4 border border-default bg-surface shadow-sm space-y-2">
+                <div class="flex items-center gap-2 text-xs font-bold text-main">
+                    <i data-lucide="cpu" class="w-4 h-4 text-indigo-400"></i>
+                    <span>Environment Isolation</span>
+                </div>
+                <p class="text-[11px] text-muted leading-relaxed">
+                    Executed under cgroups v2 resource controls and namespace sandboxing for predictable tenant performance.
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <!-- TAB 2: SECURITY & CREDENTIALS -->
+    <div v-if="profileSubTab === 'security'" class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <!-- Change Password Card -->
+        <div class="rounded-xl p-5 border border-default bg-surface shadow-sm space-y-4">
+            <div class="flex items-center gap-2.5 pb-3 border-b border-default">
+                <div class="w-8 h-8 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
+                    <i data-lucide="lock" class="w-4 h-4"></i>
+                </div>
+                <div>
+                    <h3 class="text-sm font-bold text-main">Change Password</h3>
+                    <p class="text-[11px] text-muted">Minimum 6 characters; all older JWT sessions will be invalidated</p>
+                </div>
+            </div>
+
+            <div v-if="profileData.is_web_user" class="p-3.5 rounded-lg bg-amber-500/10 border border-amber-500/25 text-amber-300 text-xs leading-relaxed">
+                This Website User operates under isolated domain credentials managed by your Hosting Account or System Administrator.
+            </div>
+
+            <template v-else>
+                <div v-if="passwordSuccessMsg" class="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs flex items-center gap-2">
+                    <i data-lucide="check-circle-2" class="w-4 h-4 shrink-0"></i>
+                    <span>{{ passwordSuccessMsg }}</span>
+                </div>
+                <div v-if="passwordErrorMsg" class="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs flex items-center gap-2">
+                    <i data-lucide="alert-circle" class="w-4 h-4 shrink-0"></i>
+                    <span>{{ passwordErrorMsg }}</span>
+                </div>
+
+                <form @submit.prevent="handleChangePassword" class="space-y-3.5">
+                    <div>
+                        <label class="block text-[11px] font-semibold uppercase tracking-wider text-sub mb-1.5">Current Password</label>
+                        <div class="relative">
+                            <input :type="showCurPass ? 'text' : 'password'" v-model="passwordForm.current_password" required placeholder="Enter current password"
+                                class="w-full px-3.5 py-2 pr-10 rounded-lg text-sm bg-canvas border border-default text-main focus:outline-none focus:border-blue-500 transition">
+                            <button type="button" @click="showCurPass = !showCurPass" class="absolute right-2.5 top-2.5 text-muted hover:text-main cursor-pointer">
+                                <i :data-lucide="showCurPass ? 'eye-off' : 'eye'" class="w-4 h-4"></i>
+                            </button>
+                        </div>
                     </div>
 
-                    <!-- Submit Button -->
+                    <div>
+                        <label class="block text-[11px] font-semibold uppercase tracking-wider text-sub mb-1.5">New Password</label>
+                        <div class="relative">
+                            <input :type="showNewPass ? 'text' : 'password'" v-model="passwordForm.new_password" required placeholder="Enter new password"
+                                class="w-full px-3.5 py-2 pr-10 rounded-lg text-sm bg-canvas border border-default text-main focus:outline-none focus:border-blue-500 transition">
+                            <button type="button" @click="showNewPass = !showNewPass" class="absolute right-2.5 top-2.5 text-muted hover:text-main cursor-pointer">
+                                <i :data-lucide="showNewPass ? 'eye-off' : 'eye'" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-[11px] font-semibold uppercase tracking-wider text-sub mb-1.5">Confirm New Password</label>
+                        <input :type="showNewPass ? 'text' : 'password'" v-model="passwordForm.confirm_password" required placeholder="Re-enter new password"
+                            class="w-full px-3.5 py-2 rounded-lg text-sm bg-canvas border border-default text-main focus:outline-none focus:border-blue-500 transition">
+                    </div>
+
                     <div class="pt-2 flex justify-end">
-                        <button type="submit" :disabled="savingProfile"
-                            class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-950/40 text-blue-400 border border-blue-800/60 text-white font-bold text-xs shadow-md shadow-blue-500/20 transition flex items-center space-x-2 disabled:opacity-50">
-                            <i data-lucide="save" v-if="!savingProfile" class="w-4 h-4"></i>
-                            <i data-lucide="rotate-cw" v-else class="w-4 h-4 animate-spin"></i>
-                            <span>{{ savingProfile ? 'Đang lưu...' : 'Lưu Thay Đổi Thông Tin' }}</span>
+                        <button type="submit" :disabled="savingPassword"
+                            class="px-4 py-2 rounded-lg text-xs font-bold bg-amber-600 hover:bg-amber-500 text-white shadow-sm transition flex items-center gap-2 cursor-pointer disabled:opacity-50">
+                            <i data-lucide="key" class="w-3.5 h-3.5"></i>
+                            <span>{{ savingPassword ? 'Updating...' : 'Update Password' }}</span>
+                        </button>
+                    </div>
+                </form>
+            </template>
+        </div>
+
+        <!-- Change Username & Admin Settings Shortcut -->
+        <div class="space-y-5">
+            <div v-if="!profileData.is_web_user" class="rounded-xl p-5 border border-default bg-surface shadow-sm space-y-4">
+                <div class="flex items-center gap-2.5 pb-3 border-b border-default">
+                    <div class="w-8 h-8 rounded-lg bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400">
+                        <i data-lucide="user-pen" class="w-4 h-4"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-sm font-bold text-main">Change Login Username</h3>
+                        <p class="text-[11px] text-muted">Allowed characters: lowercase a-z, 0-9, underscore, hyphen (3-32 chars)</p>
+                    </div>
+                </div>
+
+                <div v-if="usernameSuccessMsg" class="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs flex items-center gap-2">
+                    <i data-lucide="check-circle-2" class="w-4 h-4 shrink-0"></i>
+                    <span>{{ usernameSuccessMsg }}</span>
+                </div>
+                <div v-if="usernameErrorMsg" class="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs flex items-center gap-2">
+                    <i data-lucide="alert-circle" class="w-4 h-4 shrink-0"></i>
+                    <span>{{ usernameErrorMsg }}</span>
+                </div>
+
+                <form @submit.prevent="handleChangeUsername" class="space-y-3.5">
+                    <div>
+                        <label class="block text-[11px] font-semibold uppercase tracking-wider text-sub mb-1.5">New Username</label>
+                        <input type="text" v-model="usernameForm.new_username" required placeholder="e.g. sysadmin_prod"
+                            class="w-full px-3.5 py-2 rounded-lg text-sm font-mono bg-canvas border border-default text-main focus:outline-none focus:border-cyan-500 transition">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-semibold uppercase tracking-wider text-sub mb-1.5">Verify Current Password</label>
+                        <input type="password" v-model="usernameForm.current_password" required placeholder="Current password required"
+                            class="w-full px-3.5 py-2 rounded-lg text-sm bg-canvas border border-default text-main focus:outline-none focus:border-cyan-500 transition">
+                    </div>
+                    <div class="pt-2 flex justify-end">
+                        <button type="submit" :disabled="savingUsername"
+                            class="px-4 py-2 rounded-lg text-xs font-bold bg-cyan-600 hover:bg-cyan-500 text-white shadow-sm transition flex items-center gap-2 cursor-pointer disabled:opacity-50">
+                            <i data-lucide="check" class="w-3.5 h-3.5"></i>
+                            <span>{{ savingUsername ? 'Saving...' : 'Update Username' }}</span>
                         </button>
                     </div>
                 </form>
             </div>
 
-            <!-- Form 2: Đổi Mật Khẩu & Bảo Mật Đăng Nhập -->
-            <div class="bg-slate-900/60 rounded-2xl p-6 border border-slate-800/80 shadow-sm space-y-5">
-                <div class="border-b border-slate-800/80 pb-4">
-                    <h3 class="text-lg font-bold text-slate-100 flex items-center gap-2">
-                        <i data-lucide="shield-check" class="w-5 h-5 text-emerald-600"></i>
-                        <span>Bảo Mật & Mật Khẩu Đăng Nhập</span>
-                    </h3>
-                    <p class="text-xs text-slate-500 mt-1">
-                        {{ profileData.is_web_user ? 'Cơ chế xác thực tài khoản Website User cô lập.' : 'Thay đổi mật khẩu đăng nhập vào bảng điều khiển PressPanel. Mật khẩu được mã hóa an toàn bằng thuật toán Bcrypt.' }}
+            <div v-if="currentUser.role === 'admin'" class="rounded-xl p-5 border border-default bg-surface shadow-sm flex items-center justify-between gap-4">
+                <div class="flex items-start gap-3">
+                    <div class="w-8 h-8 rounded-lg bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 shrink-0 mt-0.5">
+                        <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+                    </div>
+                    <div>
+                        <h4 class="text-xs font-bold text-main">Panel Network, SSL & Security Entry</h4>
+                        <p class="text-[11px] text-muted mt-0.5">Panel URL hostname, HTTP/3 SSL certificate, port, and secret login path are configured in System Settings.</p>
+                    </div>
+                </div>
+                <button type="button" @click="currentTab = 'tools_settings'"
+                    class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-default bg-surface-subtle hover:bg-surface-hover text-main shrink-0 flex items-center gap-1.5 cursor-pointer">
+                    <span>Open Settings</span>
+                    <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- TAB 3: API KEYS & ACCESS -->
+    <div v-if="profileSubTab === 'apikeys'" class="space-y-5">
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            <!-- Create New API Key -->
+            <div class="rounded-xl p-5 border border-default bg-surface shadow-sm space-y-4">
+                <div class="flex items-center gap-2.5 pb-3 border-b border-default">
+                    <div class="w-8 h-8 rounded-lg bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400">
+                        <i data-lucide="plus-circle" class="w-4 h-4"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-sm font-bold text-main">Generate API Key</h3>
+                        <p class="text-[11px] text-muted">Scoped to your account role ({{ profileData.role }})</p>
+                    </div>
+                </div>
+
+                <div v-if="apiKeyErrorMsg" class="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs flex items-center gap-2">
+                    <i data-lucide="alert-circle" class="w-4 h-4 shrink-0"></i>
+                    <span>{{ apiKeyErrorMsg }}</span>
+                </div>
+
+                <form @submit.prevent="handleCreateApiKey" class="space-y-3.5">
+                    <div>
+                        <label class="block text-[11px] font-semibold uppercase tracking-wider text-sub mb-1.5">Key Label</label>
+                        <input type="text" v-model="newApiKeyForm.key_name" required placeholder="e.g. CI/CD Deployer, WHMCS Billing"
+                            class="w-full px-3.5 py-2 rounded-lg text-sm bg-canvas border border-default text-main focus:outline-none focus:border-blue-500 transition">
+                    </div>
+
+                    <div>
+                        <label class="block text-[11px] font-semibold uppercase tracking-wider text-sub mb-1.5">Expiration</label>
+                        <select v-model="newApiKeyForm.expires_days"
+                            class="w-full px-3.5 py-2 rounded-lg text-sm bg-canvas border border-default text-main focus:outline-none focus:border-blue-500 transition">
+                            <option :value="0">No expiration</option>
+                            <option :value="30">30 days</option>
+                            <option :value="90">90 days</option>
+                            <option :value="180">180 days</option>
+                            <option :value="365">1 year</option>
+                        </select>
+                    </div>
+
+                    <div class="p-3 rounded-lg bg-surface-subtle border border-default text-[11px] text-muted space-y-1">
+                        <div class="font-semibold text-sub flex items-center gap-1.5">
+                            <i data-lucide="shield" class="w-3.5 h-3.5 text-blue-400"></i>
+                            Permission Inheritance
+                        </div>
+                        <p>Calls authenticated with this key run with the exact same permissions as <span class="font-mono text-main">@{{ profileData.username }}</span> ({{ profileData.role }}).</p>
+                    </div>
+
+                    <button type="submit" :disabled="creatingApiKey"
+                        class="w-full py-2 px-4 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-sm transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50">
+                        <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
+                        <span>{{ creatingApiKey ? 'Generating...' : 'Create API Key' }}</span>
+                    </button>
+                </form>
+            </div>
+
+            <!-- Active Keys List & Usage Guide -->
+            <div class="lg:col-span-2 space-y-4">
+                <!-- One-Time Reveal Alert -->
+                <div v-if="newlyCreatedApiKey" class="rounded-xl p-4 border border-emerald-500/40 bg-emerald-500/10 space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center gap-2 text-emerald-400 font-bold text-xs">
+                            <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+                            <span>API Key Created: {{ newlyCreatedApiKey.key_name }}</span>
+                        </div>
+                        <button type="button" @click="newlyCreatedApiKey = null" class="text-xs text-muted hover:text-main cursor-pointer">
+                            <i data-lucide="x" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                    <p class="text-[11px] text-emerald-300/90">
+                        Copy and store this key in a secure vault now. For security, it will never be displayed again.
                     </p>
-                </div>
-
-                <!-- Nếu là Website User (Isolated Session) -->
-                <div v-if="profileData.is_web_user" class="space-y-4">
-                    <div class="p-4 rounded-xl bg-blue-950/40 text-blue-400 border border-blue-800/60 border border-blue-200/80 space-y-2">
-                        <div class="flex items-center gap-2 text-blue-900 font-bold text-xs">
-                            <i data-lucide="shield-alert" class="w-4 h-4 text-blue-600"></i>
-                            <span>Tài Khoản Web User Độc Lập</span>
-                        </div>
-                        <p class="text-xs text-blue-800 leading-relaxed">
-                            Tài khoản <b>@{{ profileData.username }}</b> là môi trường Linux cô lập phục vụ riêng cho website <b>{{ profileData.domain_name }}</b>.
-                            Tài khoản này được bảo vệ bởi Hosting User <b>@{{ profileData.owner_username }}</b> và không sử dụng mật khẩu đăng nhập trực tiếp từ bên ngoài mà thông qua cơ chế phân quyền bảo mật <b>SSO Nonce</b>.
-                        </p>
-                    </div>
-
-                    <div class="p-4 rounded-xl bg-slate-800/50 border border-slate-800/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                        <div>
-                            <h4 class="font-bold text-slate-100 text-xs flex items-center gap-1.5">
-                                <i data-lucide="layers" class="w-4 h-4 text-blue-600"></i>
-                                <span>Đăng nhập Quản Trị WordPress 1-Click</span>
-                            </h4>
-                            <p class="text-[11px] text-slate-500 mt-0.5">Truy cập thẳng vào trang quản trị WP-Admin của {{ profileData.domain_name }} không cần nhập mật khẩu</p>
-                        </div>
-                        <button @click="currentTab = 'wp'; fetchWpInstances();" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-950/40 text-blue-400 border border-blue-800/60 text-white font-bold text-xs shadow-md shadow-blue-500/20 transition flex items-center gap-1.5 shrink-0">
-                            <i data-lucide="layers" class="w-3.5 h-3.5"></i>
-                            <span>WordPress Toolkit</span>
-                        </button>
-                    </div>
-
-                    <div v-if="isImpersonating" class="p-3.5 rounded-xl bg-amber-950/40 text-amber-400 border border-amber-800/60 text-amber-800 text-xs flex items-center justify-between">
-                        <div class="flex items-center gap-2">
-                            <span>⚠️</span>
-                            <span>Đang ở chế độ xem dưới quyền Website User.</span>
-                        </div>
-                        <button @click="exitImpersonation" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-black text-white font-bold text-xs transition flex items-center gap-1.5">
-                            <i data-lucide="corner-up-left" class="w-4 h-4 shrink-0" stroke-width="1.75"></i>
-                            <span>Back to {{ impersonatorTitle }}</span>
+                    <div class="flex items-center gap-2">
+                        <code class="flex-1 px-3 py-2 rounded-lg bg-slate-950/80 border border-emerald-500/30 text-emerald-300 font-mono text-xs select-all break-all">
+                            {{ newlyCreatedApiKey.api_key }}
+                        </code>
+                        <button type="button" @click="copyToClipboard(newlyCreatedApiKey.api_key, 'API Key copied to clipboard')"
+                            class="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer">
+                            <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                            <span>Copy</span>
                         </button>
                     </div>
                 </div>
 
-                <!-- Nếu là Hosting User hoặc Super Admin bình thường -->
-                <div v-else class="space-y-4">
-                    <!-- Alert Messages -->
-                    <div v-if="passwordSuccessMsg" class="p-3.5 rounded-xl bg-emerald-950/40 text-emerald-400 border border-emerald-800/60 text-emerald-800 text-xs flex items-center gap-2 animate-fadeIn font-medium">
-                        <i data-lucide="check-circle" class="w-4 h-4 text-emerald-600 shrink-0"></i>
-                        <span>{{ passwordSuccessMsg }}</span>
-                    </div>
-                    <div v-if="passwordErrorMsg" class="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2 animate-fadeIn font-medium">
-                        <i data-lucide="alert-circle" class="w-4 h-4 text-rose-600 shrink-0"></i>
-                        <span>{{ passwordErrorMsg }}</span>
-                    </div>
-
-                    <form @submit.prevent="handleChangePassword" class="space-y-4">
-                        <!-- Mật khẩu hiện tại -->
+                <!-- Keys Table -->
+                <div class="rounded-xl border border-default bg-surface shadow-sm overflow-hidden">
+                    <div class="px-5 py-3.5 border-b border-default flex items-center justify-between">
                         <div>
-                            <label class="block text-xs font-bold text-slate-300 mb-1.5">Mật khẩu hiện tại:</label>
-                            <div class="relative">
-                                <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                                    <i data-lucide="shield" class="w-4 h-4"></i>
-                                </span>
-                                <input :type="showCurPass ? 'text' : 'password'" v-model="passwordForm.current_password" required placeholder="Nhập mật khẩu đang sử dụng..."
-                                    class="w-full pl-9 pr-10 py-2.5 rounded-xl border border-slate-800/80 text-xs text-slate-100 placeholder-slate-400 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10 transition">
-                                <button type="button" @click="showCurPass = !showCurPass" class="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600">
-                                    <i :data-lucide="showCurPass ? 'eye-off' : 'eye'" class="w-4 h-4"></i>
-                                </button>
-                            </div>
+                            <h3 class="text-sm font-bold text-main">Active API Keys</h3>
+                            <p class="text-[11px] text-muted">Use via header <code class="font-mono text-blue-400">X-API-Key: ppk_...</code> or <code class="font-mono text-blue-400">Authorization: Bearer ppk_...</code></p>
                         </div>
+                        <button type="button" @click="fetchApiKeys" class="p-1.5 rounded-lg text-muted hover:text-main hover:bg-surface-hover cursor-pointer" title="Refresh keys">
+                            <i data-lucide="refresh-cw" class="w-3.5 h-3.5" :class="loadingApiKeys ? 'animate-spin' : ''"></i>
+                        </button>
+                    </div>
 
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <!-- Mật khẩu mới -->
-                            <div>
-                                <label class="block text-xs font-bold text-slate-300 mb-1.5">Mật khẩu mới:</label>
-                                <div class="relative">
-                                    <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                                        <i data-lucide="lock" class="w-4 h-4"></i>
-                                    </span>
-                                    <input :type="showNewPass ? 'text' : 'password'" v-model="passwordForm.new_password" required placeholder="Tối thiểu 6 ký tự..."
-                                        class="w-full pl-9 pr-10 py-2.5 rounded-xl border border-slate-800/80 text-xs text-slate-100 placeholder-slate-400 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10 transition">
-                                    <button type="button" @click="showNewPass = !showNewPass" class="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600">
-                                        <i :data-lucide="showNewPass ? 'eye-off' : 'eye'" class="w-4 h-4"></i>
-                                    </button>
+                    <div v-if="loadingApiKeys && apiKeysList.length === 0" class="p-8 text-center text-xs text-muted">
+                        Loading API keys...
+                    </div>
+
+                    <div v-else-if="apiKeysList.length === 0" class="p-8 text-center space-y-2">
+                        <div class="w-10 h-10 rounded-full bg-surface-subtle border border-default mx-auto flex items-center justify-center text-muted">
+                            <i data-lucide="key-round" class="w-4 h-4"></i>
+                        </div>
+                        <div class="text-xs font-semibold text-main">No API keys created yet</div>
+                        <p class="text-[11px] text-muted max-w-sm mx-auto">Generate a personal key to automate panel tasks over HTTPS REST API under your current permissions.</p>
+                    </div>
+
+                    <div v-else class="divide-y divide-default">
+                        <div v-for="k in apiKeysList" :key="k.id" class="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-surface-subtle/50 transition">
+                            <div class="min-w-0 space-y-1">
+                                <div class="flex items-center gap-2 flex-wrap">
+                                    <span class="text-xs font-bold text-main">{{ k.key_name }}</span>
+                                    <code class="px-2 py-0.5 rounded bg-surface-subtle border border-default font-mono text-[11px] text-blue-400">{{ k.key_prefix }}</code>
+                                    <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">{{ k.status }}</span>
+                                </div>
+                                <div class="text-[11px] text-muted flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono">
+                                    <span>Created: {{ (k.created_at || '').split(' ')[0] }}</span>
+                                    <span>Last used: {{ k.last_used_at ? k.last_used_at + (k.last_used_ip ? ' (' + k.last_used_ip + ')' : '') : 'Never' }}</span>
+                                    <span>Expires: {{ k.expires_at ? k.expires_at.split(' ')[0] : 'Never' }}</span>
                                 </div>
                             </div>
-
-                            <!-- Xác nhận mật khẩu mới -->
-                            <div>
-                                <label class="block text-xs font-bold text-slate-300 mb-1.5">Xác nhận mật khẩu mới:</label>
-                                <div class="relative">
-                                    <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                                        <i data-lucide="check" class="w-4 h-4"></i>
-                                    </span>
-                                    <input :type="showNewPass ? 'text' : 'password'" v-model="passwordForm.confirm_password" required placeholder="Nhập lại mật khẩu mới..."
-                                        class="w-full pl-9 pr-10 py-2.5 rounded-xl border border-slate-800/80 text-xs text-slate-100 placeholder-slate-400 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10 transition">
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Mẹo bảo mật -->
-                        <div class="p-3.5 rounded-xl bg-slate-800/50 border border-slate-800/80 text-[11px] text-slate-600 flex items-start gap-2.5 leading-relaxed">
-                            <i data-lucide="info" class="w-4 h-4 text-blue-500 shrink-0 mt-0.5"></i>
-                            <span>
-                                <b>Khuyến nghị an toàn:</b> Mật khẩu mạnh nên chứa ít nhất 8 ký tự, bao gồm chữ cái viết hoa, viết thường, chữ số và ký tự đặc biệt (ví dụ: <code>@, #, $, %</code>). Tuyệt đối không chia sẻ mật khẩu cho người khác.
-                            </span>
-                        </div>
-
-                        <!-- Submit Button -->
-                        <div class="pt-2 flex justify-end">
-                            <button type="submit" :disabled="savingPassword"
-                                class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-950/40 text-blue-400 border border-blue-800/60 text-white font-bold text-xs shadow-md shadow-emerald-500/20 transition flex items-center space-x-2 disabled:opacity-50">
-                                <i data-lucide="shield-check" v-if="!savingPassword" class="w-4 h-4"></i>
-                                <i data-lucide="rotate-cw" v-else class="w-4 h-4 animate-spin"></i>
-                                <span>{{ savingPassword ? 'Đang cập nhật...' : 'Cập Nhật Mật Khẩu Mới' }}</span>
+                            <button type="button" @click="handleRevokeApiKey(k)"
+                                class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-500/10 hover:bg-rose-500 text-rose-400 hover:text-white border border-rose-500/25 transition flex items-center gap-1.5 shrink-0 cursor-pointer">
+                                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                                <span>Revoke</span>
                             </button>
                         </div>
-                    </form>
-
-                    <!-- Đổi Tên Đăng Nhập (Username) -->
-                    <div class="pt-5 mt-5 border-t border-slate-800/80 space-y-4">
-                        <h4 class="text-sm font-bold text-slate-100 flex items-center gap-2">
-                            <i data-lucide="user-cog" class="w-4 h-4 text-blue-500"></i>
-                            <span>Đổi Tên Đăng Nhập (Username)</span>
-                        </h4>
-                        <div v-if="usernameSuccessMsg" class="p-3 rounded-xl bg-emerald-950/40 text-emerald-400 border border-emerald-800/60 text-xs">{{ usernameSuccessMsg }}</div>
-                        <div v-if="usernameErrorMsg" class="p-3 rounded-xl bg-rose-950/40 text-rose-400 border border-rose-800/60 text-xs">{{ usernameErrorMsg }}</div>
-                        <form @submit.prevent="handleChangeUsername" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <div>
-                                <label class="block text-xs font-bold text-slate-300 mb-1">Username mới:</label>
-                                <input type="text" v-model="usernameForm.new_username" required placeholder="vd: admin_moi"
-                                    class="w-full px-3 py-2 rounded-xl border border-slate-800/80 text-xs text-slate-100 placeholder-slate-400 focus:outline-none focus:border-blue-500">
-                            </div>
-                            <div>
-                                <label class="block text-xs font-bold text-slate-300 mb-1">Mật khẩu xác nhận:</label>
-                                <input type="password" v-model="usernameForm.current_password" required placeholder="Nhập mật khẩu hiện tại..."
-                                    class="w-full px-3 py-2 rounded-xl border border-slate-800/80 text-xs text-slate-100 placeholder-slate-400 focus:outline-none focus:border-blue-500">
-                            </div>
-                            <div class="sm:col-span-2 flex justify-end">
-                                <button type="submit" :disabled="savingUsername" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs border border-slate-700 transition">
-                                    {{ savingUsername ? 'Đang lưu...' : 'Cập Nhật Username' }}
-                                </button>
-                            </div>
-                        </form>
                     </div>
+                </div>
 
-                    <!-- Cấu Hình Cổng & Đường Dẫn Bí Mật (Chỉ Admin) -->
-                    <div v-if="currentUser.role === 'admin'" class="pt-5 mt-5 border-t border-slate-800/80 space-y-4">
-                        <div class="flex items-center justify-between">
-                            <h4 class="text-sm font-bold text-slate-100 flex items-center gap-2">
-                                <i data-lucide="key-round" class="w-4 h-4 text-amber-400"></i>
-                                <span>Cấu Hình Cổng (Port) & Secret Login URI</span>
-                            </h4>
-                            <button type="button" @click="fetchPanelSettings" class="text-xs text-blue-400 hover:underline">Tải cấu hình</button>
-                        </div>
-                        <div v-if="panelSettingsSuccessMsg" class="p-3 rounded-xl bg-emerald-950/40 text-emerald-400 border border-emerald-800/60 text-xs">{{ panelSettingsSuccessMsg }}</div>
-                        <div v-if="panelSettingsErrorMsg" class="p-3 rounded-xl bg-rose-950/40 text-rose-400 border border-rose-800/60 text-xs">{{ panelSettingsErrorMsg }}</div>
-                        <form @submit.prevent="handleSavePanelSettings" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <div>
-                                <label class="block text-xs font-bold text-slate-300 mb-1">Cổng Panel (Port):</label>
-                                <input type="number" min="1" max="65535" v-model.number="panelSettingsForm.port" required
-                                    class="w-full px-3 py-2 rounded-xl border border-slate-800/80 text-xs text-slate-100 focus:outline-none focus:border-blue-500 font-mono">
-                            </div>
-                            <div>
-                                <label class="block text-xs font-bold text-slate-300 mb-1">Secret Login URI (chỉ chữ tiếng Anh và số):</label>
-                                <input type="text" v-model="panelSettingsForm.secret_uri" required pattern="[A-Za-z0-9]{4,64}" placeholder="vd: pp8f3a9c12b4"
-                                    class="w-full px-3 py-2 rounded-xl border border-slate-800/80 text-xs text-slate-100 focus:outline-none focus:border-blue-500 font-mono">
-                            </div>
-                            <div class="sm:col-span-2 flex justify-end">
-                                <button type="submit" :disabled="savingPanelSettings" class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs transition">
-                                    {{ savingPanelSettings ? 'Đang lưu...' : 'Lưu Port & Secret URI' }}
-                                </button>
-                            </div>
-                        </form>
+                <!-- Quick cURL Example -->
+                <div class="rounded-xl p-4 border border-default bg-surface-subtle space-y-2">
+                    <div class="text-[11px] font-bold uppercase tracking-wider text-muted flex items-center gap-1.5">
+                        <i data-lucide="terminal" class="w-3.5 h-3.5 text-blue-400"></i>
+                        API Usage Example
                     </div>
+                    <pre class="text-[11px] font-mono text-slate-300 bg-slate-950/70 p-3 rounded-lg border border-default overflow-x-auto">curl -k -H "X-API-Key: ppk_YOUR_KEY" https://{{ sysStats?.hostname || currentHostName }}:{{ panelSettingsForm.port || 8888 }}/api/v1/users/profile</pre>
                 </div>
             </div>
         </div>
     </div>
+
 </div>

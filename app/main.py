@@ -84,7 +84,7 @@ app.add_middleware(
     allow_origins=_ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_headers=["Authorization", "Content-Type", "X-API-Key"],
 )
 
 # Đăng ký các Router REST API
@@ -118,27 +118,70 @@ def get_index_html_path() -> str:
         return local_index
     return ""
 
-def get_panel_secret_uri() -> str:
+def get_panel_security_rules() -> dict:
+    rules = {"secret_uri": "", "not_logged_in_code": 404, "authorized_ips": ""}
     try:
         if os.path.isfile(settings.DB_PATH):
             conn = sqlite3.connect(settings.DB_PATH)
             cur = conn.cursor()
-            cur.execute("SELECT value FROM system_settings WHERE key = 'panel_secret_uri'")
-            row = cur.fetchone()
+            cur.execute("SELECT key, value FROM system_settings WHERE key IN ('panel_secret_uri', 'not_logged_in_response', 'panel_authorized_ips')")
+            for k, v in cur.fetchall():
+                if k == "panel_secret_uri" and v:
+                    rules["secret_uri"] = v.strip().lstrip("/")
+                elif k == "not_logged_in_response" and v in ("404", "403", "400"):
+                    rules["not_logged_in_code"] = int(v)
+                elif k == "panel_authorized_ips" and v:
+                    rules["authorized_ips"] = v.strip()
             conn.close()
-            if row and row[0]:
-                return row[0].strip().lstrip("/")
     except Exception:
         pass
-    return ""
+    return rules
+
+
+def _is_ip_authorized(client_ip: str, whitelist_csv: str) -> bool:
+    if not whitelist_csv or not whitelist_csv.strip():
+        return True
+    if client_ip in ("127.0.0.1", "::1"):
+        return True
+    import ipaddress
+    try:
+        addr = ipaddress.ip_address(client_ip)
+    except Exception:
+        return True
+    for raw_item in whitelist_csv.split(","):
+        item = raw_item.strip()
+        if not item:
+            continue
+        try:
+            if "/" in item:
+                if addr in ipaddress.ip_network(item, strict=False):
+                    return True
+            elif "-" in item:
+                start_ip, end_ip = [x.strip() for x in item.split("-", 1)]
+                if int(ipaddress.ip_address(start_ip)) <= int(addr) <= int(ipaddress.ip_address(end_ip)):
+                    return True
+            elif addr == ipaddress.ip_address(item):
+                return True
+        except Exception:
+            continue
+    return False
+
 
 def _portal_cookie_token(secret_uri: str) -> str:
     return hashlib.sha256(f"{secret_uri}:{settings.SECRET_KEY}".encode("utf-8")).hexdigest()[:24]
 
+
 @app.middleware("http")
 async def add_security_and_cache_headers(request: Request, call_next):
-    response = await call_next(request)
     path = request.url.path
+    sec_rules = get_panel_security_rules()
+    if sec_rules["authorized_ips"] and path != "/health":
+        fwd = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+        cip = request.headers.get("X-Real-IP", "").strip() or fwd or (request.client.host if request.client else "")
+        if cip and not _is_ip_authorized(cip, sec_rules["authorized_ips"]):
+            return JSONResponse(status_code=403, content={"detail": "IP address is not authorized to access this panel"})
+
+    response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "SAMEORIGIN"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
@@ -149,27 +192,32 @@ async def add_security_and_cache_headers(request: Request, call_next):
         response.headers["Expires"] = "0"
     return response
 
+
 # Mount Static UI nếu thư mục static tồn tại
 if os.path.exists(settings.STATIC_DIR):
     app.mount("/static", StaticFiles(directory=settings.STATIC_DIR), name="static")
 
+
 @app.get("/", include_in_schema=False)
 async def serve_root(request: Request):
-    secret_uri = get_panel_secret_uri()
+    sec_rules = get_panel_security_rules()
+    secret_uri = sec_rules["secret_uri"]
     if secret_uri:
         cookie_val = request.cookies.get("pp_portal_ok", "")
         if cookie_val != _portal_cookie_token(secret_uri):
-            return JSONResponse(status_code=404, content={"detail": "Not Found"})
+            return JSONResponse(status_code=sec_rules["not_logged_in_code"], content={"detail": "Not Found"})
     index_path = get_index_html_path()
     if index_path and os.path.isfile(index_path):
         return FileResponse(index_path, media_type="text/html")
     return JSONResponse(status_code=404, content={"detail": "Not Found"})
 
+
 @app.get("/{full_path:path}", include_in_schema=False)
 async def serve_spa_fallback(full_path: str, request: Request):
     from pathlib import Path
     clean_path = full_path.strip("/")
-    secret_uri = get_panel_secret_uri()
+    sec_rules = get_panel_security_rules()
+    secret_uri = sec_rules["secret_uri"]
 
     # Truy cập đúng đường dẫn bí mật -> cấp cookie phiên truy cập cổng & trả giao diện Panel
     if secret_uri and clean_path == secret_uri:
@@ -195,7 +243,7 @@ async def serve_spa_fallback(full_path: str, request: Request):
         pass
 
     if secret_uri and request.cookies.get("pp_portal_ok", "") != _portal_cookie_token(secret_uri):
-        return JSONResponse(status_code=404, content={"detail": "Not Found"})
+        return JSONResponse(status_code=sec_rules["not_logged_in_code"], content={"detail": "Not Found"})
 
     index_path = get_index_html_path()
     if index_path and os.path.isfile(index_path):

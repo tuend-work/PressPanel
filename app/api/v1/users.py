@@ -1245,3 +1245,148 @@ async def admin_edit_customer(target_id: int, req: CustomerAdminEditRequest, cur
     finally:
         await db.close()
 
+
+# ==================== API KEYS MANAGEMENT (PER-USER RBAC) ====================
+
+class ApiKeyCreateRequest(BaseModel):
+    key_name: str
+    scopes: Optional[str] = "full"
+    expires_days: Optional[int] = None
+
+
+async def _ensure_api_key_columns(db):
+    for alter_sql in [
+        "ALTER TABLE api_keys ADD COLUMN key_prefix TEXT DEFAULT ''",
+        "ALTER TABLE api_keys ADD COLUMN last_used_at DATETIME DEFAULT NULL",
+        "ALTER TABLE api_keys ADD COLUMN last_used_ip TEXT DEFAULT ''",
+        "ALTER TABLE api_keys ADD COLUMN expires_at DATETIME DEFAULT NULL",
+        "ALTER TABLE api_keys ADD COLUMN status TEXT NOT NULL DEFAULT 'active'",
+        "ALTER TABLE api_keys ADD COLUMN web_domain_id INTEGER DEFAULT NULL",
+        "ALTER TABLE api_keys ADD COLUMN web_user_name TEXT DEFAULT ''",
+    ]:
+        try:
+            await db.execute(alter_sql)
+        except Exception:
+            pass
+
+
+@router.get("/api-keys")
+async def list_my_api_keys(current_user: dict = Depends(get_current_user)):
+    """List personal API keys belonging to the currently authenticated user (or scoped web user)."""
+    db = await get_db_connection()
+    await _ensure_api_key_columns(db)
+    try:
+        user_id = int(current_user["id"])
+        web_dom_id = current_user.get("web_domain_id")
+        if web_dom_id:
+            cur = await db.execute(
+                """
+                SELECT id, key_name, key_prefix, scopes, status, last_used_at, last_used_ip, expires_at, created_at
+                FROM api_keys
+                WHERE user_id = ? AND web_domain_id = ?
+                ORDER BY id DESC
+                """,
+                (user_id, int(web_dom_id)),
+            )
+        else:
+            cur = await db.execute(
+                """
+                SELECT id, key_name, key_prefix, scopes, status, last_used_at, last_used_ip, expires_at, created_at
+                FROM api_keys
+                WHERE user_id = ? AND web_domain_id IS NULL
+                ORDER BY id DESC
+                """,
+                (user_id,),
+            )
+        rows = await cur.fetchall()
+        return {
+            "status": "ok",
+            "role": current_user.get("role"),
+            "keys": [dict(r) for r in rows],
+        }
+    finally:
+        await db.close()
+
+
+@router.post("/api-keys")
+async def create_my_api_key(req: ApiKeyCreateRequest, current_user: dict = Depends(get_current_user)):
+    """Create a new API key inheriting the authenticated user's exact role and permissions."""
+    import hashlib
+    import secrets
+    from datetime import datetime, timedelta, timezone
+
+    name = (req.key_name or "").strip()
+    if len(name) < 2 or len(name) > 80:
+        raise HTTPException(status_code=400, detail="API key name must be between 2 and 80 characters")
+
+    scopes = (req.scopes or "full").strip()[:120] or "full"
+    raw_key = f"ppk_{secrets.token_urlsafe(32)}"
+    key_hash = hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
+    key_prefix = f"{raw_key[:12]}...{raw_key[-4:]}"
+
+    expires_at = None
+    if req.expires_days is not None and int(req.expires_days) > 0:
+        days = min(3650, max(1, int(req.expires_days)))
+        expires_at = (datetime.now(timezone.utc) + timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
+
+    db = await get_db_connection()
+    await _ensure_api_key_columns(db)
+    try:
+        user_id = int(current_user["id"])
+        web_dom_id = current_user.get("web_domain_id")
+        web_user_name = current_user.get("username", "") if web_dom_id else ""
+
+        cnt_cur = await db.execute("SELECT COUNT(*) as cnt FROM api_keys WHERE user_id = ?", (user_id,))
+        cnt_row = await cnt_cur.fetchone()
+        if cnt_row and int(cnt_row["cnt"]) >= 25:
+            raise HTTPException(status_code=400, detail="Maximum of 25 API keys per account reached")
+
+        cur = await db.execute(
+            """
+            INSERT INTO api_keys (user_id, key_name, key_hash, key_prefix, scopes, expires_at, status, web_domain_id, web_user_name)
+            VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?)
+            """,
+            (user_id, name, key_hash, key_prefix, scopes, expires_at, int(web_dom_id) if web_dom_id else None, web_user_name),
+        )
+        await db.commit()
+        return {
+            "status": "ok",
+            "id": cur.lastrowid,
+            "key_name": name,
+            "key_prefix": key_prefix,
+            "api_key": raw_key,
+            "scopes": scopes,
+            "role": current_user.get("role"),
+            "expires_at": expires_at,
+            "message": "API key created. Copy it now as it will not be shown again.",
+        }
+    finally:
+        await db.close()
+
+
+@router.delete("/api-keys/{key_id}")
+async def delete_my_api_key(key_id: int, current_user: dict = Depends(get_current_user)):
+    """Revoke and delete a personal API key owned by the authenticated user."""
+    db = await get_db_connection()
+    await _ensure_api_key_columns(db)
+    try:
+        user_id = int(current_user["id"])
+        web_dom_id = current_user.get("web_domain_id")
+        if web_dom_id:
+            cur = await db.execute(
+                "DELETE FROM api_keys WHERE id = ? AND user_id = ? AND web_domain_id = ?",
+                (key_id, user_id, int(web_dom_id)),
+            )
+        else:
+            cur = await db.execute(
+                "DELETE FROM api_keys WHERE id = ? AND user_id = ? AND web_domain_id IS NULL",
+                (key_id, user_id),
+            )
+        await db.commit()
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="API key not found")
+        return {"status": "ok", "message": "API key revoked and removed."}
+    finally:
+        await db.close()
+
+
