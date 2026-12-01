@@ -188,7 +188,7 @@
                 <div class="overflow-y-auto sidebar-scrollbar flex-1 flex flex-col justify-between">
                     <div>
                         <!-- Logo Header (Bấm vào để nạp lại trang chính) -->
-                        <div class="h-14 px-3.5 flex items-center gap-2.5 border-b border-slate-800/80 bg-[#0a111c] cursor-pointer hover:bg-slate-800/50 transition group select-none"
+                        <div class="h-14 px-3 flex items-center gap-2 border-b border-slate-800/80 bg-[#0a111c] cursor-pointer hover:bg-slate-800/50 transition group select-none"
                              @click="loadHomePage" title="Về trang chính Tổng quan">
                             <div class="w-[34px] h-[34px] rounded-[8px] flex items-center justify-center shrink-0 overflow-hidden shadow-md group-hover:scale-105 transition-transform">
                                 <img :src="whiteLabelConfig.logo_url || '/static/img/logo.png'" alt="Logo" class="w-full h-full object-cover block">
@@ -198,7 +198,7 @@
                                     <span class="brand-wordmark text-[16px] truncate">{{ whiteLabelConfig.brand_name || 'PressPanel' }}</span>
                                     <span v-if="whiteLabelConfig.show_pro_badge !== false" class="text-[9.5px] font-mono px-1.5 py-0.5 rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/30 font-bold uppercase tracking-wider shrink-0 leading-none">{{ whiteLabelConfig.badge_text || 'PRO' }}</span>
                                 </span>
-                                <span class="text-[10.5px] text-slate-400 font-medium leading-tight mt-0.5 truncate">{{ whiteLabelConfig.tagline || 'Enterprise Web Control Panel' }}</span>
+                                <span class="text-[10px] tracking-tight text-slate-400 font-medium leading-tight mt-0.5 truncate">{{ whiteLabelConfig.tagline || 'Enterprise Web Control Panel' }}</span>
                             </div>
                         </div>
 
