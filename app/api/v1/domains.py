@@ -435,9 +435,140 @@ async def _ensure_domain_resource_columns(db):
         for txt_col in ("php_disable_functions", "php_ini_json", "runtime_config_json"):
             if txt_col not in cols:
                 await db.execute(f"ALTER TABLE domains ADD COLUMN {txt_col} TEXT DEFAULT NULL")
+        if "aliases" not in cols:
+            await db.execute("ALTER TABLE domains ADD COLUMN aliases TEXT DEFAULT ''")
         await db.commit()
     except Exception:
         pass
+
+
+_ALIAS_DOMAIN_RE = re.compile(r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+
+
+def _parse_and_normalize_aliases(raw_input: str, primary_domain: str) -> Tuple[List[str], List[str]]:
+    """Chuẩn hóa danh sách alias domain (lowercase, bỏ scheme/path, loại domain chính & www, phát hiện domain lỗi)."""
+    primary_low = str(primary_domain or "").strip().lower()
+    www_primary = f"www.{primary_low}" if primary_low else ""
+    tokens = re.split(r"[\s,;]+", str(raw_input or "").strip())
+    valid: List[str] = []
+    invalid: List[str] = []
+    seen = set()
+    for tok in tokens:
+        t = tok.strip().lower()
+        if not t:
+            continue
+        t = re.sub(r"^https?://", "", t)
+        t = t.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0].strip().rstrip(".")
+        if not t:
+            continue
+        if t in (primary_low, www_primary):
+            continue
+        if not _ALIAS_DOMAIN_RE.match(t):
+            if t not in invalid:
+                invalid.append(t)
+            continue
+        if t not in seen:
+            seen.add(t)
+            valid.append(t)
+    return valid, invalid
+
+
+def _read_aliases_from_vhost_file(domain_name: str, ws: str) -> List[str]:
+    """Đọc danh sách alias domain hiện có từ file cấu hình vhost OLS/Nginx."""
+    clean_dom = str(domain_name or "").strip().lower()
+    if ws == "ols":
+        conf_path = f"/usr/local/lsws/conf/vhosts/{clean_dom}/vhconf.conf"
+        content = read_file_privileged(conf_path)
+        if not content:
+            return []
+        m = re.search(r"^\s*vhAliases\s+([^\r\n]+)", content, flags=re.MULTILINE)
+        if not m:
+            return []
+        valid, _ = _parse_and_normalize_aliases(m.group(1), clean_dom)
+        return valid
+    conf_path = f"/etc/nginx/conf.d/{clean_dom}.conf"
+    content = read_file_privileged(conf_path)
+    if not content:
+        return []
+    m = re.search(r"^\s*server_name\s+([^;]+);", content, flags=re.MULTILINE)
+    if not m:
+        return []
+    valid, _ = _parse_and_normalize_aliases(m.group(1), clean_dom)
+    return valid
+
+
+def _write_file_privileged(target_path: str, content: str) -> None:
+    """Ghi tệp cấu hình an toàn bằng tệp tạm (fallback sudo mv) và chuẩn hóa chmod 644."""
+    import tempfile
+    norm_content = content.replace("\r\n", "\n").replace("\r", "\n")
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False, prefix="pp_vhost_", suffix=".tmp") as tf:
+        tf.write(norm_content)
+        tmp_path = tf.name
+    try:
+        shutil.move(tmp_path, target_path)
+    except Exception:
+        subprocess.run(["sudo", "mv", "-f", tmp_path, target_path], check=True)
+    try:
+        os.chmod(target_path, 0o644)
+    except Exception:
+        subprocess.run(["sudo", "chmod", "644", target_path], check=False)
+
+
+def _sync_ols_listener_maps(domain_name: str, alias_list: List[str]) -> None:
+    """Cập nhật dòng map của domain trong /usr/local/lsws/conf/httpd_config.conf để OLS route được alias."""
+    httpd_conf = "/usr/local/lsws/conf/httpd_config.conf"
+    content = read_file_privileged(httpd_conf)
+    if not content:
+        return
+    all_hosts = [domain_name, f"www.{domain_name}"] + [a for a in alias_list if a not in (domain_name, f"www.{domain_name}")]
+    map_target = ", ".join(all_hosts)
+    pattern = re.compile(r"^([ \t]*map[ \t]+" + re.escape(domain_name) + r"[ \t]+)[^\r\n]*$", flags=re.MULTILINE)
+    new_content = pattern.sub(rf"\g<1>{map_target}", content)
+    if new_content != content:
+        _write_file_privileged(httpd_conf, new_content)
+
+
+def _sync_domain_aliases_to_webserver(domain_name: str, ws: str, alias_list: List[str]) -> Tuple[bool, str]:
+    """Đồng bộ danh sách alias domain xuống OLS (vhconf.conf + httpd_config.conf) hoặc Nginx (server_name)."""
+    if platform.system() != "Linux":
+        return True, "non-linux"
+    clean_dom = str(domain_name or "").strip().lower()
+    if ws == "ols":
+        conf_path = f"/usr/local/lsws/conf/vhosts/{clean_dom}/vhconf.conf"
+        content = read_file_privileged(conf_path)
+        if not content:
+            return False, f"Không tìm thấy file cấu hình OpenLiteSpeed tại {conf_path}"
+        vh_val = ", ".join([f"www.{clean_dom}"] + [a for a in alias_list if a != f"www.{clean_dom}"])
+        if re.search(r"^[ \t]*vhAliases[ \t]+.*$", content, flags=re.MULTILINE):
+            new_content = re.sub(r"^([ \t]*vhAliases[ \t]+).*$", rf"\g<1>{vh_val}", content, flags=re.MULTILINE)
+        elif re.search(r"^[ \t]*vhDomain[ \t]+.*$", content, flags=re.MULTILINE):
+            new_content = re.sub(r"^([ \t]*vhDomain[ \t]+.*)$", rf"\g<1>\nvhAliases                 {vh_val}", content, flags=re.MULTILINE)
+        elif re.search(r"^[ \t]*docRoot[ \t]+.*$", content, flags=re.MULTILINE):
+            new_content = re.sub(r"^([ \t]*docRoot[ \t]+.*)$", rf"\g<1>\nvhAliases                 {vh_val}", content, flags=re.MULTILINE)
+        else:
+            new_content = f"vhAliases                 {vh_val}\n" + content
+        _write_file_privileged(conf_path, new_content)
+        _sync_ols_listener_maps(clean_dom, alias_list)
+        r = subprocess.run(["sudo", "/usr/local/lsws/bin/lswsctrl", "reload"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False)
+        if r.returncode != 0:
+            subprocess.run(["sudo", "systemctl", "reload", "lsws"], check=False)
+        return True, "ok"
+
+    conf_path = f"/etc/nginx/conf.d/{clean_dom}.conf"
+    old_content = read_file_privileged(conf_path)
+    if not old_content:
+        return False, f"Không tìm thấy file cấu hình Nginx tại {conf_path}"
+    sn_val = " ".join([clean_dom, f"www.{clean_dom}"] + [a for a in alias_list if a not in (clean_dom, f"www.{clean_dom}")])
+    new_content = re.sub(r"^([ \t]*server_name[ \t]+)[^;]+;", rf"\g<1>{sn_val};", old_content, flags=re.MULTILINE)
+    _write_file_privileged(conf_path, new_content)
+    t_res = subprocess.run(["sudo", "nginx", "-t"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False)
+    if t_res.returncode != 0:
+        _write_file_privileged(conf_path, old_content)
+        return False, f"Kiểm tra cú pháp Nginx thất bại: {(t_res.stderr or t_res.stdout).strip()}"
+    r = subprocess.run(["sudo", "systemctl", "reload", "nginx"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False)
+    if r.returncode != 0:
+        subprocess.run(["sudo", "nginx", "-s", "reload"], check=False)
+    return True, "ok"
 
 async def _save_domain_json_col(domain_id: int, col: str, payload: dict):
     """Lưu toàn bộ cấu hình PHP/Runtime của domain vào SQLite DB làm nguồn chuẩn duy nhất."""
@@ -598,6 +729,11 @@ async def list_domains(current_user: dict = Depends(get_current_user)):
         real_disk_mb = 0.0
         if target_disk_path:
             real_disk_mb = await get_path_disk_usage_mb(target_disk_path)
+
+        raw_al = str(d_dict.get("aliases") or "").strip()
+        al_list = [a.strip() for a in raw_al.split(",") if a.strip()]
+        d_dict["aliases"] = ", ".join(al_list)
+        d_dict["alias_list"] = al_list
 
         if d_status == "suspended":
             d_dict["cpu_usage_pct"] = 0.0
@@ -4953,6 +5089,18 @@ async def save_domain_vhost_settings(domain_id: int, req: VHostSettingsUpdateReq
             subprocess.run(["sudo", "systemctl", "reload", "nginx"], check=False)
 
         updated_settings = parse_vhost_content(new_content, ws, clean_domain)
+        if req.aliases is not None:
+            norm_aliases, _ = _parse_and_normalize_aliases(req.aliases, clean_domain)
+            try:
+                db_al = await get_db_connection()
+                await _ensure_domain_resource_columns(db_al)
+                await db_al.execute("UPDATE domains SET aliases = ? WHERE id = ?", (", ".join(norm_aliases), domain_id))
+                await db_al.commit()
+                await db_al.close()
+            except Exception:
+                pass
+            if ws == "ols":
+                _sync_ols_listener_maps(clean_domain, norm_aliases)
         return {
             "status": "success",
             "message": f"Đã lưu và cập nhật cấu hình VirtualHost cho {clean_domain} thành công!",
@@ -5762,6 +5910,163 @@ async def clear_domain_logs(domain_id: int, log_type: str = Query("all"), curren
             except Exception:
                 pass
     return {"status": "success", "message": "Đã dọn dẹp toàn bộ nhật ký log thành công!"}
+
+
+class DomainAliasAddRequest(BaseModel):
+    aliases: str
+
+
+def _can_manage_domain_aliases(current_user: dict, domain: dict) -> bool:
+    if current_user.get("role") == "admin":
+        return True
+    if current_user.get("web_domain_id") and int(current_user.get("web_domain_id")) == int(domain.get("id") or 0):
+        return True
+    uid = current_user.get("id")
+    return uid == domain.get("user_id") or uid == domain.get("parent_id")
+
+
+@router.get("/{domain_id}/aliases")
+async def get_domain_aliases(domain_id: int, current_user: dict = Depends(get_current_user)):
+    """Lấy danh sách Alias Domains của Web Application (tự đồng bộ từ cấu hình vhost nếu DB đang trống)."""
+    db = await get_db_connection()
+    await _ensure_domain_resource_columns(db)
+    try:
+        cur = await db.execute(
+            "SELECT d.*, u.parent_id FROM domains d LEFT JOIN users u ON d.user_id = u.id WHERE d.id = ?",
+            (domain_id,),
+        )
+        row = await cur.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Không tìm thấy website!")
+        domain = dict(row)
+        if not _can_manage_domain_aliases(current_user, domain):
+            raise HTTPException(status_code=403, detail="Bạn không có quyền xem alias domain của website này!")
+
+        clean_domain = str(domain.get("domain_name") or "").strip().lower()
+        ws = str(domain.get("webserver") or detect_running_webserver()).lower()
+        al_list, _ = _parse_and_normalize_aliases(domain.get("aliases") or "", clean_domain)
+        if not al_list and platform.system() == "Linux":
+            al_list = _read_aliases_from_vhost_file(clean_domain, ws)
+            if al_list:
+                await db.execute("UPDATE domains SET aliases = ? WHERE id = ?", (", ".join(al_list), domain_id))
+                await db.commit()
+        return {
+            "status": "ok",
+            "domain_id": domain_id,
+            "domain_name": clean_domain,
+            "aliases": ", ".join(al_list),
+            "alias_list": al_list,
+        }
+    finally:
+        await db.close()
+
+
+@router.post("/{domain_id}/aliases")
+async def add_domain_aliases(domain_id: int, req: DomainAliasAddRequest, current_user: dict = Depends(get_current_user)):
+    """Thêm một hoặc nhiều Alias Domain cho Web Application và đồng bộ cấu hình Nginx / OpenLiteSpeed."""
+    db = await get_db_connection()
+    await _ensure_domain_resource_columns(db)
+    try:
+        cur = await db.execute(
+            "SELECT d.*, u.parent_id FROM domains d LEFT JOIN users u ON d.user_id = u.id WHERE d.id = ?",
+            (domain_id,),
+        )
+        row = await cur.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Không tìm thấy website!")
+        domain = dict(row)
+        if not _can_manage_domain_aliases(current_user, domain):
+            raise HTTPException(status_code=403, detail="Bạn không có quyền quản lý alias domain của website này!")
+        if int(domain.get("is_system") or 0) == 1:
+            raise HTTPException(status_code=400, detail="Không thể thêm alias domain cho ứng dụng hệ thống!")
+
+        clean_domain = str(domain.get("domain_name") or "").strip().lower()
+        ws = str(domain.get("webserver") or detect_running_webserver()).lower()
+
+        new_aliases, invalid_list = _parse_and_normalize_aliases(req.aliases, clean_domain)
+        if invalid_list:
+            raise HTTPException(status_code=400, detail=f"Tên miền phụ không hợp lệ: {', '.join(invalid_list)}")
+        if not new_aliases:
+            raise HTTPException(status_code=400, detail="Vui lòng nhập ít nhất 1 alias domain hợp lệ (khác tên miền chính)!")
+
+        all_cur = await db.execute("SELECT id, domain_name, COALESCE(aliases, '') as aliases FROM domains")
+        all_rows = await all_cur.fetchall()
+        for r in all_rows:
+            r_id = int(r["id"])
+            r_dom = str(r["domain_name"] or "").strip().lower()
+            r_aliases, _ = _parse_and_normalize_aliases(r["aliases"] or "", r_dom)
+            for cand in new_aliases:
+                if cand in (r_dom, f"www.{r_dom}"):
+                    raise HTTPException(status_code=400, detail=f"Tên miền '{cand}' đang là tên miền chính của website {r_dom}!")
+                if r_id != domain_id and cand in r_aliases:
+                    raise HTTPException(status_code=400, detail=f"Alias '{cand}' đã được gắn cho website {r_dom}!")
+
+        existing, _ = _parse_and_normalize_aliases(domain.get("aliases") or "", clean_domain)
+        merged = existing + [a for a in new_aliases if a not in existing]
+        if len(merged) == len(existing):
+            return {
+                "status": "ok",
+                "message": "Các alias domain này đã tồn tại trên website.",
+                "aliases": ", ".join(merged),
+                "alias_list": merged,
+            }
+
+        ok_ws, ws_msg = _sync_domain_aliases_to_webserver(clean_domain, ws, merged)
+        if not ok_ws:
+            raise HTTPException(status_code=400, detail=ws_msg)
+
+        await db.execute("UPDATE domains SET aliases = ? WHERE id = ?", (", ".join(merged), domain_id))
+        await db.commit()
+        return {
+            "status": "ok",
+            "message": f"Đã thêm {len(merged) - len(existing)} alias domain cho {clean_domain}!",
+            "aliases": ", ".join(merged),
+            "alias_list": merged,
+        }
+    finally:
+        await db.close()
+
+
+@router.delete("/{domain_id}/aliases")
+async def delete_domain_alias(domain_id: int, alias: str = Query(...), current_user: dict = Depends(get_current_user)):
+    """Xóa một Alias Domain khỏi Web Application và cập nhật cấu hình Nginx / OpenLiteSpeed."""
+    db = await get_db_connection()
+    await _ensure_domain_resource_columns(db)
+    try:
+        cur = await db.execute(
+            "SELECT d.*, u.parent_id FROM domains d LEFT JOIN users u ON d.user_id = u.id WHERE d.id = ?",
+            (domain_id,),
+        )
+        row = await cur.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Không tìm thấy website!")
+        domain = dict(row)
+        if not _can_manage_domain_aliases(current_user, domain):
+            raise HTTPException(status_code=403, detail="Bạn không có quyền quản lý alias domain của website này!")
+
+        clean_domain = str(domain.get("domain_name") or "").strip().lower()
+        ws = str(domain.get("webserver") or detect_running_webserver()).lower()
+        target = str(alias or "").strip().lower()
+
+        existing, _ = _parse_and_normalize_aliases(domain.get("aliases") or "", clean_domain)
+        if target not in existing:
+            raise HTTPException(status_code=404, detail=f"Không tìm thấy alias '{target}' trên website {clean_domain}!")
+
+        updated = [a for a in existing if a != target]
+        ok_ws, ws_msg = _sync_domain_aliases_to_webserver(clean_domain, ws, updated)
+        if not ok_ws:
+            raise HTTPException(status_code=400, detail=ws_msg)
+
+        await db.execute("UPDATE domains SET aliases = ? WHERE id = ?", (", ".join(updated), domain_id))
+        await db.commit()
+        return {
+            "status": "ok",
+            "message": f"Đã xóa alias '{target}' khỏi {clean_domain}!",
+            "aliases": ", ".join(updated),
+            "alias_list": updated,
+        }
+    finally:
+        await db.close()
 
 
 

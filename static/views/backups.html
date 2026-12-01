@@ -321,14 +321,28 @@
                                         <div v-if="d.speed_upload_mbps > 0 || d.speed_download_mbps > 0" class="text-[10.5px] font-mono text-slate-300">
                                             Tốc độ: <span class="text-emerald-300">↑ {{ d.speed_upload_mbps }} MB/s</span> · <span class="text-sky-300">↓ {{ d.speed_download_mbps }} MB/s</span><span v-if="d.latency_ms > 0" class="text-slate-400"> · {{ d.latency_ms }} ms</span>
                                         </div>
+                                        <div v-if="destTestProgressMap[d.id]" class="pt-1.5 space-y-1">
+                                            <div class="flex items-center justify-between gap-2 text-[10.5px]">
+                                                <div class="flex items-center gap-1.5 min-w-0 text-sky-300">
+                                                    <i data-lucide="activity" class="w-3 h-3 text-sky-400 animate-pulse shrink-0"></i>
+                                                    <span class="truncate">{{ destTestProgressMap[d.id].stage || 'Đang kiểm tra...' }}</span>
+                                                </div>
+                                                <span class="font-mono font-bold text-sky-300 shrink-0">{{ destTestProgressMap[d.id].progress || 0 }}%</span>
+                                            </div>
+                                            <div class="w-full h-1.5 rounded-full bg-canvas border border-default/60 overflow-hidden">
+                                                <div class="h-full rounded-full bg-sky-500 transition-all duration-300"
+                                                    :style="{ width: Math.min(100, Math.max(0, destTestProgressMap[d.id].progress || 0)) + '%' }">
+                                                </div>
+                                            </div>
+                                        </div>
                                     </div>
                                     <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-default">
                                         <span :class="d.status === 'error' ? 'text-rose-400' : 'text-sky-400'" class="text-[10.5px] font-semibold">
                                             ● {{ d.status === 'error' ? 'Lỗi' : 'Sẵn sàng' }}
                                         </span>
                                         <div class="flex flex-wrap items-center gap-2">
-                                            <button @click="testSavedDestination(d)" :disabled="testingSavedDestId === d.id" class="text-sky-400 hover:underline text-[11px] font-medium disabled:opacity-60">
-                                                {{ testingSavedDestId === d.id ? 'Đang test 100MB...' : 'Test' }}
+                                            <button @click="testSavedDestination(d)" :disabled="!!destTestProgressMap[d.id] || testingSavedDestId === d.id" class="text-sky-400 hover:underline text-[11px] font-medium disabled:opacity-60">
+                                                {{ destTestProgressMap[d.id] ? ('Đang test (' + (destTestProgressMap[d.id].progress || 0) + '%)') : 'Test' }}
                                             </button>
                                             <button @click="reindexDestination(d)" class="text-violet-400 hover:underline text-[11px] font-medium" title="Quét & nạp bản backup từ Destination vào Accounts">Reindex</button>
                                             <button @click="openEditDestModal(d)" class="text-amber-300 hover:underline text-[11px] font-medium">Sửa</button>
@@ -1301,6 +1315,21 @@
                                     <b>Chế độ Không nén:</b> Đồng bộ trực tiếp mã nguồn &amp; database sang Destination bằng <code>rsync</code> / <code>rclone</code>, không tạo file nén tạm và không tốn dung lượng tạm trên VPS.
                                 </div>
 
+                                <div v-if="rawDestTestProgress.active" class="p-3 rounded-lg bg-sky-950/30 border border-sky-500/30 space-y-1.5">
+                                    <div class="flex items-center justify-between gap-2 text-[11px]">
+                                        <div class="flex items-center gap-1.5 min-w-0 text-sky-300">
+                                            <i data-lucide="activity" class="w-3.5 h-3.5 text-sky-400 animate-pulse shrink-0"></i>
+                                            <span class="truncate">{{ rawDestTestProgress.stage || 'Đang kiểm tra kết nối...' }}</span>
+                                        </div>
+                                        <span class="font-mono font-bold text-sky-300 shrink-0">{{ rawDestTestProgress.progress || 0 }}%</span>
+                                    </div>
+                                    <div class="w-full h-2 rounded-full bg-canvas border border-default/60 overflow-hidden">
+                                        <div class="h-full rounded-full bg-sky-500 transition-all duration-300"
+                                            :style="{ width: Math.min(100, Math.max(0, rawDestTestProgress.progress || 0)) + '%' }">
+                                        </div>
+                                    </div>
+                                </div>
+
                                 <div v-if="destTestResult" :class="destTestResult.ok ? 'bg-blue-950/40 border-blue-500/40 text-blue-300' : 'bg-rose-950/40 border-rose-500/40 text-rose-300'"
                                     class="p-2.5 rounded-lg border text-[11px]">
                                     {{ destTestResult.message }}
@@ -1308,8 +1337,9 @@
                             </div>
                             <div class="flex items-center justify-between gap-2 p-4 border-t border-default">
                                 <button type="button" @click="testRawDestination" :disabled="testingDest"
-                                    class="px-3.5 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/35 text-sky-300 border border-sky-500/30 font-medium disabled:opacity-60">
-                                    {{ testingDest ? 'Đang test 100MB...' : '🔌 Kiểm Tra Kết Nối' }}
+                                    class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/35 text-sky-300 border border-sky-500/30 font-medium disabled:opacity-60">
+                                    <i data-lucide="plug" class="w-3.5 h-3.5"></i>
+                                    <span>{{ testingDest ? ('Đang test (' + (rawDestTestProgress.progress || 0) + '%)') : 'Kiểm Tra Kết Nối' }}</span>
                                 </button>
                                 <div class="flex items-center gap-2">
                                     <button type="button" @click="showAddDestModal = false" class="px-3.5 py-1.5 rounded-lg bg-surface text-slate-300 font-medium">Hủy</button>

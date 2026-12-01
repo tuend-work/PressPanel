@@ -146,8 +146,15 @@ class BaseBackupProvider:
                 pass
         return round(best, 1) if best is not None else 0.0
 
-    def benchmark_speed(self, sample_bytes: int = 100 * 1024 * 1024) -> Dict[str, Any]:
+    def benchmark_speed(self, sample_bytes: int = 100 * 1024 * 1024, progress_cb: Optional[Any] = None) -> Dict[str, Any]:
         """Đo tốc độ Upload / Download thực tế (MB/s) bằng tệp ngẫu nhiên (mặc định 100 MB) và tự dọn sạch."""
+        def _emit(pct: int, stage: str):
+            if callable(progress_cb):
+                try:
+                    progress_cb(max(0, min(100, int(pct))), stage)
+                except Exception:
+                    pass
+
         sample_bytes = max(1024 * 1024, int(sample_bytes or 100 * 1024 * 1024))
         tmp_dir = tempfile.mkdtemp(prefix="pp_bench_")
         up_path = os.path.join(tmp_dir, "probe_up.bin")
@@ -157,11 +164,15 @@ class BaseBackupProvider:
         try:
             chunk_sz = 4 * 1024 * 1024
             rem = sample_bytes
+            written_gen = 0
+            _emit(18, "Đang tạo tệp mẫu 100 MB...")
             with open(up_path, "wb") as f:
                 while rem > 0:
                     w_sz = min(chunk_sz, rem)
                     f.write(os.urandom(w_sz))
                     rem -= w_sz
+                    written_gen += w_sz
+                    _emit(18 + int((written_gen / sample_bytes) * 8), "Đang tạo tệp mẫu 100 MB...")
             mb = sample_bytes / (1024 * 1024)
 
             self._last_upload_sec = None
@@ -171,19 +182,40 @@ class BaseBackupProvider:
             self._last_raw_download_mbps = 0.0
             self._last_shared_client_id = False
 
+            _emit(26, "Đang kiểm tra tốc độ Upload 100 MB (0%)...")
             t0 = time.monotonic()
-            up_res = self.upload_file(up_path, probe_name, subfolder="", benchmark=True)
+            up_res = self.upload_file(
+                up_path,
+                probe_name,
+                subfolder="",
+                benchmark=True,
+                progress_cb=lambda frac: _emit(
+                    26 + int(max(0.0, min(1.0, float(frac or 0.0))) * 36),
+                    f"Đang kiểm tra tốc độ Upload 100 MB ({int(max(0.0, min(1.0, float(frac or 0.0))) * 100)}%)...",
+                ),
+            )
             wall_up = max(0.001, time.monotonic() - t0)
             up_sec = self._last_upload_sec if getattr(self, "_last_upload_sec", None) else wall_up
             remote_id = str((up_res or {}).get("file_id") or "")
+            _emit(62, "Đang kiểm tra tốc độ Download 100 MB (0%)...")
 
             t1 = time.monotonic()
-            ok_dl = self.download_file(remote_id, dl_path, benchmark=True)
+            ok_dl = self.download_file(
+                remote_id,
+                dl_path,
+                benchmark=True,
+                expected_size=sample_bytes,
+                progress_cb=lambda frac: _emit(
+                    62 + int(max(0.0, min(1.0, float(frac or 0.0))) * 30),
+                    f"Đang kiểm tra tốc độ Download 100 MB ({int(max(0.0, min(1.0, float(frac or 0.0))) * 100)}%)...",
+                ),
+            )
             wall_dl = max(0.001, time.monotonic() - t1)
             dl_sec = self._last_download_sec if getattr(self, "_last_download_sec", None) else wall_dl
             if not ok_dl or not os.path.exists(dl_path) or os.path.getsize(dl_path) <= 0:
                 raise BackupProviderError("Kiểm tra tải xuống (download probe) thất bại!")
 
+            _emit(92, "Đang đo độ trễ & dọn tệp tạm...")
             latency_ms = self.measure_latency_ms()
             rate_limited = bool(getattr(self, "_last_rate_limited", False))
             using_shared = bool(getattr(self, "_last_shared_client_id", False))
@@ -499,6 +531,7 @@ class GoogleDriveProvider(BaseBackupProvider):
                 return {"file_id": result.get("id", ""), "name": remote_name, "size": 0}
 
         result_data: Dict[str, Any] = {}
+        cb = kwargs.get("progress_cb")
         bw_bps = _parse_bwlimit_bytes_per_sec((kwargs.get("cgroup_cfg") or {}).get("rclone_bwlimit") or kwargs.get("bwlimit") or self.config.get("bwlimit") or "")
         t_stream = time.monotonic()
         with open(local_path, "rb") as f:
@@ -526,6 +559,11 @@ class GoogleDriveProvider(BaseBackupProvider):
                         err_txt = e.read().decode("utf-8", errors="ignore")
                         raise BackupProviderError(f"Lỗi upload chunk ({e.code}): {err_txt}")
                 offset += len(chunk)
+                if callable(cb) and file_size > 0:
+                    try:
+                        cb(min(1.0, offset / file_size))
+                    except Exception:
+                        pass
                 if bw_bps > 0:
                     expected_dt = len(chunk) / bw_bps
                     elapsed = time.monotonic() - t_chunk
@@ -547,14 +585,30 @@ class GoogleDriveProvider(BaseBackupProvider):
         req = urllib.request.Request(url, method="GET")
         for k, v in self._auth_headers().items():
             req.add_header(k, v)
+        cb = kwargs.get("progress_cb")
         try:
             with urllib.request.urlopen(req, timeout=600) as resp, open(local_path, "wb") as out:
+                total_sz = int(resp.headers.get("Content-Length") or kwargs.get("expected_size") or 0)
+                written = 0
+                next_report = 4 * 1024 * 1024
                 t_stream = time.monotonic()
                 while True:
                     buf = resp.read(1024 * 1024)
                     if not buf:
                         break
                     out.write(buf)
+                    written += len(buf)
+                    if callable(cb) and total_sz > 0 and written >= next_report:
+                        try:
+                            cb(min(1.0, written / total_sz))
+                        except Exception:
+                            pass
+                        next_report += 4 * 1024 * 1024
+                if callable(cb) and total_sz > 0:
+                    try:
+                        cb(1.0)
+                    except Exception:
+                        pass
                 self._last_download_sec = max(0.001, time.monotonic() - t_stream)
             return True
         except Exception as e:
@@ -702,11 +756,33 @@ class LocalProvider(BaseBackupProvider):
             dest_dir = os.path.join(dest_dir, subfolder.strip("/"))
         self._ensure_dir(dest_dir)
         dest_file = os.path.join(dest_dir, remote_name)
+        cb = kwargs.get("progress_cb")
         if os.path.abspath(local_path) != os.path.abspath(dest_file):
             try:
-                shutil.copy2(local_path, dest_file)
+                if callable(cb):
+                    total_sz = max(1, os.path.getsize(local_path))
+                    copied = 0
+                    with open(local_path, "rb") as src_f, open(dest_file, "wb") as dst_f:
+                        while True:
+                            buf = src_f.read(4 * 1024 * 1024)
+                            if not buf:
+                                break
+                            dst_f.write(buf)
+                            copied += len(buf)
+                            try:
+                                cb(min(1.0, copied / total_sz))
+                            except Exception:
+                                pass
+                    shutil.copystat(local_path, dest_file)
+                else:
+                    shutil.copy2(local_path, dest_file)
             except PermissionError:
                 subprocess.run(["sudo", "cp", "-f", local_path, dest_file], check=True)
+                if callable(cb):
+                    try:
+                        cb(1.0)
+                    except Exception:
+                        pass
         owner = self._home_owner(dest_file)
         if owner:
             subprocess.run(["sudo", "chown", f"{owner}:{owner}", dest_file], check=False)
@@ -721,12 +797,34 @@ class LocalProvider(BaseBackupProvider):
         if not remote_file_id or not os.path.exists(remote_file_id):
             raise BackupProviderError(f"Không tìm thấy tệp sao lưu tại: {remote_file_id}")
         os.makedirs(os.path.dirname(local_path), exist_ok=True)
+        cb = kwargs.get("progress_cb")
         if os.path.abspath(remote_file_id) != os.path.abspath(local_path):
             try:
-                shutil.copy2(remote_file_id, local_path)
+                if callable(cb):
+                    total_sz = max(1, os.path.getsize(remote_file_id))
+                    copied = 0
+                    with open(remote_file_id, "rb") as src_f, open(local_path, "wb") as dst_f:
+                        while True:
+                            buf = src_f.read(4 * 1024 * 1024)
+                            if not buf:
+                                break
+                            dst_f.write(buf)
+                            copied += len(buf)
+                            try:
+                                cb(min(1.0, copied / total_sz))
+                            except Exception:
+                                pass
+                    shutil.copystat(remote_file_id, local_path)
+                else:
+                    shutil.copy2(remote_file_id, local_path)
             except PermissionError:
                 subprocess.run(["sudo", "cp", "-f", remote_file_id, local_path], check=True)
                 subprocess.run(["sudo", "chmod", "644", local_path], check=False)
+                if callable(cb):
+                    try:
+                        cb(1.0)
+                    except Exception:
+                        pass
         return True
 
     def delete_file(self, remote_file_id: str) -> bool:
@@ -1209,6 +1307,35 @@ class RcloneProvider(BaseBackupProvider):
             "transfer_mbps": transfer_mbps,
         }
 
+    def _run_rclone_bench_cmd(self, cmd: List[str], rc_env: Dict[str, str], progress_cb: Optional[Any] = None, timeout: int = 7200) -> Tuple[int, str, str]:
+        if not callable(progress_cb):
+            r = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=rc_env, timeout=timeout)
+            return r.returncode, r.stdout or "", r.stderr or ""
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=rc_env,
+            bufsize=1,
+        )
+        stderr_lines: List[str] = []
+        assert proc.stderr is not None
+        for line in proc.stderr:
+            stderr_lines.append(line)
+            m = re.search(r"Transferred:\s+[^,\n]+,\s+(\d+)%", line)
+            if m:
+                try:
+                    progress_cb(min(1.0, int(m.group(1)) / 100.0))
+                except Exception:
+                    pass
+        stdout_txt = ""
+        if proc.stdout is not None:
+            stdout_txt = proc.stdout.read() or ""
+        rc = proc.wait(timeout=timeout)
+        return rc, stdout_txt, "".join(stderr_lines)
+
     def upload_file(self, local_path: str, remote_name: str, subfolder: str = "", **kwargs) -> Dict[str, Any]:
         if not os.path.exists(local_path):
             raise BackupProviderError(f"Không tìm thấy tệp cục bộ: {local_path}")
@@ -1217,6 +1344,7 @@ class RcloneProvider(BaseBackupProvider):
         bwlimit = _normalize_bwlimit(kwargs.get("bwlimit") or self.config.get("bwlimit") or (cgroup_cfg or {}).get("rclone_bwlimit") or "")
         retries = int(kwargs.get("retries") or (cgroup_cfg or {}).get("rclone_retries") or 3)
         is_bench = bool(kwargs.get("benchmark"))
+        cb = kwargs.get("progress_cb")
 
         tmp_dir = tempfile.mkdtemp(prefix="pp_rcup_")
         try:
@@ -1232,17 +1360,17 @@ class RcloneProvider(BaseBackupProvider):
             if self.storage_type == "gdrive":
                 cmd.extend(["--drive-chunk-size", "128M"])
             if is_bench:
-                cmd.extend(["-vv", "--stats", "100h"])
+                cmd.extend(["-vv", "--stats", "1s" if callable(cb) else "100h"])
             if bwlimit:
                 cmd.append(f"--bwlimit={bwlimit}")
             if cgroup_cfg:
                 cmd = build_cgroup_cmd(cmd, cgroup_cfg)
             rc_env = {**os.environ, "RCLONE_ASK_PASSWORD": "false"}
-            r = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=rc_env, timeout=7200)
-            if r.returncode != 0:
-                raise BackupProviderError(f"Rclone upload thất bại: {(r.stderr or r.stdout).strip()}")
+            rc, out_txt, err_txt = self._run_rclone_bench_cmd(cmd, rc_env, progress_cb=cb if is_bench else None)
+            if rc != 0:
+                raise BackupProviderError(f"Rclone upload thất bại: {(err_txt or out_txt).strip()}")
             if is_bench:
-                info = self._parse_rclone_bench_stderr(r.stderr)
+                info = self._parse_rclone_bench_stderr(err_txt)
                 self._last_rate_limited = bool(getattr(self, "_last_rate_limited", False) or info["rate_limited"])
                 self._last_shared_client_id = bool(getattr(self, "_last_shared_client_id", False) or info["shared_client"])
                 if info["transfer_mbps"] > 0:
@@ -1260,6 +1388,7 @@ class RcloneProvider(BaseBackupProvider):
         cgroup_cfg = kwargs.get("cgroup_cfg")
         bwlimit = _normalize_bwlimit(kwargs.get("bwlimit") or self.config.get("bwlimit") or (cgroup_cfg or {}).get("rclone_bwlimit") or "")
         is_bench = bool(kwargs.get("benchmark"))
+        cb = kwargs.get("progress_cb")
         tmp_dir = tempfile.mkdtemp(prefix="pp_rcdl_")
         try:
             conf_path, base_target = self._build_remote_spec(tmp_dir)
@@ -1267,17 +1396,17 @@ class RcloneProvider(BaseBackupProvider):
             remote_full = f"{base_target}/{rel}" if not base_target.endswith(":") else f"{base_target}{rel}"
             cmd = [self.rclone_bin, "--config", conf_path, "copyto", remote_full, local_path]
             if is_bench:
-                cmd.extend(["-vv", "--stats", "100h"])
+                cmd.extend(["-vv", "--stats", "1s" if callable(cb) else "100h"])
             if bwlimit:
                 cmd.append(f"--bwlimit={bwlimit}")
             if cgroup_cfg:
                 cmd = build_cgroup_cmd(cmd, cgroup_cfg)
             rc_env = {**os.environ, "RCLONE_ASK_PASSWORD": "false"}
-            r = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=rc_env, timeout=7200)
-            if r.returncode != 0:
-                raise BackupProviderError(f"Rclone download thất bại: {(r.stderr or r.stdout).strip()}")
+            rc, out_txt, err_txt = self._run_rclone_bench_cmd(cmd, rc_env, progress_cb=cb if is_bench else None)
+            if rc != 0:
+                raise BackupProviderError(f"Rclone download thất bại: {(err_txt or out_txt).strip()}")
             if is_bench:
-                info = self._parse_rclone_bench_stderr(r.stderr)
+                info = self._parse_rclone_bench_stderr(err_txt)
                 self._last_rate_limited = bool(getattr(self, "_last_rate_limited", False) or info["rate_limited"])
                 self._last_shared_client_id = bool(getattr(self, "_last_shared_client_id", False) or info["shared_client"])
                 if info["transfer_mbps"] > 0:
@@ -1718,6 +1847,12 @@ class RsyncSSHProvider(BaseBackupProvider):
         mk = self._run_ssh(f"mkdir -p {shlex.quote(remote_dir)}", timeout=30)
         if mk.returncode != 0:
             raise BackupProviderError(f"Không tạo được thư mục đích {remote_dir}: {(mk.stderr or mk.stdout).strip()[:300]}")
+        cb = kwargs.get("progress_cb")
+        if callable(cb):
+            try:
+                cb(0.1)
+            except Exception:
+                pass
         r = self._run_rsync(
             local_path,
             f"{user}@{host}:{remote_full}",
@@ -1726,6 +1861,11 @@ class RsyncSSHProvider(BaseBackupProvider):
         )
         if r.returncode != 0:
             raise BackupProviderError(f"Rsync/SSH upload thất bại: {(r.stderr or r.stdout).strip()[:400]}")
+        if callable(cb):
+            try:
+                cb(1.0)
+            except Exception:
+                pass
         rel_id = f"{subfolder.strip('/')}/{remote_name}" if subfolder and subfolder.strip("/") else remote_name
         return {
             "file_id": rel_id,
@@ -1775,6 +1915,12 @@ class RsyncSSHProvider(BaseBackupProvider):
         host, _, user, _, _ = self._conn_params()
         os.makedirs(os.path.dirname(os.path.abspath(local_path)), exist_ok=True)
         remote_full = self._join_remote(remote_file_id)
+        cb = kwargs.get("progress_cb")
+        if callable(cb):
+            try:
+                cb(0.1)
+            except Exception:
+                pass
         r = self._run_rsync(
             f"{user}@{host}:{remote_full}",
             local_path,
@@ -1783,6 +1929,11 @@ class RsyncSSHProvider(BaseBackupProvider):
         )
         if r.returncode != 0:
             raise BackupProviderError(f"Rsync/SSH tải tệp thất bại: {(r.stderr or r.stdout).strip()[:400]}")
+        if callable(cb):
+            try:
+                cb(1.0)
+            except Exception:
+                pass
         return os.path.exists(local_path)
 
     def download_directory(self, remote_rel_dir: str, local_dir: str, selected_paths: Optional[List[str]] = None, **kwargs) -> bool:

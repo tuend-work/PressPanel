@@ -1758,6 +1758,268 @@ async def test_raw_destination(req: DestinationCreateReq, current_user: dict = D
         raise HTTPException(status_code=500, detail=f"Lỗi kiểm tra kết nối: {e}")
 
 
+_DEST_TEST_JOBS: Dict[str, Dict[str, Any]] = {}
+
+
+def _prune_dest_test_jobs() -> None:
+    now = time.time()
+    stale = [k for k, v in _DEST_TEST_JOBS.items() if now - float(v.get("created_at") or 0) > 900]
+    for k in stale:
+        _DEST_TEST_JOBS.pop(k, None)
+
+
+def _format_bench_message(res: Dict[str, Any], bench: Optional[Dict[str, Any]], latency_ms: float, cfg: Optional[Dict[str, Any]] = None) -> None:
+    quota_suffix = ""
+    if cfg:
+        if float(cfg.get("quota_limit_gb") or 0) > 0:
+            quota_suffix = f" | Dung lượng: {cfg['quota_used_gb']}/{cfg['quota_limit_gb']} GB (Còn {cfg['quota_free_gb']} GB)"
+        elif float(cfg.get("quota_used_gb") or 0) > 0:
+            quota_suffix = f" | Đã dùng: {cfg['quota_used_gb']} GB"
+    if bench is not None:
+        up_m = float(bench.get("upload_mbps") or 0)
+        dl_m = float(bench.get("download_mbps") or 0)
+        lat = float(bench.get("latency_ms") or latency_ms or 0)
+        rl = bool(bench.get("rate_limited"))
+        warn = bench.get("warning") or ""
+        res["upload_mbps"] = up_m
+        res["download_mbps"] = dl_m
+        res["latency_ms"] = lat
+        res["rate_limited"] = rl
+        res["using_shared_client_id"] = bool(bench.get("using_shared_client_id"))
+        res["warning"] = warn
+        warn_suffix = f" | {warn}" if warn else ""
+        res["message"] = f"{res.get('message', 'Kết nối thành công!')}{quota_suffix} | Tốc độ (100MB): ↑ {up_m} MB/s · ↓ {dl_m} MB/s · Ping {lat} ms{warn_suffix}"
+    else:
+        res["upload_mbps"] = 0
+        res["download_mbps"] = 0
+        res["latency_ms"] = latency_ms
+        res["message"] = f"{res.get('message', 'Kết nối thành công!')}{quota_suffix} | Ping {latency_ms} ms (chưa đo được băng thông 100MB)"
+
+
+async def _run_raw_test_job(job_id: str, stype: str, cfg: Dict[str, Any]) -> None:
+    job = _DEST_TEST_JOBS.get(job_id)
+    if not job:
+        return
+    try:
+        provider = get_provider(stype, cfg)
+        loop = asyncio.get_event_loop()
+        job["progress"] = 5
+        job["stage"] = "Đang xác thực kết nối & đo dung lượng..."
+        res = await loop.run_in_executor(None, provider.test_connection)
+        job["progress"] = 15
+        job["stage"] = "Đang đo độ trễ mạng (Ping)..."
+        latency_ms = await loop.run_in_executor(None, provider.measure_latency_ms)
+
+        def _on_progress(pct: int, stage: str) -> None:
+            j = _DEST_TEST_JOBS.get(job_id)
+            if j and j.get("state") == "running":
+                j["progress"] = max(18, min(95, int(pct)))
+                if stage:
+                    j["stage"] = stage
+
+        bench: Optional[Dict[str, Any]] = None
+        try:
+            bench = await loop.run_in_executor(
+                None, lambda p=provider: p.benchmark_speed(100 * 1024 * 1024, progress_cb=_on_progress)
+            )
+        except Exception:
+            bench = None
+
+        _format_bench_message(res, bench, latency_ms)
+        job["progress"] = 100
+        job["stage"] = "Hoàn tất kiểm tra!"
+        job["result"] = res
+        job["state"] = "done"
+    except Exception as e:
+        job["state"] = "error"
+        job["error"] = str(e)
+        job["stage"] = "Kiểm tra thất bại"
+
+
+async def _run_saved_test_job(job_id: str, dest_id: int, storage_type: str, cfg: Dict[str, Any]) -> None:
+    job = _DEST_TEST_JOBS.get(job_id)
+    if not job:
+        return
+    now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        provider = get_provider(storage_type, cfg)
+        loop = asyncio.get_event_loop()
+        job["progress"] = 5
+        job["stage"] = "Đang xác thực kết nối & đo dung lượng..."
+        res = await loop.run_in_executor(None, provider.test_connection)
+        job["progress"] = 15
+        job["stage"] = "Đang đo độ trễ mạng (Ping)..."
+        latency_ms = await loop.run_in_executor(None, provider.measure_latency_ms)
+
+        def _on_progress(pct: int, stage: str) -> None:
+            j = _DEST_TEST_JOBS.get(job_id)
+            if j and j.get("state") == "running":
+                j["progress"] = max(18, min(95, int(pct)))
+                if stage:
+                    j["stage"] = stage
+
+        bench: Optional[Dict[str, Any]] = None
+        try:
+            bench = await loop.run_in_executor(
+                None, lambda p=provider: p.benchmark_speed(100 * 1024 * 1024, progress_cb=_on_progress)
+            )
+        except Exception:
+            bench = None
+
+        job["progress"] = 96
+        job["stage"] = "Đang lưu kết quả..."
+        up_m = float((bench or {}).get("upload_mbps") or 0)
+        dl_m = float((bench or {}).get("download_mbps") or 0)
+        lat_val = float((bench or {}).get("latency_ms") or latency_ms or 0)
+        cfg["account_email"] = res.get("account_email", cfg.get("account_email", ""))
+        cfg["quota_used_gb"] = res.get("quota_used_gb", cfg.get("quota_used_gb", 0))
+        cfg["quota_limit_gb"] = res.get("quota_limit_gb", cfg.get("quota_limit_gb", 0))
+        cfg["quota_free_gb"] = res.get("quota_free_gb", cfg.get("quota_free_gb", 0))
+        cfg["quota_updated_at"] = now_str
+
+        db = await get_db_connection()
+        try:
+            await db.execute(
+                """
+                UPDATE backup_destinations
+                SET config_json = ?, status = 'active', last_tested_at = ?,
+                    speed_upload_mbps = CASE WHEN ? > 0 THEN ? ELSE speed_upload_mbps END,
+                    speed_download_mbps = CASE WHEN ? > 0 THEN ? ELSE speed_download_mbps END,
+                    latency_ms = ?, speed_tested_at = ?
+                WHERE id = ?
+                """,
+                (json.dumps(cfg, ensure_ascii=False), now_str, up_m, up_m, dl_m, dl_m, lat_val, now_str, dest_id),
+            )
+            await db.commit()
+        finally:
+            await db.close()
+
+        _format_bench_message(res, bench, lat_val, cfg=cfg)
+        job["progress"] = 100
+        job["stage"] = "Hoàn tất kiểm tra!"
+        job["result"] = res
+        job["state"] = "done"
+    except Exception as e:
+        try:
+            db_err = await get_db_connection()
+            try:
+                await db_err.execute(
+                    "UPDATE backup_destinations SET status = 'error', last_tested_at = ? WHERE id = ?",
+                    (now_str, dest_id),
+                )
+                await db_err.commit()
+            finally:
+                await db_err.close()
+        except Exception:
+            pass
+        job["state"] = "error"
+        job["error"] = str(e)
+        job["stage"] = "Kiểm tra thất bại"
+
+
+@router.post("/destinations/test-raw-async")
+async def test_raw_destination_async(req: DestinationCreateReq, current_user: dict = Depends(get_current_user)):
+    """Khởi chạy kiểm tra kết nối Destination theo tác vụ nền để theo dõi tiến trình."""
+    _prune_dest_test_jobs()
+    is_admin, _, owner_dom_id = _get_owner_scope(current_user)
+    existing_cfg = None
+    is_default_dest = False
+    if req.dest_id:
+        db = await get_db_connection()
+        try:
+            c = await db.execute(
+                "SELECT COALESCE(user_id, 0) as user_id, COALESCE(domain_id, 0) as domain_id, config_json, COALESCE(is_default, 0) as is_default FROM backup_destinations WHERE id = ?",
+                (int(req.dest_id),),
+            )
+            row = await c.fetchone()
+            if row:
+                if not _is_owned_by_scope(row["user_id"], row["domain_id"], current_user):
+                    raise HTTPException(status_code=403, detail="Bạn không có quyền kiểm tra Destination này!")
+                if int(row["is_default"] or 0) == 1:
+                    is_default_dest = True
+                    req.storage_type = "local"
+                    if not is_admin and owner_dom_id > 0:
+                        req.local_path = _resolve_web_user_local_backup_path(current_user)
+                try:
+                    existing_cfg = json.loads(row["config_json"] or "{}")
+                except Exception:
+                    existing_cfg = {}
+        finally:
+            await db.close()
+
+    stype = (req.storage_type or "gdrive").lower().strip()
+    if not is_admin and stype == "local" and not (owner_dom_id > 0 and is_default_dest):
+        raise HTTPException(status_code=403, detail="Người dùng chỉ được tạo Destination lưu trữ từ xa!")
+    if not is_admin:
+        req.keep_local = False
+    cfg = _build_dest_config(req, existing_cfg=existing_cfg)
+    job_id = uuid.uuid4().hex
+    _DEST_TEST_JOBS[job_id] = {
+        "state": "running",
+        "progress": 5,
+        "stage": "Đang kết nối & xác thực...",
+        "result": None,
+        "error": None,
+        "created_at": time.time(),
+        "owner_uid": current_user["id"],
+    }
+    asyncio.create_task(_run_raw_test_job(job_id, stype, cfg))
+    return {"status": "ok", "job_id": job_id}
+
+
+@router.post("/destinations/{dest_id}/test-async")
+async def test_saved_destination_async(dest_id: int, current_user: dict = Depends(get_current_user)):
+    """Khởi chạy kiểm tra Destination đã lưu theo tác vụ nền để hiển thị thanh tiến trình."""
+    _prune_dest_test_jobs()
+    db = await get_db_connection()
+    await ensure_backup_schema(db)
+    try:
+        c = await db.execute(
+            "SELECT id, name, storage_type, config_json, COALESCE(user_id, 0) as user_id, COALESCE(domain_id, 0) as domain_id FROM backup_destinations WHERE id = ?",
+            (dest_id,),
+        )
+        row = await c.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Không tìm thấy Destination!")
+        if not _is_owned_by_scope(row["user_id"], row["domain_id"], current_user):
+            raise HTTPException(status_code=403, detail="Bạn không có quyền kiểm tra điểm lưu trữ này!")
+        cfg = json.loads(row["config_json"] or "{}")
+        storage_type = row["storage_type"]
+    finally:
+        await db.close()
+
+    job_id = uuid.uuid4().hex
+    _DEST_TEST_JOBS[job_id] = {
+        "state": "running",
+        "progress": 5,
+        "stage": "Đang kết nối & xác thực...",
+        "result": None,
+        "error": None,
+        "created_at": time.time(),
+        "owner_uid": current_user["id"],
+    }
+    asyncio.create_task(_run_saved_test_job(job_id, dest_id, storage_type, cfg))
+    return {"status": "ok", "job_id": job_id}
+
+
+@router.get("/destinations/test-job/{job_id}")
+async def get_destination_test_job(job_id: str, current_user: dict = Depends(get_current_user)):
+    """Lấy trạng thái và tiến trình % của tác vụ kiểm tra Destination."""
+    job = _DEST_TEST_JOBS.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tiến trình kiểm tra hoặc đã hết hạn!")
+    if current_user.get("role") != "admin" and job.get("owner_uid") != current_user.get("id"):
+        raise HTTPException(status_code=403, detail="Bạn không có quyền xem tiến trình này!")
+    return {
+        "status": "ok",
+        "state": job.get("state"),
+        "progress": int(job.get("progress") or 0),
+        "stage": job.get("stage") or "",
+        "result": job.get("result"),
+        "error": job.get("error"),
+    }
+
+
 @router.post("/destinations")
 async def add_destination(req: DestinationCreateReq, current_user: dict = Depends(get_current_user)):
     """Thêm điểm lưu trữ Backup mới (Local / Google Drive / S3 / R2 / FTP / SFTP...)."""
