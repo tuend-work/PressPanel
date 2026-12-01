@@ -1,7 +1,21 @@
 /* ==========================================================================
    PressPanel Design System — Core Component & Utility Styles
-   Version: 0.8.0
+   Version: 0.11.8
    ========================================================================== */
+
+@font-face {
+    font-family: 'Black Ops One Local';
+    src: url('/static/fonts/BlackOpsOne-Regular.ttf') format('truetype');
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+}
+
+.brand-wordmark {
+    font-family: 'Black Ops One', 'Black Ops One Local', cursive, sans-serif;
+    font-weight: 400 !important;
+    letter-spacing: 0.025em;
+}
 
 html {
     font-size: 14.4px;

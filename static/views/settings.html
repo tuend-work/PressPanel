@@ -671,8 +671,8 @@
                             <span v-else class="flex items-center justify-center"><i data-lucide="cloud" class="w-4 h-4"></i></span>
                         </div>
                         <div class="flex flex-col min-w-0">
-                            <span class="text-sm font-bold text-white leading-tight flex items-center gap-1.5 truncate">
-                                <span class="truncate">{{ whiteLabelForm.brand_name || 'PressPanel' }}</span>
+                            <span class="text-sm text-white leading-tight flex items-center gap-1.5 truncate">
+                                <span class="brand-wordmark text-[15px] truncate">{{ whiteLabelForm.brand_name || 'PressPanel' }}</span>
                                 <span v-if="whiteLabelForm.show_pro_badge !== false" class="text-[9px] font-mono px-1.5 py-0.5 rounded border font-bold uppercase"
                                     :style="{ color: whiteLabelForm.primary_color || '#3b82f6', borderColor: (whiteLabelForm.primary_color || '#3b82f6') + '55', backgroundColor: (whiteLabelForm.primary_color || '#3b82f6') + '18' }">
                                     {{ whiteLabelForm.badge_text || 'PRO' }}
