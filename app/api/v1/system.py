@@ -3,6 +3,7 @@ import shutil
 import platform
 import time
 import signal
+import socket
 import asyncio
 import re
 import subprocess
@@ -3626,23 +3627,21 @@ async def configure_auto_presspanel_domain(payload: dict = None, current_user: d
     if current_user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Administrator privileges required")
 
-    import httpx
+    import urllib.request
     payload = payload or {}
 
-    # Detect server public IPv4
-    ext_ip = ""
-    try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
-            for svc in ("https://api.ipify.org", "https://ifconfig.me"):
-                try:
-                    r = await client.get(svc)
-                    if r.status_code == 200 and re.match(r"^\d+\.\d+\.\d+\.\d+$", r.text.strip()):
-                        ext_ip = r.text.strip()
-                        break
-                except Exception:
-                    continue
-    except Exception:
-        pass
+    def _http_get_ip() -> str:
+        for svc in ("https://api.ipify.org", "https://ifconfig.me"):
+            try:
+                with urllib.request.urlopen(svc, timeout=5) as r:
+                    txt = r.read().decode().strip()
+                    if r.status == 200 and re.match(r"^\d+\.\d+\.\d+\.\d+$", txt):
+                        return txt
+            except Exception:
+                continue
+        return ""
+
+    ext_ip = await asyncio.to_thread(_http_get_ip)
 
     if not ext_ip:
         try:
@@ -3678,24 +3677,31 @@ async def configure_auto_presspanel_domain(payload: dict = None, current_user: d
         await db.close()
 
     # Sync Cloudflare DNS via presspanel.org DNS Broker
-    cf_status = "pending"
-    cf_detail = ""
-    try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            cf_resp = await client.post(
-                "https://presspanel.org/api/dns/register.php",
-                json={"ip": ext_ip, "domain": auto_domain},
-            )
-            cf_json = cf_resp.json() if cf_resp.headers.get("content-type", "").startswith("application/json") else {}
-            if cf_resp.status_code == 200 and cf_json.get("status") == "ok":
-                cf_status = "synced"
-                cf_detail = f"Cloudflare A record synced: {auto_domain} -> {ext_ip}"
-            else:
-                cf_status = cf_json.get("status", "warning")
-                cf_detail = cf_json.get("detail", f"Broker HTTP {cf_resp.status_code}")
-    except Exception as ex:
-        cf_status = "warning"
-        cf_detail = str(ex)
+    def _post_cf_broker():
+        req_obj = urllib.request.Request(
+            "https://presspanel.org/api/dns/register.php",
+            data=_json.dumps({"ip": ext_ip, "domain": auto_domain}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req_obj, timeout=10) as resp:
+                return resp.status, _json.loads(resp.read().decode())
+        except urllib.error.HTTPError as he:
+            try:
+                return he.code, _json.loads(he.read().decode())
+            except Exception:
+                return he.code, {"detail": str(he)}
+        except Exception as ex:
+            return 0, {"detail": str(ex)}
+
+    cf_code, cf_json = await asyncio.to_thread(_post_cf_broker)
+    if cf_code == 200 and isinstance(cf_json, dict) and cf_json.get("status") == "ok":
+        cf_status = "synced"
+        cf_detail = f"Cloudflare A record synced: {auto_domain} -> {ext_ip}"
+    else:
+        cf_status = (cf_json.get("status") if isinstance(cf_json, dict) else "warning") or "warning"
+        cf_detail = (cf_json.get("detail") if isinstance(cf_json, dict) else f"Broker HTTP {cf_code}") or f"Broker HTTP {cf_code}"
 
     if platform.system() == "Linux" and os.path.isfile("/opt/presspanel/scripts/panel_proxy.sh"):
         subprocess.run(["sudo", "/bin/bash", "/opt/presspanel/scripts/panel_proxy.sh", "sync"], check=False)
