@@ -899,32 +899,50 @@ class RcloneProvider(BaseBackupProvider):
             cmd = [self.rclone_bin, "--config", conf_path] + args
             if cgroup_cfg:
                 cmd = build_cgroup_cmd(cmd, cgroup_cfg)
-            return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=timeout)
+            rc_env = {**os.environ, "RCLONE_ASK_PASSWORD": "false"}
+            return subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=rc_env, timeout=timeout)
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
     def test_connection(self) -> Dict[str, Any]:
         tmp_dir = tempfile.mkdtemp(prefix="pp_rctest_")
+        target = self.storage_type.upper()
         try:
             conf_path, target = self._build_remote_spec(tmp_dir)
+            fast_flags = [
+                "--retries", "1",
+                "--low-level-retries", "1",
+                "--retries-sleep", "1s",
+                "--contimeout", "10s",
+                "--timeout", "15s",
+            ]
+            rc_env = {**os.environ, "RCLONE_ASK_PASSWORD": "false"}
             r = subprocess.run(
-                [self.rclone_bin, "--config", conf_path, "lsd", target, "--max-depth", "1", "--contimeout", "10s"],
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=25
+                [self.rclone_bin, "--config", conf_path, "lsd", target, "--max-depth", "1", *fast_flags],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=rc_env, timeout=30
             )
             if r.returncode != 0:
-                # Fallback: thử mkdir rồi lsd nếu thư mục gốc chưa tồn tại
+                # Fallback: thử mkdir nếu thư mục gốc chưa tồn tại
                 r2 = subprocess.run(
-                    [self.rclone_bin, "--config", conf_path, "mkdir", target],
-                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=20
+                    [self.rclone_bin, "--config", conf_path, "mkdir", target, *fast_flags],
+                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=rc_env, timeout=30
                 )
                 if r2.returncode != 0:
-                    err_msg = (r.stderr or r2.stderr or "Không rõ lỗi").strip()
+                    err_msg = (r2.stderr or r.stderr or "Không rõ lỗi").strip()[:500]
                     raise BackupProviderError(f"Kết nối {self.storage_type.upper()} thất bại: {err_msg}")
             return {
                 "status": "ok",
                 "target": target,
                 "message": f"Kết nối {self.storage_type.upper()} qua Rclone thành công ({target})!",
             }
+        except subprocess.TimeoutExpired as te:
+            stderr_hint = ""
+            if getattr(te, "stderr", None):
+                raw_e = te.stderr.decode(errors="ignore") if isinstance(te.stderr, bytes) else str(te.stderr)
+                stderr_hint = f" ({raw_e.strip()[:250]})" if raw_e.strip() else ""
+            raise BackupProviderError(
+                f"Quá thời gian kết nối tới {self.storage_type.upper()} ({target}) — kiểm tra lại Host/URL, Port, Firewall hoặc Token/Mật khẩu!{stderr_hint}"
+            )
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
 

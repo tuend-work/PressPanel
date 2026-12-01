@@ -1538,6 +1538,10 @@ def _build_dest_config(req: DestinationCreateReq, existing_cfg: Optional[Dict[st
             "rclone_extra_config": (req.rclone_extra_config or ex.get("rclone_extra_config") or "").strip(),
             "keep_local": bool(req.keep_local),
         }
+        if stype == "webdav" and not cfg_out["endpoint"]:
+            raise HTTPException(status_code=400, detail="Vui lòng nhập WebDAV URL (Endpoint)!")
+        if stype in ("onedrive", "dropbox") and not cfg_out["rclone_token_json"]:
+            raise HTTPException(status_code=400, detail=f"Vui lòng nhập Rclone OAuth Token JSON cho {stype.upper()}!")
 
     if cfg_out is None:
         raise HTTPException(status_code=400, detail=f"Destination '{stype}' chưa được hỗ trợ!")
@@ -1678,11 +1682,17 @@ async def test_raw_destination(req: DestinationCreateReq, current_user: dict = D
         res = await loop.run_in_executor(None, provider.test_connection)
         latency_ms = round((time.monotonic() - t_lat0) * 1000.0, 1)
         sample_b = (4 * 1024 * 1024) if stype == "local" else (1024 * 1024)
-        bench = await loop.run_in_executor(None, lambda p=provider, sb=sample_b: p.benchmark_speed(sb))
-        res["upload_mbps"] = bench["upload_mbps"]
-        res["download_mbps"] = bench["download_mbps"]
-        res["latency_ms"] = latency_ms
-        res["message"] = f"{res.get('message', 'Kết nối thành công!')} | Tốc độ: ↑ {bench['upload_mbps']} MB/s · ↓ {bench['download_mbps']} MB/s · Ping {latency_ms} ms"
+        try:
+            bench = await loop.run_in_executor(None, lambda p=provider, sb=sample_b: p.benchmark_speed(sb))
+            res["upload_mbps"] = bench["upload_mbps"]
+            res["download_mbps"] = bench["download_mbps"]
+            res["latency_ms"] = latency_ms
+            res["message"] = f"{res.get('message', 'Kết nối thành công!')} | Tốc độ: ↑ {bench['upload_mbps']} MB/s · ↓ {bench['download_mbps']} MB/s · Ping {latency_ms} ms"
+        except Exception:
+            res["upload_mbps"] = 0
+            res["download_mbps"] = 0
+            res["latency_ms"] = latency_ms
+            res["message"] = f"{res.get('message', 'Kết nối thành công!')} | Ping {latency_ms} ms (chưa đo được băng thông)"
         return res
     except BackupProviderError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -1756,7 +1766,15 @@ async def test_saved_destination(dest_id: int, current_user: dict = Depends(get_
             res = await loop.run_in_executor(None, provider.test_connection)
             latency_ms = round((time.monotonic() - t_lat0) * 1000.0, 1)
             sample_b = (4 * 1024 * 1024) if (row["storage_type"] or "").lower() == "local" else (1024 * 1024)
-            bench = await loop.run_in_executor(None, lambda p=provider, sb=sample_b: p.benchmark_speed(sb))
+            up_m, dl_m = 0.0, 0.0
+            bench_ok = False
+            try:
+                bench = await loop.run_in_executor(None, lambda p=provider, sb=sample_b: p.benchmark_speed(sb))
+                up_m = float(bench.get("upload_mbps") or 0)
+                dl_m = float(bench.get("download_mbps") or 0)
+                bench_ok = True
+            except Exception:
+                pass
             cfg["account_email"] = res.get("account_email", cfg.get("account_email", ""))
             cfg["quota_used_gb"] = res.get("quota_used_gb", 0)
             cfg["quota_limit_gb"] = res.get("quota_limit_gb", 0)
@@ -1764,16 +1782,21 @@ async def test_saved_destination(dest_id: int, current_user: dict = Depends(get_
                 """
                 UPDATE backup_destinations
                 SET config_json = ?, status = 'active', last_tested_at = ?,
-                    speed_upload_mbps = ?, speed_download_mbps = ?, latency_ms = ?, speed_tested_at = ?
+                    speed_upload_mbps = CASE WHEN ? > 0 THEN ? ELSE speed_upload_mbps END,
+                    speed_download_mbps = CASE WHEN ? > 0 THEN ? ELSE speed_download_mbps END,
+                    latency_ms = ?, speed_tested_at = ?
                 WHERE id = ?
                 """,
-                (json.dumps(cfg, ensure_ascii=False), now_str, bench["upload_mbps"], bench["download_mbps"], latency_ms, now_str, dest_id),
+                (json.dumps(cfg, ensure_ascii=False), now_str, up_m, up_m, dl_m, dl_m, latency_ms, now_str, dest_id),
             )
             await db.commit()
-            res["upload_mbps"] = bench["upload_mbps"]
-            res["download_mbps"] = bench["download_mbps"]
+            res["upload_mbps"] = up_m
+            res["download_mbps"] = dl_m
             res["latency_ms"] = latency_ms
-            res["message"] = f"{res.get('message', 'Kết nối thành công!')} | Tốc độ: ↑ {bench['upload_mbps']} MB/s · ↓ {bench['download_mbps']} MB/s · Ping {latency_ms} ms"
+            if bench_ok:
+                res["message"] = f"{res.get('message', 'Kết nối thành công!')} | Tốc độ: ↑ {up_m} MB/s · ↓ {dl_m} MB/s · Ping {latency_ms} ms"
+            else:
+                res["message"] = f"{res.get('message', 'Kết nối thành công!')} | Ping {latency_ms} ms (chưa đo được băng thông)"
             return res
         except Exception as e:
             await db.execute(
