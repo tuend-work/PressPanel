@@ -82,7 +82,7 @@
     </script>
     <!-- Design Tokens & Core Component Styles -->
     <link rel="stylesheet" href="/static/css/tokens.css?v=0.10.18">
-    <link rel="stylesheet" href="/static/css/components.css?v=0.11.8">
+    <link rel="stylesheet" href="/static/css/components.css?v=0.11.11">
     <!-- Vue 3 CDN (Chạy trực tiếp không cần build npm) -->
     <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
     <!-- Lucide Icons -->
@@ -119,14 +119,74 @@
     </script>
     <style>
         [v-cloak] { display: none !important; }
+        #pp-boot-splash { position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center; }
+        #pp-boot-splash-bg { position: absolute; inset: 0; background: #0a111c; }
+        html.light #pp-boot-splash-bg { background: #f8fafc; }
+        #pp-splash-stage { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; }
+        #pp-splash-brand { display: flex; align-items: center; gap: 8px; transform: translate3d(0, 0, 0) scale(1.85); transform-origin: center center; }
+        #pp-splash-logo-box { width: 34px; height: 34px; border-radius: 8px; overflow: hidden; flex-shrink: 0; }
+        #pp-splash-logo-img { width: 100%; height: 100%; object-fit: cover; display: block; }
     </style>
 </head>
 <body class="min-h-screen custom-scrollbar antialiased transition-colors duration-200">
+    <!-- Pre-Vue Boot Splash Screen (0ms render, FLIP glides into live brand target) -->
+    <div id="pp-boot-splash" aria-hidden="true">
+        <div id="pp-boot-splash-bg"></div>
+        <div id="pp-splash-stage">
+            <div id="pp-splash-brand">
+                <div id="pp-splash-logo-box">
+                    <img id="pp-splash-logo-img" src="/static/img/logo.png" alt="PressPanel">
+                </div>
+                <div id="pp-splash-text">
+                    <div id="pp-splash-title-row">
+                        <span id="pp-splash-name">PressPanel</span>
+                        <span id="pp-splash-badge">PRO</span>
+                    </div>
+                    <span id="pp-splash-tagline">Enterprise Web Control Panel</span>
+                </div>
+            </div>
+            <div id="pp-splash-bar">
+                <div id="pp-splash-bar-fill"></div>
+            </div>
+        </div>
+    </div>
+    <script>
+        (function() {
+            window.__ppBootStart = (window.performance && performance.now) ? performance.now() : Date.now();
+            try {
+                var raw = localStorage.getItem('pp_white_label_cache');
+                if (raw) {
+                    var cfg = JSON.parse(raw);
+                    if (cfg && typeof cfg === 'object') {
+                        var imgEl = document.getElementById('pp-splash-logo-img');
+                        var nameEl = document.getElementById('pp-splash-name');
+                        var badgeEl = document.getElementById('pp-splash-badge');
+                        var tagEl = document.getElementById('pp-splash-tagline');
+                        if (imgEl && cfg.logo_url) imgEl.src = cfg.logo_url;
+                        if (nameEl && cfg.brand_name) nameEl.textContent = cfg.brand_name;
+                        if (badgeEl) {
+                            if (cfg.show_pro_badge === false) badgeEl.style.display = 'none';
+                            else if (cfg.badge_text) badgeEl.textContent = cfg.badge_text;
+                        }
+                        if (tagEl && cfg.tagline) tagEl.textContent = cfg.tagline;
+                    }
+                }
+            } catch (e) {}
+            window.__ppSplashFailsafe = setTimeout(function() {
+                var s = document.getElementById('pp-boot-splash');
+                if (s) s.remove();
+                var t1 = document.getElementById('pp-sidebar-brand-target');
+                var t2 = document.getElementById('pp-login-brand-target');
+                if (t1) t1.style.visibility = '';
+                if (t2) t2.style.visibility = '';
+            }, 4500);
+        })();
+    </script>
     <div id="app" v-cloak class="min-h-screen flex flex-col transition-colors duration-200">
         <!-- 1. MÀN HÌNH ĐĂNG NHẬP (KHI CHƯA AUTH) -->
         <div v-if="!token" class="min-h-screen flex flex-col justify-between p-4 sm:p-8 bg-[#0a111c]">
             <header class="max-w-7xl mx-auto w-full flex items-center justify-between">
-                <div class="flex items-center space-x-3">
+                <div id="pp-login-brand-target" class="flex items-center space-x-3">
                     <div class="w-10 h-10 rounded-[10px] flex items-center justify-center text-white shadow-lg overflow-hidden shrink-0">
                         <img :src="whiteLabelConfig.logo_url || '/static/img/logo.png'" alt="Logo" class="w-full h-full object-cover block">
                     </div>
@@ -188,17 +248,19 @@
                 <div class="overflow-y-auto sidebar-scrollbar flex-1 flex flex-col justify-between">
                     <div>
                         <!-- Logo Header (Bấm vào để nạp lại trang chính) -->
-                        <div class="h-14 px-3 flex items-center gap-2 border-b border-slate-800/80 bg-[#0a111c] cursor-pointer hover:bg-slate-800/50 transition group select-none"
+                        <div class="h-14 px-3 flex items-center border-b border-slate-800/80 bg-[#0a111c] cursor-pointer hover:bg-slate-800/50 transition group select-none"
                              @click="loadHomePage" title="Về trang chính Tổng quan">
-                            <div class="w-[34px] h-[34px] rounded-[8px] flex items-center justify-center shrink-0 overflow-hidden shadow-md group-hover:scale-105 transition-transform">
-                                <img :src="whiteLabelConfig.logo_url || '/static/img/logo.png'" alt="Logo" class="w-full h-full object-cover block">
-                            </div>
-                            <div class="flex flex-col min-w-0">
-                                <span class="text-white leading-none flex items-center gap-1.5 group-hover:text-blue-400 transition-colors">
-                                    <span class="brand-wordmark text-[16px] truncate">{{ whiteLabelConfig.brand_name || 'PressPanel' }}</span>
-                                    <span v-if="whiteLabelConfig.show_pro_badge !== false" class="text-[9.5px] font-mono px-1.5 py-0.5 rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/30 font-bold uppercase tracking-wider shrink-0 leading-none">{{ whiteLabelConfig.badge_text || 'PRO' }}</span>
-                                </span>
-                                <span class="text-[10px] tracking-tight text-slate-400 font-medium leading-tight mt-0.5 truncate">{{ whiteLabelConfig.tagline || 'Enterprise Web Control Panel' }}</span>
+                            <div id="pp-sidebar-brand-target" class="flex items-center gap-2 min-w-0">
+                                <div class="w-[34px] h-[34px] rounded-[8px] flex items-center justify-center shrink-0 overflow-hidden shadow-md group-hover:scale-105 transition-transform">
+                                    <img :src="whiteLabelConfig.logo_url || '/static/img/logo.png'" alt="Logo" class="w-full h-full object-cover block">
+                                </div>
+                                <div class="flex flex-col min-w-0">
+                                    <span class="text-white leading-none flex items-center gap-1.5 group-hover:text-blue-400 transition-colors">
+                                        <span class="brand-wordmark text-[16px] truncate">{{ whiteLabelConfig.brand_name || 'PressPanel' }}</span>
+                                        <span v-if="whiteLabelConfig.show_pro_badge !== false" class="text-[9.5px] font-mono px-1.5 py-0.5 rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/30 font-bold uppercase tracking-wider shrink-0 leading-none">{{ whiteLabelConfig.badge_text || 'PRO' }}</span>
+                                    </span>
+                                    <span class="text-[10px] tracking-tight text-slate-400 font-medium leading-tight mt-0.5 truncate">{{ whiteLabelConfig.tagline || 'Enterprise Web Control Panel' }}</span>
+                                </div>
                             </div>
                         </div>
 
@@ -4614,6 +4676,7 @@ geo $limit_rate {
                                 whiteLabelConfig.value = { ...DEFAULT_WHITE_LABEL, ...data.config };
                                 whiteLabelForm.value = { ...DEFAULT_WHITE_LABEL, ...data.config };
                                 applyWhiteLabelToDom(whiteLabelConfig.value);
+                                try { localStorage.setItem('pp_white_label_cache', JSON.stringify(whiteLabelConfig.value)); } catch (e) {}
                             }
                         }
                     } catch (e) {}
@@ -4673,6 +4736,7 @@ geo $limit_rate {
                         if (res.ok) {
                             whiteLabelConfig.value = { ...whiteLabelForm.value };
                             applyWhiteLabelToDom(whiteLabelConfig.value);
+                            try { localStorage.setItem('pp_white_label_cache', JSON.stringify(whiteLabelConfig.value)); } catch (e) {}
                             adminSettingsMsgType.value = 'success';
                             adminSettingsMsg.value = data.message || 'White Label settings saved.';
                         } else {
@@ -14386,10 +14450,101 @@ if ($host ~* ^www\\.(.*)$) {
                 };
             }
         });
+        async function finishBootSplash() {
+            const splash = document.getElementById('pp-boot-splash');
+            if (!splash) return;
+            const bgEl = document.getElementById('pp-boot-splash-bg');
+            const brandEl = document.getElementById('pp-splash-brand');
+            const barEl = document.getElementById('pp-splash-bar');
+
+            const cleanup = () => {
+                if (window.__ppSplashFailsafe) {
+                    clearTimeout(window.__ppSplashFailsafe);
+                    window.__ppSplashFailsafe = null;
+                }
+                const t1 = document.getElementById('pp-sidebar-brand-target');
+                const t2 = document.getElementById('pp-login-brand-target');
+                if (t1) t1.style.visibility = '';
+                if (t2) t2.style.visibility = '';
+                if (splash.parentNode) splash.parentNode.removeChild(splash);
+            };
+
+            try {
+                // Wait briefly for web fonts (max 260ms) and ensure intentional centered beat (240ms)
+                const fontWait = (document.fonts && document.fonts.ready)
+                    ? Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 260))])
+                    : Promise.resolve();
+                const now = (window.performance && performance.now) ? performance.now() : Date.now();
+                const elapsed = now - (window.__ppBootStart || now);
+                const minBeat = Math.max(0, 240 - elapsed);
+                await Promise.all([fontWait, new Promise(r => setTimeout(r, minBeat))]);
+
+                // Wait two animation frames so mounted Vue layout is settled
+                await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+                const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                const cand = document.getElementById('pp-sidebar-brand-target') || document.getElementById('pp-login-brand-target');
+                let targetEl = null;
+                if (cand) {
+                    const tr = cand.getBoundingClientRect();
+                    if (tr.width > 0 && tr.height > 0 && tr.left >= 0 && tr.top >= 0 && tr.right <= window.innerWidth) {
+                        targetEl = cand;
+                    }
+                }
+
+                if (reducedMotion || !targetEl || !brandEl) {
+                    splash.style.pointerEvents = 'none';
+                    splash.style.transition = 'opacity 280ms ease';
+                    splash.style.opacity = '0';
+                    setTimeout(cleanup, 290);
+                    return;
+                }
+
+                if (barEl) barEl.style.opacity = '0';
+
+                // Freeze centered scale(1.85) before computing FLIP delta
+                brandEl.style.animation = 'none';
+                brandEl.style.transform = 'translate3d(0px, 0px, 0) scale(1.85)';
+                void brandEl.offsetWidth;
+
+                const brandRect = brandEl.getBoundingClientRect();
+                const targetRect = targetEl.getBoundingClientRect();
+
+                const dx = (targetRect.left + targetRect.width / 2) - (brandRect.left + brandRect.width / 2);
+                const dy = (targetRect.top + targetRect.height / 2) - (brandRect.top + brandRect.height / 2);
+                const baseHeight = brandEl.offsetHeight || 34;
+                const targetScale = Math.min(1.5, Math.max(0.7, targetRect.height / baseHeight));
+
+                targetEl.style.visibility = 'hidden';
+                splash.style.pointerEvents = 'none';
+
+                brandEl.style.transition = 'transform 620ms cubic-bezier(0.22, 1, 0.36, 1)';
+                brandEl.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(${targetScale.toFixed(3)})`;
+                if (bgEl) bgEl.style.opacity = '0';
+
+                let done = false;
+                const finish = () => {
+                    if (done) return;
+                    done = true;
+                    cleanup();
+                };
+                brandEl.addEventListener('transitionend', (e) => {
+                    if (e.target === brandEl && e.propertyName === 'transform') finish();
+                }, { once: true });
+                setTimeout(finish, 660);
+            } catch (err) {
+                cleanup();
+            }
+        }
+
         if (typeof window.registerPressPanelUI === 'function') {
             window.registerPressPanelUI(app);
         }
-        app.mount('#app');
+        try {
+            app.mount('#app');
+        } finally {
+            finishBootSplash();
+        }
         }
 
         initWpcApp();

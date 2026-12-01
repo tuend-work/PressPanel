@@ -736,3 +736,170 @@ html.dark .ace_button:hover {
     background-color: var(--bg-surface-hover) !important;
     color: var(--text-primary) !important;
 }
+
+/* --------------------------------------------------------------------------
+   Boot Splash Screen & GPU FLIP Glide-Zoom Animation
+   -------------------------------------------------------------------------- */
+#pp-boot-splash {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+#pp-boot-splash-bg {
+    position: absolute;
+    inset: 0;
+    background: #0a111c;
+    background-image: radial-gradient(circle at 50% 45%, rgba(59, 130, 246, 0.16), transparent 55%);
+    transition: opacity 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html.light #pp-boot-splash-bg {
+    background: #f8fafc;
+    background-image: radial-gradient(circle at 50% 45%, rgba(37, 99, 235, 0.10), transparent 55%);
+}
+
+#pp-splash-stage {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+#pp-splash-brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    transform: translate3d(0, 0, 0) scale(1.85);
+    transform-origin: center center;
+    will-change: transform;
+    animation: ppSplashEnter 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+#pp-splash-logo-box {
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    overflow: hidden;
+    flex-shrink: 0;
+    box-shadow: 0 8px 24px rgba(37, 99, 235, 0.35);
+}
+
+#pp-splash-logo-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+#pp-splash-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+#pp-splash-title-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    line-height: 1;
+}
+
+#pp-splash-name {
+    font-family: 'Black Ops One', 'Black Ops One Local', cursive, sans-serif;
+    font-size: 16px;
+    font-weight: 400;
+    letter-spacing: 0.025em;
+    color: #ffffff;
+    white-space: nowrap;
+}
+
+html.light #pp-splash-name {
+    color: #0f172a;
+}
+
+#pp-splash-badge {
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 9.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    line-height: 1;
+    padding: 2px 6px;
+    border-radius: 9999px;
+    color: #60a5fa;
+    background-color: rgba(59, 130, 246, 0.12);
+    border: 1px solid rgba(59, 130, 246, 0.3);
+}
+
+#pp-splash-tagline {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    line-height: 1.25;
+    margin-top: 2px;
+    color: #94a3b8;
+    white-space: nowrap;
+}
+
+html.light #pp-splash-tagline {
+    color: #475569;
+}
+
+#pp-splash-bar {
+    width: 136px;
+    height: 2.5px;
+    margin-top: 34px;
+    border-radius: 9999px;
+    background: rgba(148, 163, 184, 0.16);
+    overflow: hidden;
+    transition: opacity 160ms ease;
+}
+
+#pp-splash-bar-fill {
+    width: 44%;
+    height: 100%;
+    border-radius: 9999px;
+    background: linear-gradient(90deg, #2563eb, #60a5fa);
+    animation: ppSplashProgress 1.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes ppSplashEnter {
+    from {
+        opacity: 0;
+        transform: translate3d(0, 8px, 0) scale(1.62);
+    }
+    to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1.85);
+    }
+}
+
+@keyframes ppSplashProgress {
+    0% {
+        transform: translateX(-110%);
+    }
+    100% {
+        transform: translateX(260%);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #pp-splash-brand {
+        animation: none;
+        transform: translate3d(0, 0, 0) scale(1.5);
+    }
+    #pp-splash-bar-fill {
+        animation: none;
+        width: 100%;
+    }
+    #pp-boot-splash-bg {
+        transition-duration: 150ms;
+    }
+}
