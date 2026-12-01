@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>PressPanel - Quản Trị Hệ Thống Tối Ưu</title>
+    <link rel="icon" type="image/png" href="/static/img/favicon.png?v=0.11.9">
     <!-- Tailwind CSS CDN -->
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
@@ -126,13 +127,12 @@
         <div v-if="!token" class="min-h-screen flex flex-col justify-between p-4 sm:p-8 bg-[#0a111c]">
             <header class="max-w-7xl mx-auto w-full flex items-center justify-between">
                 <div class="flex items-center space-x-3">
-                    <div class="w-10 h-10 rounded-xl bg-primary flex items-center justify-center text-white shadow-lg font-bold text-xl overflow-hidden">
-                        <img v-if="whiteLabelConfig.logo_url" :src="whiteLabelConfig.logo_url" alt="Logo" class="w-full h-full object-contain p-1">
-                        <span v-else class="flex items-center justify-center"><i data-lucide="cloud" class="w-5 h-5"></i></span>
+                    <div class="w-10 h-10 rounded-[10px] flex items-center justify-center text-white shadow-lg overflow-hidden shrink-0">
+                        <img :src="whiteLabelConfig.logo_url || '/static/img/logo.png'" alt="Logo" class="w-full h-full object-cover block">
                     </div>
                     <div class="flex flex-col">
                         <span class="brand-wordmark text-2xl text-white leading-none">{{ whiteLabelConfig.brand_name || 'PressPanel' }}</span>
-                        <span class="text-xs text-blue-400 font-semibold tracking-wide">{{ whiteLabelConfig.tagline || 'Control Panel' }}</span>
+                        <span class="text-xs text-blue-400 font-semibold tracking-wide mt-0.5">{{ whiteLabelConfig.tagline || 'Enterprise Web Control Panel' }}</span>
                     </div>
                 </div>
             </header>
@@ -188,18 +188,17 @@
                 <div class="overflow-y-auto sidebar-scrollbar flex-1 flex flex-col justify-between">
                     <div>
                         <!-- Logo Header (Bấm vào để nạp lại trang chính) -->
-                        <div class="h-14 px-4 flex items-center space-x-2.5 border-b border-slate-800/80 bg-[#0a111c] cursor-pointer hover:bg-slate-800/50 transition group select-none"
+                        <div class="h-14 px-3.5 flex items-center gap-2.5 border-b border-slate-800/80 bg-[#0a111c] cursor-pointer hover:bg-slate-800/50 transition group select-none"
                              @click="loadHomePage" title="Về trang chính Tổng quan">
-                            <div class="w-8 h-8 rounded-lg bg-primary flex items-center justify-center text-white shadow-md font-bold group-hover:scale-105 transition-transform shrink-0 overflow-hidden">
-                                <img v-if="whiteLabelConfig.logo_url" :src="whiteLabelConfig.logo_url" alt="Logo" class="w-full h-full object-contain p-0.5">
-                                <span v-else class="flex items-center justify-center"><i data-lucide="cloud" class="w-4 h-4"></i></span>
+                            <div class="w-[34px] h-[34px] rounded-[8px] flex items-center justify-center shrink-0 overflow-hidden shadow-md group-hover:scale-105 transition-transform">
+                                <img :src="whiteLabelConfig.logo_url || '/static/img/logo.png'" alt="Logo" class="w-full h-full object-cover block">
                             </div>
                             <div class="flex flex-col min-w-0">
-                                <span class="text-sm text-white tracking-tight leading-tight flex items-center gap-1.5 group-hover:text-blue-400 transition-colors truncate">
-                                    <span class="brand-wordmark text-[15px] truncate">{{ whiteLabelConfig.brand_name || 'PressPanel' }}</span>
-                                    <span v-if="whiteLabelConfig.show_pro_badge !== false" class="text-[9px] font-mono px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/25 font-bold uppercase tracking-wider shrink-0">{{ whiteLabelConfig.badge_text || 'PRO' }}</span>
+                                <span class="text-white leading-none flex items-center gap-1.5 group-hover:text-blue-400 transition-colors">
+                                    <span class="brand-wordmark text-[16px] truncate">{{ whiteLabelConfig.brand_name || 'PressPanel' }}</span>
+                                    <span v-if="whiteLabelConfig.show_pro_badge !== false" class="text-[9.5px] font-mono px-1.5 py-0.5 rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/30 font-bold uppercase tracking-wider shrink-0 leading-none">{{ whiteLabelConfig.badge_text || 'PRO' }}</span>
                                 </span>
-                                <span class="text-[10px] text-slate-400 font-medium truncate">{{ whiteLabelConfig.tagline || 'Enterprise Cloud Panel' }}</span>
+                                <span class="text-[10.5px] text-slate-400 font-medium leading-tight mt-0.5 truncate">{{ whiteLabelConfig.tagline || 'Enterprise Web Control Panel' }}</span>
                             </div>
                         </div>
 
@@ -4538,11 +4537,11 @@ geo $limit_rate {
 
                 const DEFAULT_WHITE_LABEL = {
                     brand_name: 'PressPanel',
-                    tagline: 'Enterprise Cloud Panel',
+                    tagline: 'Enterprise Web Control Panel',
                     badge_text: 'PRO',
                     show_pro_badge: true,
-                    logo_url: '',
-                    favicon_url: '',
+                    logo_url: '/static/img/logo.png',
+                    favicon_url: '/static/img/favicon.png',
                     page_title: '',
                     footer_text: 'PressPanel © 2026. Enterprise Linux & WordPress Control Panel.',
                     sidebar_footer: 'Online',

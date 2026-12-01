@@ -3125,11 +3125,11 @@ from fastapi import File, UploadFile, Form
 
 WHITE_LABEL_DEFAULTS = {
     "brand_name": "PressPanel",
-    "tagline": "Enterprise Cloud Panel",
+    "tagline": "Enterprise Web Control Panel",
     "badge_text": "PRO",
     "show_pro_badge": True,
-    "logo_url": "",
-    "favicon_url": "",
+    "logo_url": "/static/img/logo.png",
+    "favicon_url": "/static/img/favicon.png",
     "page_title": "",
     "footer_text": "PressPanel © 2026. Enterprise Linux & WordPress Control Panel.",
     "sidebar_footer": "Online",
