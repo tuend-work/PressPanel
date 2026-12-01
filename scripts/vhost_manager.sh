@@ -1599,7 +1599,7 @@ EOF_NGX_SUSP
                 for vh_conf in /usr/local/lsws/conf/vhosts/*/vhconf.conf; do
                     [ -f "$vh_conf" ] || continue
                     vh_dom=$(basename "$(dirname "$vh_conf")")
-                    if [ "$vh_dom" = "Example" ] || [ "$vh_dom" = "phpmyadmin" ]; then
+                    if [ "$vh_dom" = "Example" ] || [ "$vh_dom" = "phpmyadmin" ] || [ "$vh_dom" = "presspanel_acme" ]; then
                         continue
                     fi
 

@@ -3162,8 +3162,18 @@ def _update_conf_key(key: str, value: str):
                     new_lines.append(ln)
             if not found:
                 new_lines.append(f"{key}={value}\n")
-            with open(cf, "w", encoding="utf-8") as f:
-                f.writelines(new_lines)
+            try:
+                with open(cf, "w", encoding="utf-8") as f:
+                    f.writelines(new_lines)
+            except PermissionError:
+                if platform.system() == "Linux":
+                    subprocess.run(
+                        ["sudo", "tee", cf],
+                        input="".join(new_lines),
+                        text=True,
+                        capture_output=True,
+                        check=False,
+                    )
         except Exception:
             pass
 
@@ -3219,7 +3229,7 @@ def _parse_panel_ssl_info() -> dict:
 
     try:
         res = subprocess.run(
-            ["openssl", "x509", "-in", cert_path, "-noout", "-subject", "-issuer", "-dates"],
+            ["openssl", "x509", "-in", cert_path, "-noout", "-subject", "-issuer", "-dates", "-ext", "subjectAltName"],
             capture_output=True, text=True, timeout=5
         )
         if res.returncode == 0:
@@ -3227,6 +3237,7 @@ def _parse_panel_ssl_info() -> dict:
             issuer = ""
             nb_str = ""
             na_str = ""
+            san_dns = []
             for ln in res.stdout.splitlines():
                 if ln.startswith("subject="):
                     subj = ln.split("=", 1)[1].strip()
@@ -3236,12 +3247,15 @@ def _parse_panel_ssl_info() -> dict:
                     nb_str = ln.split("=", 1)[1].strip()
                 elif ln.startswith("notAfter="):
                     na_str = ln.split("=", 1)[1].strip()
+                elif "DNS:" in ln:
+                    san_dns.extend(re.findall(r"DNS:([^,\s]+)", ln))
 
             info["subject"] = subj
-            # Extract CN cleanly
             cn_m = re.search(r"CN\s*=\s*([^,/]+)", subj)
             if cn_m:
                 info["domain"] = cn_m.group(1).strip()
+            elif san_dns:
+                info["domain"] = san_dns[0]
 
             iss_cn = re.search(r"(?:O|CN)\s*=\s*([^,/]+)", issuer)
             if iss_cn:
@@ -3252,11 +3266,21 @@ def _parse_panel_ssl_info() -> dict:
             is_self = (subj == issuer) or ("PressPanel" in issuer) or ("selfsigned" in issuer.lower())
             info["is_self_signed"] = is_self
             info["trusted"] = not is_self
+            info["status_label"] = "Self-Signed" if is_self else "Trusted"
 
-            fmt = "%b %d %H:%M:%S %Y %Z"
-            try:
-                dt_start = datetime.strptime(nb_str, fmt).replace(tzinfo=timezone.utc)
-                dt_end = datetime.strptime(na_str, fmt).replace(tzinfo=timezone.utc)
+            def _parse_openssl_dt(raw: str):
+                cleaned = " ".join((raw or "").split())
+                for fmt_str in ("%b %d %H:%M:%S %Y %Z", "%b %d %H:%M:%S %Y"):
+                    try:
+                        val = cleaned.rsplit(" ", 1)[0] if fmt_str == "%b %d %H:%M:%S %Y" and cleaned.endswith(("GMT", "UTC")) else cleaned
+                        return datetime.strptime(val, fmt_str).replace(tzinfo=timezone.utc)
+                    except ValueError:
+                        continue
+                return None
+
+            dt_start = _parse_openssl_dt(nb_str)
+            dt_end = _parse_openssl_dt(na_str)
+            if dt_start and dt_end:
                 now_dt = datetime.now(timezone.utc)
                 total_days = max(1, (dt_end - dt_start).days)
                 rem_days = max(0, (dt_end - now_dt).days)
@@ -3271,8 +3295,6 @@ def _parse_panel_ssl_info() -> dict:
                     info["status_label"] = "Self-Signed"
                 else:
                     info["status_label"] = "Trusted"
-            except Exception:
-                pass
     except Exception:
         pass
     return info
@@ -3716,6 +3738,57 @@ async def configure_auto_presspanel_domain(payload: dict = None, current_user: d
     }
 
 
+def _read_proxy_mode() -> str:
+    proxy_env = "/run/presspanel/proxy.env"
+    if os.path.isfile(proxy_env):
+        try:
+            with open(proxy_env, "r", encoding="utf-8") as pf:
+                for ln in pf:
+                    if ln.startswith("MODE="):
+                        return ln.split("=", 1)[1].strip()
+        except Exception:
+            pass
+    return ""
+
+
+def _schedule_panel_restart():
+    if platform.system() != "Linux":
+        return
+    try:
+        subprocess.Popen(
+            ["sudo", "/bin/bash", "-c", "sleep 1.2 && systemctl restart presspanel"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except Exception:
+        pass
+
+
+def _extract_ssl_error_detail(stdout: str, stderr: str, fallback: str) -> str:
+    combined = "\n".join(part for part in (stderr, stdout) if part).splitlines()
+    priority = [
+        ln.strip()
+        for ln in combined
+        if ln.strip() and any(tok in ln for tok in ("[-]", "Detail:", "Hint:", "Challenge failed", "Some challenges", "Error:"))
+    ]
+    selected = priority[-4:] if priority else [ln.strip() for ln in combined if ln.strip()][-4:]
+    return " | ".join(selected) if selected else fallback
+
+
+async def _set_system_settings_kv(pairs: Dict[str, str]):
+    db = await get_db_connection()
+    try:
+        for k, v in pairs.items():
+            await db.execute(
+                "INSERT OR REPLACE INTO system_settings (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)",
+                (k, str(v)),
+            )
+        await db.commit()
+    finally:
+        await db.close()
+
+
 @router.post("/admin-settings/ssl")
 async def manage_panel_ssl(payload: dict, current_user: dict = Depends(get_current_user)):
     """Toggle HTTPS, regenerate Self-Signed SSL, issue Let's Encrypt, or install Custom PEM SSL for Panel."""
@@ -3723,22 +3796,63 @@ async def manage_panel_ssl(payload: dict, current_user: dict = Depends(get_curre
         raise HTTPException(status_code=403, detail="Administrator privileges required")
 
     action = str(payload.get("action", "")).strip().lower()
-    ssl_dir = "/etc/ssl/presspanel"
-    panel_crt = f"{ssl_dir}/panel.crt"
-    panel_key = f"{ssl_dir}/panel.key"
+    proxy_script = "/opt/presspanel/scripts/panel_proxy.sh"
+    prev_mode = _read_proxy_mode()
+
+    async def _run_proxy_script(*args: str, timeout: int = 60):
+        if platform.system() != "Linux" or not os.path.isfile(proxy_script):
+            return 0, "", ""
+        res = await asyncio.to_thread(
+            subprocess.run,
+            ["sudo", "/bin/bash", proxy_script, *args],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+        return res.returncode, res.stdout or "", res.stderr or ""
+
+    def _needs_restart(stdout: str, include_uvicorn_ssl: bool = False) -> bool:
+        new_mode = _read_proxy_mode()
+        if "RESTART_REQUIRED=1" in (stdout or ""):
+            return True
+        if new_mode and prev_mode and new_mode != prev_mode:
+            return True
+        if include_uvicorn_ssl and new_mode == "uvicorn_ssl":
+            return True
+        return False
 
     if action == "toggle":
         enable = bool(payload.get("enabled", True))
         _update_conf_key("ssl", "1" if enable else "0")
-        if platform.system() == "Linux" and os.path.isfile("/opt/presspanel/scripts/panel_proxy.sh"):
-            subprocess.run(["sudo", "/bin/bash", "/opt/presspanel/scripts/panel_proxy.sh", "sync"], check=False)
-        return {"status": "ok", "message": f"Panel HTTPS {'enabled' if enable else 'disabled'}.", "ssl": _parse_panel_ssl_info()}
+        await _set_system_settings_kv({"panel_ssl_enabled": "true" if enable else "false"})
+        rc, out, err = await _run_proxy_script("sync")
+        if rc != 0:
+            raise HTTPException(status_code=500, detail=_extract_ssl_error_detail(out, err, "Failed to sync Panel proxy"))
+        restart_required = _needs_restart(out, include_uvicorn_ssl=False)
+        if restart_required:
+            _schedule_panel_restart()
+        return {
+            "status": "ok",
+            "message": f"Panel HTTPS {'enabled' if enable else 'disabled'}.",
+            "ssl": _parse_panel_ssl_info(),
+            "restart_required": restart_required,
+        }
 
     elif action == "regen_selfsigned":
         _update_conf_key("ssl", "1")
-        if platform.system() == "Linux" and os.path.isfile("/opt/presspanel/scripts/panel_proxy.sh"):
-            subprocess.run(["sudo", "/bin/bash", "/opt/presspanel/scripts/panel_proxy.sh", "regen-selfsigned"], check=False)
-        return {"status": "ok", "message": "Self-signed certificate regenerated and applied.", "ssl": _parse_panel_ssl_info()}
+        await _set_system_settings_kv({"panel_ssl_enabled": "true", "panel_ssl_type": "selfsigned"})
+        rc, out, err = await _run_proxy_script("regen-selfsigned")
+        if rc != 0:
+            raise HTTPException(status_code=500, detail=_extract_ssl_error_detail(out, err, "Failed to regenerate self-signed SSL"))
+        restart_required = _needs_restart(out, include_uvicorn_ssl=True)
+        if restart_required:
+            _schedule_panel_restart()
+        return {
+            "status": "ok",
+            "message": "Self-signed certificate regenerated and applied.",
+            "ssl": _parse_panel_ssl_info(),
+            "restart_required": restart_required,
+        }
 
     elif action == "custom":
         cert_pem = str(payload.get("cert_pem", "")).strip()
@@ -3753,60 +3867,71 @@ async def manage_panel_ssl(payload: dict, current_user: dict = Depends(get_curre
                 f.write(cert_pem + "\n")
             with open(tmp_key, "w", encoding="utf-8") as f:
                 f.write(key_pem + "\n")
-            chk = subprocess.run(["openssl", "x509", "-in", tmp_crt, "-noout"], capture_output=True, text=True)
+            os.chmod(tmp_crt, 0o600)
+            os.chmod(tmp_key, 0o600)
+
+            chk = await asyncio.to_thread(
+                subprocess.run,
+                ["openssl", "x509", "-in", tmp_crt, "-noout"],
+                capture_output=True,
+                text=True,
+            )
             if chk.returncode != 0:
                 raise HTTPException(status_code=400, detail="Invalid X.509 certificate PEM")
-            subprocess.run(["sudo", "mkdir", "-p", ssl_dir], check=True)
-            subprocess.run(["sudo", "cp", tmp_crt, panel_crt], check=True)
-            subprocess.run(["sudo", "cp", tmp_key, panel_key], check=True)
-            _update_conf_key("ssl", "1")
-            _update_conf_key("ssl_cert", panel_crt)
-            _update_conf_key("ssl_key", panel_key)
-            subprocess.run(["sudo", "/bin/bash", "/opt/presspanel/scripts/panel_proxy.sh", "sync"], check=False)
+
+            rc, out, err = await _run_proxy_script("install-custom", tmp_crt, tmp_key)
+            if rc != 0:
+                raise HTTPException(status_code=400, detail=_extract_ssl_error_detail(out, err, "Custom SSL installation failed"))
         finally:
             for p in (tmp_crt, tmp_key):
                 if os.path.exists(p):
                     os.remove(p)
-        return {"status": "ok", "message": "Custom SSL certificate installed for Panel.", "ssl": _parse_panel_ssl_info()}
+
+        await _set_system_settings_kv({"panel_ssl_enabled": "true", "panel_ssl_type": "custom"})
+        restart_required = _needs_restart(out, include_uvicorn_ssl=True)
+        if restart_required:
+            _schedule_panel_restart()
+        return {
+            "status": "ok",
+            "message": "Custom SSL certificate installed for Panel.",
+            "ssl": _parse_panel_ssl_info(),
+            "restart_required": restart_required,
+        }
 
     elif action == "letsencrypt":
         domain = str(payload.get("domain", "")).strip().lower()
         email = str(payload.get("email", "")).strip() or f"admin@{domain or 'presspanel.org'}"
-        if not domain or not re.match(r"^[a-z0-9.-]+\.[a-z]{2,}$", domain):
-            raise HTTPException(status_code=400, detail="A valid public domain name is required for Let's Encrypt")
         if re.match(r"^\d+\.\d+\.\d+\.\d+$", domain):
             raise HTTPException(status_code=400, detail="Let's Encrypt does not issue certificates for raw IP addresses")
+        if not domain or not re.match(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z]{2,}$", domain):
+            raise HTTPException(status_code=400, detail="A valid public domain name is required for Let's Encrypt")
+        if not re.match(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$", email):
+            raise HTTPException(status_code=400, detail="A valid notification email address is required")
 
-        # Try webroot via active OLS/Nginx docroot or standalone
-        webroot_candidates = [
-            "/usr/local/lsws/Example/html",
-            "/var/www/html",
-            "/usr/share/nginx/html",
-        ]
-        chosen_webroot = next((d for d in webroot_candidates if os.path.isdir(d)), "")
-        cmd = ["sudo", "certbot", "certonly", "--non-interactive", "--agree-tos", "-m", email, "-d", domain, "--force-renewal"]
-        if chosen_webroot:
-            os.makedirs(f"{chosen_webroot}/.well-known/acme-challenge", exist_ok=True)
-            cmd.extend(["--webroot", "-w", chosen_webroot])
-        else:
-            cmd.append("--standalone")
+        try:
+            rc, out, err = await _run_proxy_script("issue-le", domain, email, timeout=180)
+        except subprocess.TimeoutExpired:
+            raise HTTPException(status_code=408, detail="Let's Encrypt issuance timed out. Verify port 80 and DNS connectivity.")
 
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
-        le_crt = f"/etc/letsencrypt/live/{domain}/fullchain.pem"
-        le_key = f"/etc/letsencrypt/live/{domain}/privkey.pem"
-        if res.returncode != 0 or not os.path.isfile(le_crt):
-            err_msg = (res.stderr or res.stdout or "Certbot failed").strip().splitlines()[-3:]
-            raise HTTPException(status_code=400, detail="Let's Encrypt failed: " + " | ".join(err_msg))
+        if rc != 0:
+            detail = _extract_ssl_error_detail(out, err, "Let's Encrypt issuance failed")
+            raise HTTPException(status_code=400, detail=f"Let's Encrypt failed: {detail}")
 
-        subprocess.run(["sudo", "mkdir", "-p", ssl_dir], check=True)
-        subprocess.run(["sudo", "cp", le_crt, panel_crt], check=True)
-        subprocess.run(["sudo", "cp", le_key, panel_key], check=True)
-        _update_conf_key("ssl", "1")
-        _update_conf_key("panel_domain", domain)
-        _update_conf_key("ssl_cert", panel_crt)
-        _update_conf_key("ssl_key", panel_key)
-        subprocess.run(["sudo", "/bin/bash", "/opt/presspanel/scripts/panel_proxy.sh", "sync"], check=False)
-        return {"status": "ok", "message": f"Let's Encrypt SSL installed for {domain}.", "ssl": _parse_panel_ssl_info()}
+        await _set_system_settings_kv({
+            "panel_domain": domain,
+            "panel_ssl_enabled": "true",
+            "panel_ssl_type": "letsencrypt",
+        })
+        restart_required = _needs_restart(out, include_uvicorn_ssl=True)
+        if restart_required:
+            _schedule_panel_restart()
+        return {
+            "status": "ok",
+            "message": f"Let's Encrypt SSL installed for {domain}.",
+            "panel_domain": domain,
+            "ssl": _parse_panel_ssl_info(),
+            "restart_required": restart_required,
+        }
 
     raise HTTPException(status_code=400, detail="Unknown SSL action")
 

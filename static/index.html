@@ -4533,6 +4533,7 @@ geo $limit_rate {
 
                 const showPanelSslModal = ref(false);
                 const panelSslModalTab = ref('letsencrypt');
+                const panelSslModalError = ref('');
                 const panelSslForm = ref({ le_domain: '', le_email: '', cert_pem: '', key_pem: '' });
 
                 const DEFAULT_WHITE_LABEL = {
@@ -4790,34 +4791,55 @@ geo $limit_rate {
 
                 const openPanelSslModal = (tab = 'letsencrypt') => {
                     panelSslModalTab.value = typeof tab === 'string' ? tab : 'letsencrypt';
-                    panelSslForm.value.le_domain = adminSettingsForm.value.network.panel_domain || adminSettingsForm.value.network.suggested_auto_domain || '';
+                    panelSslModalError.value = '';
+                    const net = adminSettingsForm.value.network || {};
+                    const hn = (net.server_hostname && net.server_hostname.includes('.')) ? net.server_hostname : '';
+                    const winHost = (typeof window !== 'undefined' && window.location && window.location.hostname) ? window.location.hostname : '';
+                    const validWinHost = (winHost && winHost !== 'localhost' && !/^\d+\.\d+\.\d+\.\d+$/.test(winHost)) ? winHost : '';
+                    panelSslForm.value.le_domain = net.panel_domain || hn || net.suggested_auto_domain || validWinHost || '';
                     panelSslForm.value.le_email = currentUser.value?.email || '';
                     showPanelSslModal.value = true;
-                    setTimeout(refreshLucideIcons, 30);
                 };
 
                 const handlePanelSslAction = async (action, extra = {}) => {
                     savingAdminSettings.value = true;
                     adminSettingsMsg.value = '';
+                    panelSslModalError.value = '';
                     try {
                         const res = await fetch('/api/v1/system/admin-settings/ssl', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token.value}` },
                             body: JSON.stringify({ action, ...extra })
                         });
-                        const data = await res.json();
+                        const rawText = await res.text();
+                        let data = {};
+                        try {
+                            data = rawText ? JSON.parse(rawText) : {};
+                        } catch (parseErr) {
+                            data = { detail: rawText || `Server returned HTTP ${res.status}` };
+                        }
                         if (res.ok) {
                             adminSettingsMsgType.value = 'success';
-                            adminSettingsMsg.value = data.message || 'Panel SSL updated.';
+                            adminSettingsMsg.value = (data.message || 'Panel SSL updated.') + (data.restart_required ? ' Panel service is reloading to apply the new SSL configuration.' : '');
                             if (data.ssl) adminSettingsForm.value.ssl = { ...adminSettingsForm.value.ssl, ...data.ssl };
+                            if (data.panel_domain) adminSettingsForm.value.network.panel_domain = data.panel_domain;
                             showPanelSslModal.value = false;
+                            await fetchAdminSettings();
                         } else {
+                            const errMsg = data.detail || data.message || `SSL configuration failed (HTTP ${res.status}).`;
                             adminSettingsMsgType.value = 'error';
-                            adminSettingsMsg.value = data.detail || 'SSL configuration failed.';
+                            adminSettingsMsg.value = errMsg;
+                            if (showPanelSslModal.value) {
+                                panelSslModalError.value = errMsg;
+                            }
                         }
                     } catch (e) {
+                        const errMsg = e.message || 'Network error while configuring SSL.';
                         adminSettingsMsgType.value = 'error';
-                        adminSettingsMsg.value = e.message;
+                        adminSettingsMsg.value = errMsg;
+                        if (showPanelSslModal.value) {
+                            panelSslModalError.value = errMsg;
+                        }
                     } finally {
                         savingAdminSettings.value = false;
                         refreshLucideIcons();
@@ -11599,6 +11621,9 @@ if ($host ~* ^www\\.(.*)$) {
                 watch([profileSubTab, settingsSubTab], () => {
                     nextTick(() => refreshLucideIcons());
                 });
+                watch([showPanelSslModal, panelSslModalTab, panelSslModalError], () => {
+                    nextTick(() => refreshLucideIcons());
+                });
 
                 watch(showCronModal, () => { refreshLucideIcons(); });
                 watch(showCronOutputModal, () => { refreshLucideIcons(); });
@@ -14212,7 +14237,7 @@ if ($host ~* ^www\\.(.*)$) {
                     apiKeySuccessMsg, apiKeyErrorMsg, fetchApiKeys, handleCreateApiKey, handleRevokeApiKey,
                     panelSettingsForm, savingPanelSettings, panelSettingsSuccessMsg, panelSettingsErrorMsg, fetchPanelSettings, handleSavePanelSettings,
                     settingsSubTab, loadingAdminSettings, savingAdminSettings, adminSettingsMsg, adminSettingsMsgType,
-                    adminSettingsForm, showPanelSslModal, panelSslModalTab, panelSslForm,
+                    adminSettingsForm, showPanelSslModal, panelSslModalTab, panelSslModalError, panelSslForm,
                     whiteLabelConfig, whiteLabelForm, savingWhiteLabel, whiteLabelColorPresets,
                     fetchWhiteLabelConfig, applyWhiteLabelToDom, selectWhiteLabelThemePreset, handleUploadWhiteLabelAsset,
                     handleSaveWhiteLabel, handleResetWhiteLabel,
