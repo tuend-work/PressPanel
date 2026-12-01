@@ -12183,6 +12183,7 @@ if ($host ~* ^www\\.(.*)$) {
                         name: d.name || '',
                         storage_type: d.storage_type || 'gdrive',
                         auth_mode: d.auth_mode || 'oauth2',
+                        client_id: d.client_id || '',
                         folder_id: d.folder_id || '',
                         keep_local: d.keep_local !== false,
                         local_path: d.local_path || '/backup',
@@ -12199,6 +12200,24 @@ if ($host ~* ^www\\.(.*)$) {
                         compression_level: d.compression_level || 6
                     };
                     showAddDestModal.value = true;
+                };
+
+                const rcloneGdriveAuthCmd = computed(() => {
+                    const cid = (destForm.value.client_id || '').trim();
+                    const csec = (destForm.value.client_secret || '').trim();
+                    if (cid) {
+                        return `rclone authorize "drive" "${cid}" "${csec || '<CLIENT_SECRET>'}"`;
+                    }
+                    return 'rclone authorize "drive"';
+                });
+
+                const copyRcloneAuthorizeCmd = async () => {
+                    try {
+                        await navigator.clipboard.writeText(rcloneGdriveAuthCmd.value);
+                        showAlert('Đã sao chép lệnh Rclone Authorize!');
+                    } catch (e) {
+                        showAlert('Lệnh: ' + rcloneGdriveAuthCmd.value);
+                    }
                 };
 
                 const generateGdriveAuthUrl = async () => {
@@ -13297,7 +13316,7 @@ if ($host ~* ^www\\.(.*)$) {
                     loadingRestoreFiles, browseBackupFiles, removeSelectedRestorePath, restoreForm, openRestoreModal, selectAllRestoreComponents,
                     submitGranularRestore, handleRestoreBackup, fetchBackupDestinations, showAddDestModal, savingDest,
                     testingDest, testingSavedDestId, destTestResult, gdriveAuthUrl, gdriveAuthCodeInput, exchangingGdriveCode,
-                    destForm, openAddDestModal, onDestStorageTypeChange, generateGdriveAuthUrl, exchangeGdriveAuthCode, testRawDestination, testSavedDestination,
+                    destForm, openAddDestModal, onDestStorageTypeChange, rcloneGdriveAuthCmd, copyRcloneAuthorizeCmd, generateGdriveAuthUrl, exchangeGdriveAuthCode, testRawDestination, testSavedDestination,
                     submitAddDestination, handleDeleteDestination, fetchBackupSchedules, showAddScheduleModal,
                     savingSchedule, scheduleForm, openAddScheduleModal, submitAddSchedule, handleToggleSchedule,
                     handleRunScheduleNow, handleDeleteSchedule, refreshCurrentBackupTab, switchBackupTab,

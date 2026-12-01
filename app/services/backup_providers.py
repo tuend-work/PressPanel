@@ -156,26 +156,49 @@ class BaseBackupProvider:
             mb = sample_bytes / (1024 * 1024)
 
             self._last_upload_sec = None
+            self._last_download_sec = None
+            self._last_rate_limited = False
+            self._last_raw_upload_mbps = 0.0
+            self._last_raw_download_mbps = 0.0
+            self._last_shared_client_id = False
+
             t0 = time.monotonic()
-            up_res = self.upload_file(up_path, probe_name, subfolder="")
+            up_res = self.upload_file(up_path, probe_name, subfolder="", benchmark=True)
             wall_up = max(0.001, time.monotonic() - t0)
             up_sec = self._last_upload_sec if getattr(self, "_last_upload_sec", None) else wall_up
             remote_id = str((up_res or {}).get("file_id") or "")
 
-            self._last_download_sec = None
             t1 = time.monotonic()
-            ok_dl = self.download_file(remote_id, dl_path)
+            ok_dl = self.download_file(remote_id, dl_path, benchmark=True)
             wall_dl = max(0.001, time.monotonic() - t1)
             dl_sec = self._last_download_sec if getattr(self, "_last_download_sec", None) else wall_dl
             if not ok_dl or not os.path.exists(dl_path) or os.path.getsize(dl_path) <= 0:
                 raise BackupProviderError("Kiểm tra tải xuống (download probe) thất bại!")
 
             latency_ms = self.measure_latency_ms()
+            rate_limited = bool(getattr(self, "_last_rate_limited", False))
+            using_shared = bool(getattr(self, "_last_shared_client_id", False))
+            raw_up = round(float(getattr(self, "_last_raw_upload_mbps", 0.0) or 0.0), 2)
+            raw_dl = round(float(getattr(self, "_last_raw_download_mbps", 0.0) or 0.0), 2)
+            warning = ""
+            if rate_limited:
+                if raw_up > 0:
+                    warning = f"Bị Google Drive giới hạn 403 (Shared Client ID của Rclone); tốc độ mạng thực ~{raw_up} MB/s — hãy nhập Client ID & Client Secret riêng để tối đa băng thông!"
+                else:
+                    warning = "Bị Google Drive giới hạn 403 (rateLimitExceeded) do dùng Client ID mặc định của Rclone — hãy nhập Client ID & Client Secret riêng!"
+            elif using_shared:
+                warning = "Đang dùng Client ID mặc định của Rclone (có thể bị Google giới hạn 403); khuyến nghị nhập Client ID riêng."
+
             return {
                 "upload_mbps": round(mb / up_sec, 2),
                 "download_mbps": round(mb / dl_sec, 2),
                 "latency_ms": latency_ms,
                 "sample_mb": round(mb, 2),
+                "rate_limited": rate_limited,
+                "using_shared_client_id": using_shared,
+                "raw_upload_mbps": raw_up,
+                "raw_download_mbps": raw_dl,
+                "warning": warning,
             }
         finally:
             if remote_id:
@@ -892,10 +915,12 @@ class RcloneProvider(BaseBackupProvider):
                 os.chmod(sa_path, 0o600)
                 lines.append(f"service_account_file = {sa_path}")
             else:
-                if c.get("client_id"):
-                    lines.append(f"client_id = {str(c['client_id']).strip()}")
-                if c.get("client_secret"):
-                    lines.append(f"client_secret = {str(c['client_secret']).strip()}")
+                cid = str(c.get("client_id") or "").strip()
+                csec = str(c.get("client_secret") or "").strip()
+                if cid:
+                    lines.append(f"client_id = {cid}")
+                    if csec:
+                        lines.append(f"client_secret = {csec}")
                 tok_json = c.get("rclone_token_json") or ""
                 if not tok_json and c.get("refresh_token"):
                     tok_json = json.dumps({
@@ -991,10 +1016,13 @@ class RcloneProvider(BaseBackupProvider):
                 )
                 if r2.returncode != 0:
                     err_msg = (r2.stderr or r.stderr or "Không rõ lỗi").strip()[:500]
+                    if "unauthorized_client" in err_msg.lower():
+                        err_msg += ' — Gợi ý: Rclone Token JSON phải được tạo bằng đúng cặp Client ID & Client Secret đã nhập (rclone authorize "drive" "<client_id>" "<client_secret>")!'
                     raise BackupProviderError(f"Kết nối {self.storage_type.upper()} thất bại: {err_msg}")
             return {
                 "status": "ok",
                 "target": target,
+                "using_shared_client_id": bool(self.storage_type == "gdrive" and not str(self.config.get("client_id") or "").strip()),
                 "message": f"Kết nối {self.storage_type.upper()} qua Rclone thành công ({target})!",
             }
         except subprocess.TimeoutExpired as te:
@@ -1008,6 +1036,44 @@ class RcloneProvider(BaseBackupProvider):
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
+    def _parse_rclone_bench_stderr(self, stderr: str) -> Dict[str, Any]:
+        low = (stderr or "").lower()
+        rate_limited = (
+            "ratelimitexceeded" in low
+            or "quota exceeded" in low
+            or "pacer: rate limited" in low
+        )
+        shared_client = (
+            "shared google drive client_id" in low
+            or (self.storage_type == "gdrive" and not str(self.config.get("client_id") or "").strip())
+        )
+        transfer_mbps = 0.0
+        matches = re.findall(
+            r"Transferred:\s+[^,\n]+,\s+\d+%,\s+([\d.]+)\s*([KMG]?i?B)/s",
+            stderr or "",
+            flags=re.IGNORECASE,
+        )
+        if matches:
+            try:
+                val_str, unit = matches[-1]
+                val = float(val_str)
+                u = unit.lower()
+                if u == "b":
+                    transfer_mbps = val / (1024 * 1024)
+                elif u in ("kb", "kib"):
+                    transfer_mbps = val / 1024.0
+                elif u in ("mb", "mib"):
+                    transfer_mbps = val
+                elif u in ("gb", "gib"):
+                    transfer_mbps = val * 1024.0
+            except Exception:
+                transfer_mbps = 0.0
+        return {
+            "rate_limited": rate_limited,
+            "shared_client": shared_client,
+            "transfer_mbps": transfer_mbps,
+        }
+
     def upload_file(self, local_path: str, remote_name: str, subfolder: str = "", **kwargs) -> Dict[str, Any]:
         if not os.path.exists(local_path):
             raise BackupProviderError(f"Không tìm thấy tệp cục bộ: {local_path}")
@@ -1015,6 +1081,7 @@ class RcloneProvider(BaseBackupProvider):
         cgroup_cfg = kwargs.get("cgroup_cfg")
         bwlimit = _normalize_bwlimit(kwargs.get("bwlimit") or self.config.get("bwlimit") or (cgroup_cfg or {}).get("rclone_bwlimit") or "")
         retries = int(kwargs.get("retries") or (cgroup_cfg or {}).get("rclone_retries") or 3)
+        is_bench = bool(kwargs.get("benchmark"))
 
         tmp_dir = tempfile.mkdtemp(prefix="pp_rcup_")
         try:
@@ -1028,14 +1095,25 @@ class RcloneProvider(BaseBackupProvider):
 
             cmd = [self.rclone_bin, "--config", conf_path, "copyto", local_path, remote_full, f"--retries={retries}"]
             if self.storage_type == "gdrive":
-                cmd.extend(["--drive-chunk-size", "64M"])
+                cmd.extend(["--drive-chunk-size", "128M"])
+            if is_bench:
+                cmd.extend(["-vv", "--stats", "100h"])
             if bwlimit:
                 cmd.append(f"--bwlimit={bwlimit}")
             if cgroup_cfg:
                 cmd = build_cgroup_cmd(cmd, cgroup_cfg)
-            r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=7200)
+            rc_env = {**os.environ, "RCLONE_ASK_PASSWORD": "false"}
+            r = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=rc_env, timeout=7200)
             if r.returncode != 0:
                 raise BackupProviderError(f"Rclone upload thất bại: {(r.stderr or r.stdout).strip()}")
+            if is_bench:
+                info = self._parse_rclone_bench_stderr(r.stderr)
+                self._last_rate_limited = bool(getattr(self, "_last_rate_limited", False) or info["rate_limited"])
+                self._last_shared_client_id = bool(getattr(self, "_last_shared_client_id", False) or info["shared_client"])
+                if info["transfer_mbps"] > 0:
+                    self._last_raw_upload_mbps = round(info["transfer_mbps"], 2)
+                    if not info["rate_limited"] and file_size > 0:
+                        self._last_upload_sec = max(0.01, (file_size / (1024 * 1024)) / info["transfer_mbps"])
             return {"file_id": rel_path, "name": remote_name, "size": file_size}
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
@@ -1046,19 +1124,31 @@ class RcloneProvider(BaseBackupProvider):
         os.makedirs(os.path.dirname(local_path), exist_ok=True)
         cgroup_cfg = kwargs.get("cgroup_cfg")
         bwlimit = _normalize_bwlimit(kwargs.get("bwlimit") or self.config.get("bwlimit") or (cgroup_cfg or {}).get("rclone_bwlimit") or "")
+        is_bench = bool(kwargs.get("benchmark"))
         tmp_dir = tempfile.mkdtemp(prefix="pp_rcdl_")
         try:
             conf_path, base_target = self._build_remote_spec(tmp_dir)
             rel = remote_file_id.lstrip("/")
             remote_full = f"{base_target}/{rel}" if not base_target.endswith(":") else f"{base_target}{rel}"
             cmd = [self.rclone_bin, "--config", conf_path, "copyto", remote_full, local_path]
+            if is_bench:
+                cmd.extend(["-vv", "--stats", "100h"])
             if bwlimit:
                 cmd.append(f"--bwlimit={bwlimit}")
             if cgroup_cfg:
                 cmd = build_cgroup_cmd(cmd, cgroup_cfg)
-            r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=7200)
+            rc_env = {**os.environ, "RCLONE_ASK_PASSWORD": "false"}
+            r = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=rc_env, timeout=7200)
             if r.returncode != 0:
                 raise BackupProviderError(f"Rclone download thất bại: {(r.stderr or r.stdout).strip()}")
+            if is_bench:
+                info = self._parse_rclone_bench_stderr(r.stderr)
+                self._last_rate_limited = bool(getattr(self, "_last_rate_limited", False) or info["rate_limited"])
+                self._last_shared_client_id = bool(getattr(self, "_last_shared_client_id", False) or info["shared_client"])
+                if info["transfer_mbps"] > 0:
+                    self._last_raw_download_mbps = round(info["transfer_mbps"], 2)
+                    if not info["rate_limited"] and os.path.exists(local_path) and os.path.getsize(local_path) > 0:
+                        self._last_download_sec = max(0.01, (os.path.getsize(local_path) / (1024 * 1024)) / info["transfer_mbps"])
             return True
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
@@ -1123,7 +1213,7 @@ class RcloneProvider(BaseBackupProvider):
             remote_full = self._remote_join(base_target, remote_rel_dir)
             cmd = [self.rclone_bin, "--config", conf_path, "copy", local_dir, remote_full, "--transfers=8", f"--retries={retries}"]
             if self.storage_type == "gdrive":
-                cmd.extend(["--drive-chunk-size", "64M"])
+                cmd.extend(["--drive-chunk-size", "32M"])
             if bwlimit:
                 cmd.append(f"--bwlimit={bwlimit}")
             if exclude_patterns:

@@ -1392,6 +1392,8 @@ async def list_destinations(current_user: dict = Depends(get_current_user)):
                 "last_tested_at": r["last_tested_at"] or "",
                 "created_at": r["created_at"],
                 "auth_mode": cfg.get("auth_mode", "oauth2"),
+                "client_id": cfg.get("client_id", ""),
+                "has_custom_client_id": bool((cfg.get("client_id") or "").strip()),
                 "folder_id": cfg.get("folder_id", ""),
                 "keep_local": cfg.get("keep_local", True),
                 "account_email": cfg.get("account_email", ""),
@@ -1415,7 +1417,7 @@ async def list_destinations(current_user: dict = Depends(get_current_user)):
                 "speed_download_mbps": round(float(r["speed_download_mbps"] or 0), 2),
                 "latency_ms": round(float(r["latency_ms"] or 0), 1),
                 "speed_tested_at": r["speed_tested_at"] or "",
-                "has_secret": bool(cfg.get("secret_key") or cfg.get("password") or cfg.get("private_key") or cfg.get("refresh_token") or cfg.get("service_account_json")),
+                "has_secret": bool(cfg.get("secret_key") or cfg.get("password") or cfg.get("private_key") or cfg.get("refresh_token") or cfg.get("service_account_json") or cfg.get("client_secret") or cfg.get("rclone_token_json")),
             })
         return {
             "status": "ok",
@@ -1462,8 +1464,20 @@ def _build_dest_config(req: DestinationCreateReq, existing_cfg: Optional[Dict[st
                 json.loads(rt_json)
             except Exception:
                 raise HTTPException(status_code=400, detail="Rclone Token JSON không đúng định dạng JSON!")
+            cid = (req.client_id or "").strip()
+            if cid:
+                csec = (req.client_secret or ex.get("client_secret") or "").strip()
+                if not csec:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Khi nhập Client ID riêng, vui lòng nhập kèm Client Secret tương ứng (hoặc bỏ trống cả hai để dùng mặc định của Rclone)!",
+                    )
+            else:
+                csec = ""
             cfg_out = {
                 "auth_mode": "rclone",
+                "client_id": cid,
+                "client_secret": csec,
                 "rclone_token_json": rt_json,
                 "folder_id": (req.folder_id or "").strip(),
                 "drive_id": (req.drive_id or "").strip(),
@@ -1686,7 +1700,14 @@ async def test_raw_destination(req: DestinationCreateReq, current_user: dict = D
             res["upload_mbps"] = bench["upload_mbps"]
             res["download_mbps"] = bench["download_mbps"]
             res["latency_ms"] = bench.get("latency_ms") or latency_ms
-            res["message"] = f"{res.get('message', 'Kết nối thành công!')} | Tốc độ (100MB): ↑ {bench['upload_mbps']} MB/s · ↓ {bench['download_mbps']} MB/s · Ping {res['latency_ms']} ms"
+            res["rate_limited"] = bool(bench.get("rate_limited"))
+            res["using_shared_client_id"] = bool(bench.get("using_shared_client_id"))
+            res["warning"] = bench.get("warning") or ""
+            warn_suffix = ""
+            if res["warning"]:
+                warn_prefix = "⚠️ " if res["rate_limited"] else "💡 "
+                warn_suffix = f" | {warn_prefix}{res['warning']}"
+            res["message"] = f"{res.get('message', 'Kết nối thành công!')} | Tốc độ (100MB): ↑ {bench['upload_mbps']} MB/s · ↓ {bench['download_mbps']} MB/s · Ping {res['latency_ms']} ms{warn_suffix}"
         except Exception:
             res["upload_mbps"] = 0
             res["download_mbps"] = 0
@@ -1766,12 +1787,18 @@ async def test_saved_destination(dest_id: int, current_user: dict = Depends(get_
             sample_b = 100 * 1024 * 1024
             up_m, dl_m = 0.0, 0.0
             bench_ok = False
+            bench_warn = ""
+            bench_rl = False
+            bench_shared = bool(res.get("using_shared_client_id"))
             try:
                 bench = await loop.run_in_executor(None, lambda p=provider, sb=sample_b: p.benchmark_speed(sb))
                 up_m = float(bench.get("upload_mbps") or 0)
                 dl_m = float(bench.get("download_mbps") or 0)
                 if bench.get("latency_ms"):
                     latency_ms = float(bench["latency_ms"])
+                bench_rl = bool(bench.get("rate_limited"))
+                bench_shared = bool(bench.get("using_shared_client_id", bench_shared))
+                bench_warn = bench.get("warning") or ""
                 bench_ok = True
             except Exception:
                 pass
@@ -1793,8 +1820,15 @@ async def test_saved_destination(dest_id: int, current_user: dict = Depends(get_
             res["upload_mbps"] = up_m
             res["download_mbps"] = dl_m
             res["latency_ms"] = latency_ms
+            res["rate_limited"] = bench_rl
+            res["using_shared_client_id"] = bench_shared
+            res["warning"] = bench_warn
             if bench_ok:
-                res["message"] = f"{res.get('message', 'Kết nối thành công!')} | Tốc độ (100MB): ↑ {up_m} MB/s · ↓ {dl_m} MB/s · Ping {latency_ms} ms"
+                warn_suffix = ""
+                if bench_warn:
+                    warn_prefix = "⚠️ " if bench_rl else "💡 "
+                    warn_suffix = f" | {warn_prefix}{bench_warn}"
+                res["message"] = f"{res.get('message', 'Kết nối thành công!')} | Tốc độ (100MB): ↑ {up_m} MB/s · ↓ {dl_m} MB/s · Ping {latency_ms} ms{warn_suffix}"
             else:
                 res["message"] = f"{res.get('message', 'Kết nối thành công!')} | Ping {latency_ms} ms (chưa đo được băng thông 100MB)"
             return res

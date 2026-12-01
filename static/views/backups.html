@@ -285,7 +285,11 @@
                                     <div class="space-y-1 text-[11px] text-slate-400">
                                         <div v-if="d.storage_type === 'local'" class="truncate font-mono">Path: <span class="text-slate-200">{{ d.local_path }}</span></div>
                                         <template v-else-if="d.storage_type === 'gdrive'">
-                                            <div>Auth: <b class="text-slate-200">{{ d.auth_mode === 'rclone' ? 'Rclone Token' : (d.auth_mode === 'service_account' ? 'Service Account' : 'OAuth2') }}</b></div>
+                                            <div class="flex flex-wrap items-center gap-1">
+                                                <span>Auth: <b class="text-slate-200">{{ d.auth_mode === 'rclone' ? 'Rclone Token' : (d.auth_mode === 'service_account' ? 'Service Account' : 'OAuth2') }}</b></span>
+                                                <span v-if="d.auth_mode === 'rclone' && d.has_custom_client_id" class="px-1.5 py-0.5 rounded text-[9.5px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Client ID riêng</span>
+                                                <span v-else-if="d.auth_mode === 'rclone'" title="Đang dùng Client ID mặc định của Rclone (có thể bị Google giới hạn 403). Sửa để nhập Client ID riêng." class="px-1.5 py-0.5 rounded text-[9.5px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">Shared Client ID</span>
+                                            </div>
                                             <div v-if="d.account_email" class="truncate">Email: <b class="text-sky-400">{{ d.account_email }}</b></div>
                                             <div class="truncate font-mono">Folder: <span class="text-slate-300">{{ d.folder_id || d.base_path || 'Auto' }}</span></div>
                                         </template>
@@ -1144,8 +1148,19 @@
                                         <input type="text" v-model="destForm.folder_id" placeholder="Google Drive Folder ID (tùy chọn)" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono">
                                     </template>
                                     <template v-else>
-                                        <div class="p-2.5 rounded-lg bg-sky-950/25 border border-sky-500/30 text-[11px] text-slate-300">
-                                            Chạy <code class="text-sky-300">rclone authorize "drive"</code> trên máy tính có trình duyệt, sau đó dán đoạn JSON token trả về vào ô dưới đây (không cần tự tạo Google Cloud Client ID).
+                                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                            <input type="text" v-model="destForm.client_id" placeholder="Client ID riêng (tùy chọn — bỏ trống dùng mặc định Rclone)" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono text-[11px]">
+                                            <input type="password" v-model="destForm.client_secret" :placeholder="destEditId && destForm.client_id ? 'Client Secret (bỏ trống để giữ cũ)' : 'Client Secret riêng (tùy chọn)'" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono text-[11px]">
+                                        </div>
+                                        <div class="p-2.5 rounded-lg bg-sky-950/25 border border-sky-500/30 text-[11px] text-slate-300 space-y-1.5">
+                                            <div class="flex items-center justify-between gap-2">
+                                                <span>Chạy lệnh dưới đây trên máy có trình duyệt, sau đó dán JSON token vào ô bên dưới:</span>
+                                                <button type="button" @click="copyRcloneAuthorizeCmd" class="shrink-0 px-2 py-0.5 rounded bg-sky-600/30 hover:bg-sky-600/50 border border-sky-500/40 text-sky-200 font-semibold text-[10px]">Copy lệnh</button>
+                                            </div>
+                                            <div class="px-2 py-1 rounded bg-canvas/80 border border-default/60 font-mono text-[10.5px] text-sky-300 break-all select-all">{{ rcloneGdriveAuthCmd }}</div>
+                                            <div class="text-[10px] text-slate-400">
+                                                💡 Bỏ trống Client ID để dùng mặc định của Rclone (có thể bị Google giới hạn 403). Nếu nhập Client ID &amp; Secret riêng để đạt tối đa băng thông, hãy tạo token bằng đúng lệnh trên.
+                                            </div>
                                         </div>
                                         <textarea v-model="destForm.rclone_token_json" rows="3" placeholder='{"access_token":"...","token_type":"Bearer","refresh_token":"...","expiry":"..."}' class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono text-[11px]"></textarea>
                                         <div class="grid grid-cols-2 gap-3">
