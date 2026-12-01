@@ -1678,21 +1678,20 @@ async def test_raw_destination(req: DestinationCreateReq, current_user: dict = D
     try:
         provider = get_provider(stype, cfg)
         loop = asyncio.get_event_loop()
-        t_lat0 = time.monotonic()
         res = await loop.run_in_executor(None, provider.test_connection)
-        latency_ms = round((time.monotonic() - t_lat0) * 1000.0, 1)
-        sample_b = (4 * 1024 * 1024) if stype == "local" else (1024 * 1024)
+        latency_ms = await loop.run_in_executor(None, provider.measure_latency_ms)
+        sample_b = 100 * 1024 * 1024
         try:
             bench = await loop.run_in_executor(None, lambda p=provider, sb=sample_b: p.benchmark_speed(sb))
             res["upload_mbps"] = bench["upload_mbps"]
             res["download_mbps"] = bench["download_mbps"]
-            res["latency_ms"] = latency_ms
-            res["message"] = f"{res.get('message', 'Kết nối thành công!')} | Tốc độ: ↑ {bench['upload_mbps']} MB/s · ↓ {bench['download_mbps']} MB/s · Ping {latency_ms} ms"
+            res["latency_ms"] = bench.get("latency_ms") or latency_ms
+            res["message"] = f"{res.get('message', 'Kết nối thành công!')} | Tốc độ (100MB): ↑ {bench['upload_mbps']} MB/s · ↓ {bench['download_mbps']} MB/s · Ping {res['latency_ms']} ms"
         except Exception:
             res["upload_mbps"] = 0
             res["download_mbps"] = 0
             res["latency_ms"] = latency_ms
-            res["message"] = f"{res.get('message', 'Kết nối thành công!')} | Ping {latency_ms} ms (chưa đo được băng thông)"
+            res["message"] = f"{res.get('message', 'Kết nối thành công!')} | Ping {latency_ms} ms (chưa đo được băng thông 100MB)"
         return res
     except BackupProviderError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -1762,16 +1761,17 @@ async def test_saved_destination(dest_id: int, current_user: dict = Depends(get_
         try:
             provider = get_provider(row["storage_type"], cfg)
             loop = asyncio.get_event_loop()
-            t_lat0 = time.monotonic()
             res = await loop.run_in_executor(None, provider.test_connection)
-            latency_ms = round((time.monotonic() - t_lat0) * 1000.0, 1)
-            sample_b = (4 * 1024 * 1024) if (row["storage_type"] or "").lower() == "local" else (1024 * 1024)
+            latency_ms = await loop.run_in_executor(None, provider.measure_latency_ms)
+            sample_b = 100 * 1024 * 1024
             up_m, dl_m = 0.0, 0.0
             bench_ok = False
             try:
                 bench = await loop.run_in_executor(None, lambda p=provider, sb=sample_b: p.benchmark_speed(sb))
                 up_m = float(bench.get("upload_mbps") or 0)
                 dl_m = float(bench.get("download_mbps") or 0)
+                if bench.get("latency_ms"):
+                    latency_ms = float(bench["latency_ms"])
                 bench_ok = True
             except Exception:
                 pass
@@ -1794,9 +1794,9 @@ async def test_saved_destination(dest_id: int, current_user: dict = Depends(get_
             res["download_mbps"] = dl_m
             res["latency_ms"] = latency_ms
             if bench_ok:
-                res["message"] = f"{res.get('message', 'Kết nối thành công!')} | Tốc độ: ↑ {up_m} MB/s · ↓ {dl_m} MB/s · Ping {latency_ms} ms"
+                res["message"] = f"{res.get('message', 'Kết nối thành công!')} | Tốc độ (100MB): ↑ {up_m} MB/s · ↓ {dl_m} MB/s · Ping {latency_ms} ms"
             else:
-                res["message"] = f"{res.get('message', 'Kết nối thành công!')} | Ping {latency_ms} ms (chưa đo được băng thông)"
+                res["message"] = f"{res.get('message', 'Kết nối thành công!')} | Ping {latency_ms} ms (chưa đo được băng thông 100MB)"
             return res
         except Exception as e:
             await db.execute(

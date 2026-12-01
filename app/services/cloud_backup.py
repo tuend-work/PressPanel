@@ -1276,15 +1276,19 @@ async def create_website_backup(
 
                     est_size = int(up_meta.get("bytes_transferred", 0)) + int(up_files.get("bytes_transferred", 0))
                     if did > 0:
-                        real_up = round((est_size / (1024 * 1024)) / t_up_sec, 2) if est_size >= 512 * 1024 else None
+                        real_up = round((est_size / (1024 * 1024)) / t_up_sec, 2) if est_size >= 5 * 1024 * 1024 else None
                         try:
-                            sample_b = (2 * 1024 * 1024) if d_stype == "local" else (512 * 1024)
-                            b_res = await loop.run_in_executor(None, lambda p=provider, sb=sample_b: p.benchmark_speed(sb))
-                            up_m = real_up if real_up else b_res.get("upload_mbps", 0)
-                            dl_m = b_res.get("download_mbps", 0)
-                            await update_destination_speed(db, did, upload_mbps=up_m, download_mbps=dl_m)
-                            if run_logger:
-                                run_logger.info(f"[{domain_name}] Tốc độ '{dest_info['name']}': ↑ {up_m} MB/s · ↓ {dl_m} MB/s")
+                            if await _should_run_speed_probe(db, did):
+                                b_res = await loop.run_in_executor(None, lambda p=provider: p.benchmark_speed(100 * 1024 * 1024))
+                                up_m = real_up if real_up else b_res.get("upload_mbps", 0)
+                                dl_m = b_res.get("download_mbps", 0)
+                                lat_m = b_res.get("latency_ms")
+                                await update_destination_speed(db, did, upload_mbps=up_m, download_mbps=dl_m, latency_ms=lat_m)
+                                if run_logger:
+                                    run_logger.info(f"[{domain_name}] Tốc độ '{dest_info['name']}' (100MB): ↑ {up_m} MB/s · ↓ {dl_m} MB/s")
+                            elif real_up:
+                                lat_m = await loop.run_in_executor(None, provider.measure_latency_ms)
+                                await update_destination_speed(db, did, upload_mbps=real_up, latency_ms=lat_m)
                         except Exception:
                             if real_up:
                                 await update_destination_speed(db, did, upload_mbps=real_up)
@@ -1374,15 +1378,19 @@ async def create_website_backup(
                     lambda p=provider, la=local_archive, fn=b_filename: p.upload_file(la, fn, rel_subfolder, cgroup_cfg=cfg),
                 )
                 t_up_sec = max(0.001, time.monotonic() - t_up0)
-                real_up = round((d_file_size / (1024 * 1024)) / t_up_sec, 2) if d_file_size >= 512 * 1024 else None
+                real_up = round((d_file_size / (1024 * 1024)) / t_up_sec, 2) if d_file_size >= 5 * 1024 * 1024 else None
                 try:
-                    sample_b = (2 * 1024 * 1024) if dest_info["storage_type"] == "local" else (512 * 1024)
-                    b_res = await loop.run_in_executor(None, lambda p=provider, sb=sample_b: p.benchmark_speed(sb))
-                    up_m = real_up if real_up else b_res.get("upload_mbps", 0)
-                    dl_m = b_res.get("download_mbps", 0)
-                    await update_destination_speed(db, did, upload_mbps=up_m, download_mbps=dl_m)
-                    if run_logger:
-                        run_logger.info(f"[{domain_name}] Tốc độ '{dest_info['name']}': ↑ {up_m} MB/s · ↓ {dl_m} MB/s")
+                    if await _should_run_speed_probe(db, did):
+                        b_res = await loop.run_in_executor(None, lambda p=provider: p.benchmark_speed(100 * 1024 * 1024))
+                        up_m = real_up if real_up else b_res.get("upload_mbps", 0)
+                        dl_m = b_res.get("download_mbps", 0)
+                        lat_m = b_res.get("latency_ms")
+                        await update_destination_speed(db, did, upload_mbps=up_m, download_mbps=dl_m, latency_ms=lat_m)
+                        if run_logger:
+                            run_logger.info(f"[{domain_name}] Tốc độ '{dest_info['name']}' (100MB): ↑ {up_m} MB/s · ↓ {dl_m} MB/s")
+                    elif real_up:
+                        lat_m = await loop.run_in_executor(None, provider.measure_latency_ms)
+                        await update_destination_speed(db, did, upload_mbps=real_up, latency_ms=lat_m)
                 except Exception:
                     if real_up:
                         await update_destination_speed(db, did, upload_mbps=real_up)
@@ -1545,6 +1553,24 @@ async def update_destination_speed(
         await db.commit()
     except Exception:
         pass
+
+
+async def _should_run_speed_probe(db, dest_id: int, min_interval_sec: int = 300) -> bool:
+    """Chỉ chạy probe 100MB nếu Destination chưa từng đo hoặc lần đo gần nhất đã quá min_interval_sec."""
+    if not dest_id or int(dest_id) <= 0:
+        return False
+    try:
+        c = await db.execute(
+            "SELECT speed_tested_at, COALESCE(speed_download_mbps, 0) as dl FROM backup_destinations WHERE id = ?",
+            (int(dest_id),),
+        )
+        r = await c.fetchone()
+        if not r or not r["speed_tested_at"] or float(r["dl"] or 0) <= 0:
+            return True
+        tested_dt = datetime.datetime.strptime(str(r["speed_tested_at"]).strip(), "%Y-%m-%d %H:%M:%S")
+        return (datetime.datetime.now() - tested_dt).total_seconds() >= min_interval_sec
+    except Exception:
+        return True
 
 
 async def _find_sibling_backup_copies(db, backup_row: dict) -> List[Dict[str, Any]]:

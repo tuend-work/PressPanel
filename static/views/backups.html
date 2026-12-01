@@ -314,7 +314,9 @@
                                             ● {{ d.status === 'error' ? 'Lỗi' : 'Sẵn sàng' }}
                                         </span>
                                         <div class="flex flex-wrap items-center gap-2">
-                                            <button @click="testSavedDestination(d)" class="text-sky-400 hover:underline text-[11px] font-medium">Test</button>
+                                            <button @click="testSavedDestination(d)" :disabled="testingSavedDestId === d.id" class="text-sky-400 hover:underline text-[11px] font-medium disabled:opacity-60">
+                                                {{ testingSavedDestId === d.id ? 'Đang test 100MB...' : 'Test' }}
+                                            </button>
                                             <button @click="reindexDestination(d)" class="text-violet-400 hover:underline text-[11px] font-medium" title="Quét & nạp bản backup từ Destination vào Accounts">Reindex</button>
                                             <button @click="openEditDestModal(d)" class="text-amber-300 hover:underline text-[11px] font-medium">Sửa</button>
                                             <button @click="openExportDestModal(d)" class="text-slate-300 hover:underline text-[11px] font-medium">Xuất</button>
@@ -1247,8 +1249,8 @@
                             </div>
                             <div class="flex items-center justify-between gap-2 p-4 border-t border-default">
                                 <button type="button" @click="testRawDestination" :disabled="testingDest"
-                                    class="px-3.5 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/35 text-sky-300 border border-sky-500/30 font-medium">
-                                    {{ testingDest ? 'Đang kiểm tra...' : '🔌 Kiểm Tra Kết Nối' }}
+                                    class="px-3.5 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/35 text-sky-300 border border-sky-500/30 font-medium disabled:opacity-60">
+                                    {{ testingDest ? 'Đang test 100MB...' : '🔌 Kiểm Tra Kết Nối' }}
                                 </button>
                                 <div class="flex items-center gap-2">
                                     <button type="button" @click="showAddDestModal = false" class="px-3.5 py-1.5 rounded-lg bg-surface text-slate-300 font-medium">Hủy</button>

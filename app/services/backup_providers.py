@@ -10,6 +10,7 @@ import json
 import time
 import shlex
 import shutil
+import socket
 import base64
 import logging
 import tempfile
@@ -90,33 +91,90 @@ class BaseBackupProvider:
     def delete_directory(self, remote_rel_dir: str) -> bool:
         return False
 
-    def benchmark_speed(self, sample_bytes: int = 1024 * 1024) -> Dict[str, Any]:
-        """Đo tốc độ Upload / Download thực tế (MB/s) bằng tệp ngẫu nhiên và tự dọn sạch sau khi test."""
-        sample_bytes = max(64 * 1024, int(sample_bytes or 1024 * 1024))
+    def measure_latency_ms(self) -> float:
+        """Đo độ trễ mạng thực tế (TCP connect RTT) tới máy chủ đích (ms)."""
+        st = (self.provider_type or "").lower().strip()
+        if st == "local":
+            return 0.1
+        c = self.config or {}
+        host = ""
+        port = 443
+        if st == "gdrive":
+            host, port = "www.googleapis.com", 443
+        elif st == "onedrive":
+            host, port = "graph.microsoft.com", 443
+        elif st == "dropbox":
+            host, port = "api.dropboxapi.com", 443
+        elif st in ("sftp", "ssh", "rsync_ssh"):
+            host = (c.get("host") or c.get("sftp_host") or "").strip()
+            port = int(c.get("port") or c.get("sftp_port") or 22)
+        elif st in ("ftp", "ftps"):
+            host = (c.get("host") or c.get("sftp_host") or "").strip()
+            port = int(c.get("port") or c.get("sftp_port") or 21)
+        else:
+            ep = (c.get("endpoint") or c.get("url") or "").strip()
+            if ep:
+                if "://" not in ep:
+                    ep = "https://" + ep
+                parsed = urllib.parse.urlparse(ep)
+                host = parsed.hostname or ""
+                port = parsed.port or (80 if parsed.scheme == "http" else 443)
+            elif st == "b2":
+                host, port = "api.backblazeb2.com", 443
+            else:
+                host, port = "s3.amazonaws.com", 443
+        if not host:
+            return 0.0
+        best: Optional[float] = None
+        for _ in range(2):
+            try:
+                t0 = time.monotonic()
+                with socket.create_connection((host, port), timeout=5):
+                    dt = (time.monotonic() - t0) * 1000.0
+                    if best is None or dt < best:
+                        best = dt
+            except Exception:
+                pass
+        return round(best, 1) if best is not None else 0.0
+
+    def benchmark_speed(self, sample_bytes: int = 100 * 1024 * 1024) -> Dict[str, Any]:
+        """Đo tốc độ Upload / Download thực tế (MB/s) bằng tệp ngẫu nhiên (mặc định 100 MB) và tự dọn sạch."""
+        sample_bytes = max(1024 * 1024, int(sample_bytes or 100 * 1024 * 1024))
         tmp_dir = tempfile.mkdtemp(prefix="pp_bench_")
         up_path = os.path.join(tmp_dir, "probe_up.bin")
         dl_path = os.path.join(tmp_dir, "probe_dl.bin")
         probe_name = f".pp_speedtest_{int(time.time())}_{os.getpid()}.bin"
         remote_id = ""
         try:
+            chunk_sz = 4 * 1024 * 1024
+            rem = sample_bytes
             with open(up_path, "wb") as f:
-                f.write(os.urandom(sample_bytes))
+                while rem > 0:
+                    w_sz = min(chunk_sz, rem)
+                    f.write(os.urandom(w_sz))
+                    rem -= w_sz
             mb = sample_bytes / (1024 * 1024)
 
+            self._last_upload_sec = None
             t0 = time.monotonic()
             up_res = self.upload_file(up_path, probe_name, subfolder="")
-            up_sec = max(0.001, time.monotonic() - t0)
+            wall_up = max(0.001, time.monotonic() - t0)
+            up_sec = self._last_upload_sec if getattr(self, "_last_upload_sec", None) else wall_up
             remote_id = str((up_res or {}).get("file_id") or "")
 
+            self._last_download_sec = None
             t1 = time.monotonic()
             ok_dl = self.download_file(remote_id, dl_path)
-            dl_sec = max(0.001, time.monotonic() - t1)
+            wall_dl = max(0.001, time.monotonic() - t1)
+            dl_sec = self._last_download_sec if getattr(self, "_last_download_sec", None) else wall_dl
             if not ok_dl or not os.path.exists(dl_path) or os.path.getsize(dl_path) <= 0:
                 raise BackupProviderError("Kiểm tra tải xuống (download probe) thất bại!")
 
+            latency_ms = self.measure_latency_ms()
             return {
                 "upload_mbps": round(mb / up_sec, 2),
                 "download_mbps": round(mb / dl_sec, 2),
+                "latency_ms": latency_ms,
                 "sample_mb": round(mb, 2),
             }
         finally:
@@ -139,7 +197,7 @@ class GoogleDriveProvider(BaseBackupProvider):
     TOKEN_URL = "https://oauth2.googleapis.com/token"
     DRIVE_API = "https://www.googleapis.com/drive/v3"
     UPLOAD_API = "https://www.googleapis.com/upload/drive/v3"
-    CHUNK_SIZE = 8 * 1024 * 1024  # 8 MB chunk cho resumable upload
+    CHUNK_SIZE = 16 * 1024 * 1024  # 16 MB chunk cho resumable upload tốc độ cao
 
     def __init__(self, config: Dict[str, Any]):
         super().__init__(config)
@@ -378,6 +436,7 @@ class GoogleDriveProvider(BaseBackupProvider):
 
         result_data: Dict[str, Any] = {}
         bw_bps = _parse_bwlimit_bytes_per_sec((kwargs.get("cgroup_cfg") or {}).get("rclone_bwlimit") or kwargs.get("bwlimit") or self.config.get("bwlimit") or "")
+        t_stream = time.monotonic()
         with open(local_path, "rb") as f:
             offset = 0
             while offset < file_size:
@@ -409,6 +468,7 @@ class GoogleDriveProvider(BaseBackupProvider):
                     if expected_dt > elapsed:
                         time.sleep(min(30.0, expected_dt - elapsed))
 
+        self._last_upload_sec = max(0.001, time.monotonic() - t_stream)
         return {
             "file_id": result_data.get("id", ""),
             "name": result_data.get("name", remote_name),
@@ -425,11 +485,13 @@ class GoogleDriveProvider(BaseBackupProvider):
             req.add_header(k, v)
         try:
             with urllib.request.urlopen(req, timeout=600) as resp, open(local_path, "wb") as out:
+                t_stream = time.monotonic()
                 while True:
                     buf = resp.read(1024 * 1024)
                     if not buf:
                         break
                     out.write(buf)
+                self._last_download_sec = max(0.001, time.monotonic() - t_stream)
             return True
         except Exception as e:
             raise BackupProviderError(f"Không thể tải bản sao lưu từ Google Drive: {e}")
@@ -965,6 +1027,8 @@ class RcloneProvider(BaseBackupProvider):
                 remote_full = f"{base_target}{rel_path}"
 
             cmd = [self.rclone_bin, "--config", conf_path, "copyto", local_path, remote_full, f"--retries={retries}"]
+            if self.storage_type == "gdrive":
+                cmd.extend(["--drive-chunk-size", "64M"])
             if bwlimit:
                 cmd.append(f"--bwlimit={bwlimit}")
             if cgroup_cfg:
@@ -1058,6 +1122,8 @@ class RcloneProvider(BaseBackupProvider):
             conf_path, base_target = self._build_remote_spec(tmp_dir)
             remote_full = self._remote_join(base_target, remote_rel_dir)
             cmd = [self.rclone_bin, "--config", conf_path, "copy", local_dir, remote_full, "--transfers=8", f"--retries={retries}"]
+            if self.storage_type == "gdrive":
+                cmd.extend(["--drive-chunk-size", "64M"])
             if bwlimit:
                 cmd.append(f"--bwlimit={bwlimit}")
             if exclude_patterns:
