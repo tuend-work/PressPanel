@@ -7866,17 +7866,17 @@ if ($host ~* ^www\\.(.*)$) {
                     };
 
                     terminalSocket.onmessage = (event) => {
-                        xtermInstance.write(event.data);
+                        if (xtermInstance) xtermInstance.write(event.data);
                     };
 
                     terminalSocket.onclose = () => {
                         terminalConnected.value = false;
-                        xtermInstance.writeln('\r\n\x1b[33m\r\n[Phiên làm việc Terminal đã kết thúc]\x1b[0m\r\n');
+                        if (xtermInstance) xtermInstance.writeln('\r\n\x1b[33m\r\n[Phiên làm việc Terminal đã kết thúc]\x1b[0m\r\n');
                     };
 
                     terminalSocket.onerror = (err) => {
                         terminalConnected.value = false;
-                        xtermInstance.writeln('\r\n\x1b[31m[Lỗi kết nối WebSocket Terminal]\x1b[0m\r\n');
+                        if (xtermInstance) xtermInstance.writeln('\r\n\x1b[31m[Lỗi kết nối WebSocket Terminal]\x1b[0m\r\n');
                     };
 
                     xtermInstance.onData((data) => {
