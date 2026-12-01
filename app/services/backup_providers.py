@@ -91,6 +91,15 @@ class BaseBackupProvider:
     def delete_directory(self, remote_rel_dir: str) -> bool:
         return False
 
+    def get_storage_quota(self) -> Dict[str, Any]:
+        """Lấy dung lượng đã dùng / tổng dung lượng / còn trống (GB) của Destination."""
+        return {
+            "quota_used_gb": 0.0,
+            "quota_limit_gb": 0.0,
+            "quota_free_gb": 0.0,
+            "quota_supported": False,
+        }
+
     def measure_latency_ms(self) -> float:
         """Đo độ trễ mạng thực tế (TCP connect RTT) tới máy chủ đích (ms)."""
         st = (self.provider_type or "").lower().strip()
@@ -423,24 +432,37 @@ class GoogleDriveProvider(BaseBackupProvider):
             return folder_id
         return "root"
 
-    def test_connection(self) -> Dict[str, Any]:
+    def get_storage_quota(self) -> Dict[str, Any]:
         _, about, _ = self._http_json(
             f"{self.DRIVE_API}/about?fields=user(displayName,emailAddress),storageQuota(limit,usage)",
             headers=self._auth_headers(),
         )
-        root_id = self._resolve_root_folder()
         user_info = about.get("user") or {}
         quota = about.get("storageQuota") or {}
         limit_b = int(quota.get("limit") or 0)
         usage_b = int(quota.get("usage") or 0)
+        free_b = max(0, limit_b - usage_b) if limit_b > 0 else 0
         return {
-            "status": "ok",
             "account_email": user_info.get("emailAddress") or "",
             "account_name": user_info.get("displayName") or "",
+            "quota_used_gb": round(usage_b / (1024 ** 3), 2) if usage_b else 0.0,
+            "quota_limit_gb": round(limit_b / (1024 ** 3), 2) if limit_b else 0.0,
+            "quota_free_gb": round(free_b / (1024 ** 3), 2) if limit_b > 0 else 0.0,
+            "quota_supported": True,
+        }
+
+    def test_connection(self) -> Dict[str, Any]:
+        q = self.get_storage_quota()
+        root_id = self._resolve_root_folder()
+        return {
+            "status": "ok",
+            "account_email": q.get("account_email", ""),
+            "account_name": q.get("account_name", ""),
             "folder_id": root_id,
-            "quota_used_gb": round(usage_b / (1024 ** 3), 2) if usage_b else 0,
-            "quota_limit_gb": round(limit_b / (1024 ** 3), 2) if limit_b else 0,
-            "message": f"Kết nối Google Drive thành công ({user_info.get('emailAddress') or 'Service Account'})!",
+            "quota_used_gb": q.get("quota_used_gb", 0.0),
+            "quota_limit_gb": q.get("quota_limit_gb", 0.0),
+            "quota_free_gb": q.get("quota_free_gb", 0.0),
+            "message": f"Kết nối Google Drive thành công ({q.get('account_email') or 'Service Account'})!",
         }
 
     def upload_file(self, local_path: str, remote_name: str, subfolder: str = "", **kwargs) -> Dict[str, Any]:
@@ -626,6 +648,22 @@ class LocalProvider(BaseBackupProvider):
             except Exception:
                 pass
 
+    def get_storage_quota(self) -> Dict[str, Any]:
+        bdir = self._base_dir()
+        check_path = bdir
+        while check_path and not os.path.exists(check_path):
+            parent = os.path.dirname(check_path)
+            if parent == check_path:
+                break
+            check_path = parent
+        du = shutil.disk_usage(check_path or "/")
+        return {
+            "quota_used_gb": round(du.used / (1024 ** 3), 2),
+            "quota_limit_gb": round(du.total / (1024 ** 3), 2),
+            "quota_free_gb": round(du.free / (1024 ** 3), 2),
+            "quota_supported": True,
+        }
+
     def test_connection(self) -> Dict[str, Any]:
         bdir = self._base_dir()
         self._ensure_dir(bdir)
@@ -642,12 +680,18 @@ class LocalProvider(BaseBackupProvider):
         except Exception as e:
             raise BackupProviderError(f"Không có quyền ghi vào thư mục {bdir}: {e}")
         du = shutil.disk_usage(bdir)
+        used_gb = round(du.used / (1024 ** 3), 2)
+        total_gb = round(du.total / (1024 ** 3), 2)
+        free_gb = round(du.free / (1024 ** 3), 2)
         return {
             "status": "ok",
             "local_path": bdir,
-            "free_gb": round(du.free / (1024 ** 3), 2),
-            "total_gb": round(du.total / (1024 ** 3), 2),
-            "message": f"Thư mục cục bộ '{bdir}' sẵn sàng (Trống {round(du.free / (1024 ** 3), 2)} GB).",
+            "free_gb": free_gb,
+            "total_gb": total_gb,
+            "quota_used_gb": used_gb,
+            "quota_limit_gb": total_gb,
+            "quota_free_gb": free_gb,
+            "message": f"Thư mục cục bộ '{bdir}' sẵn sàng (Còn trống {free_gb} / {total_gb} GB).",
         }
 
     def upload_file(self, local_path: str, remote_name: str, subfolder: str = "", **kwargs) -> Dict[str, Any]:
@@ -1010,6 +1054,66 @@ class RcloneProvider(BaseBackupProvider):
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
+    def get_storage_quota(self) -> Dict[str, Any]:
+        tmp_dir = tempfile.mkdtemp(prefix="pp_rcq_")
+        try:
+            conf_path, target = self._build_remote_spec(tmp_dir)
+            fast_flags = [
+                "--retries", "1",
+                "--low-level-retries", "1",
+                "--retries-sleep", "1s",
+                "--contimeout", "10s",
+                "--timeout", "15s",
+            ]
+            rc_env = {**os.environ, "RCLONE_ASK_PASSWORD": "false"}
+            remote_root = target.split(":", 1)[0] + ":" if ":" in target else target
+            r = subprocess.run(
+                [self.rclone_bin, "--config", conf_path, "about", remote_root, "--json", *fast_flags],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=rc_env, timeout=20
+            )
+            if r.returncode == 0 and r.stdout.strip():
+                try:
+                    info = json.loads(r.stdout)
+                    total_b = int(info.get("total") or 0)
+                    used_b = int(info.get("used") or 0)
+                    if "free" in info and info.get("free") is not None:
+                        free_b = max(0, int(info.get("free") or 0))
+                    elif total_b > 0:
+                        free_b = max(0, total_b - used_b)
+                    else:
+                        free_b = 0
+                    if total_b > 0 or used_b > 0 or free_b > 0:
+                        return {
+                            "quota_used_gb": round(used_b / (1024 ** 3), 2),
+                            "quota_limit_gb": round(total_b / (1024 ** 3), 2),
+                            "quota_free_gb": round(free_b / (1024 ** 3), 2),
+                            "quota_supported": True,
+                        }
+                except Exception:
+                    pass
+
+            r2 = subprocess.run(
+                [self.rclone_bin, "--config", conf_path, "size", target, "--json", *fast_flags],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=rc_env, timeout=20
+            )
+            if r2.returncode == 0 and r2.stdout.strip():
+                try:
+                    sz = json.loads(r2.stdout)
+                    used_b = int(sz.get("bytes") or 0)
+                    return {
+                        "quota_used_gb": round(used_b / (1024 ** 3), 2),
+                        "quota_limit_gb": 0.0,
+                        "quota_free_gb": 0.0,
+                        "quota_supported": True,
+                    }
+                except Exception:
+                    pass
+            return {"quota_used_gb": 0.0, "quota_limit_gb": 0.0, "quota_free_gb": 0.0, "quota_supported": False}
+        except Exception:
+            return {"quota_used_gb": 0.0, "quota_limit_gb": 0.0, "quota_free_gb": 0.0, "quota_supported": False}
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
     def test_connection(self) -> Dict[str, Any]:
         tmp_dir = tempfile.mkdtemp(prefix="pp_rctest_")
         target = self.storage_type.upper()
@@ -1038,10 +1142,22 @@ class RcloneProvider(BaseBackupProvider):
                     if "unauthorized_client" in err_msg.lower():
                         err_msg += ' — Gợi ý: Rclone Token JSON phải được tạo bằng đúng cặp Client ID & Client Secret đã nhập (rclone authorize "drive" "<client_id>" "<client_secret>")!'
                     raise BackupProviderError(f"Kết nối {self.storage_type.upper()} thất bại: {err_msg}")
+            quota_info = {"quota_used_gb": 0.0, "quota_limit_gb": 0.0, "quota_free_gb": 0.0}
+            try:
+                q_res = self.get_storage_quota()
+                if q_res.get("quota_supported"):
+                    quota_info = {
+                        "quota_used_gb": q_res.get("quota_used_gb", 0.0),
+                        "quota_limit_gb": q_res.get("quota_limit_gb", 0.0),
+                        "quota_free_gb": q_res.get("quota_free_gb", 0.0),
+                    }
+            except Exception:
+                pass
             return {
                 "status": "ok",
                 "target": target,
                 "using_shared_client_id": bool(self.storage_type == "gdrive" and not str(self.config.get("client_id") or "").strip()),
+                **quota_info,
                 "message": f"Kết nối {self.storage_type.upper()} qua Rclone thành công ({target})!",
             }
         except subprocess.TimeoutExpired as te:
@@ -1546,6 +1662,23 @@ class RsyncSSHProvider(BaseBackupProvider):
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
+    def get_storage_quota(self) -> Dict[str, Any]:
+        root = self._remote_root()
+        r = self._run_ssh(f"df -PB1 {shlex.quote(root)} | tail -n 1", timeout=20)
+        if r.returncode == 0 and r.stdout.strip():
+            parts = r.stdout.strip().split()
+            if len(parts) >= 4 and parts[1].isdigit() and parts[2].isdigit() and parts[3].isdigit():
+                total_b = int(parts[1])
+                used_b = int(parts[2])
+                avail_b = int(parts[3])
+                return {
+                    "quota_used_gb": round(used_b / (1024 ** 3), 2),
+                    "quota_limit_gb": round(total_b / (1024 ** 3), 2),
+                    "quota_free_gb": round(avail_b / (1024 ** 3), 2),
+                    "quota_supported": True,
+                }
+        return {"quota_used_gb": 0.0, "quota_limit_gb": 0.0, "quota_free_gb": 0.0, "quota_supported": False}
+
     def test_connection(self) -> Dict[str, Any]:
         self._ensure_local_rsync()
         rs_info = self.ensure_remote_rsync(force=True)
@@ -1554,10 +1687,22 @@ class RsyncSSHProvider(BaseBackupProvider):
         if r.returncode != 0:
             err = (r.stderr or r.stdout or "Không có quyền ghi thư mục đích").strip()[:300]
             raise BackupProviderError(f"Thư mục đích {root} không thể ghi: {err}")
+        quota_info = {"quota_used_gb": 0.0, "quota_limit_gb": 0.0, "quota_free_gb": 0.0}
+        try:
+            q_res = self.get_storage_quota()
+            if q_res.get("quota_supported"):
+                quota_info = {
+                    "quota_used_gb": q_res.get("quota_used_gb", 0.0),
+                    "quota_limit_gb": q_res.get("quota_limit_gb", 0.0),
+                    "quota_free_gb": q_res.get("quota_free_gb", 0.0),
+                }
+        except Exception:
+            pass
         host, port, user, _, _ = self._conn_params()
         status_note = "đã tự động cài đặt rsync" if rs_info.get("installed_now") else "đã có sẵn rsync"
         return {
             "status": "ok",
+            **quota_info,
             "message": f"Kết nối Rsync/SSH thành công ({user}@{host}:{port}:{root}) — {status_note}!",
             "rsync_info": rs_info,
         }

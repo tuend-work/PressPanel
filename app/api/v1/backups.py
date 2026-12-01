@@ -1385,6 +1385,27 @@ async def list_destinations(current_user: dict = Depends(get_current_user)):
                     cfg = json.loads(r["config_json"])
             except Exception:
                 cfg = {}
+            q_used = round(float(cfg.get("quota_used_gb") or 0), 2)
+            q_limit = round(float(cfg.get("quota_limit_gb") or 0), 2)
+            q_free = round(float(cfg.get("quota_free_gb") or 0), 2)
+            if (r["storage_type"] or "").lower() == "local":
+                try:
+                    import shutil
+                    lpath = (cfg.get("local_path") or "/backup").strip() or "/backup"
+                    chk = lpath
+                    while chk and not os.path.exists(chk):
+                        parent = os.path.dirname(chk)
+                        if parent == chk:
+                            break
+                        chk = parent
+                    du = shutil.disk_usage(chk or "/")
+                    q_used = round(du.used / (1024 ** 3), 2)
+                    q_limit = round(du.total / (1024 ** 3), 2)
+                    q_free = round(du.free / (1024 ** 3), 2)
+                except Exception:
+                    pass
+            elif q_limit > 0 and q_free <= 0:
+                q_free = round(max(0.0, q_limit - q_used), 2)
             dests.append({
                 "id": r["id"],
                 "name": r["name"],
@@ -1398,8 +1419,10 @@ async def list_destinations(current_user: dict = Depends(get_current_user)):
                 "folder_id": cfg.get("folder_id", ""),
                 "keep_local": cfg.get("keep_local", True),
                 "account_email": cfg.get("account_email", ""),
-                "quota_used_gb": cfg.get("quota_used_gb", 0),
-                "quota_limit_gb": cfg.get("quota_limit_gb", 0),
+                "quota_used_gb": q_used,
+                "quota_limit_gb": q_limit,
+                "quota_free_gb": q_free,
+                "quota_updated_at": cfg.get("quota_updated_at", ""),
                 "local_path": cfg.get("local_path", ""),
                 "s3_provider": cfg.get("s3_provider", ""),
                 "endpoint": cfg.get("endpoint", ""),
@@ -1758,9 +1781,11 @@ async def add_destination(req: DestinationCreateReq, current_user: dict = Depend
         cfg["account_email"] = test_res.get("account_email", "")
         cfg["quota_used_gb"] = test_res.get("quota_used_gb", 0)
         cfg["quota_limit_gb"] = test_res.get("quota_limit_gb", 0)
+        cfg["quota_free_gb"] = test_res.get("quota_free_gb", 0)
         if not cfg.get("folder_id") and test_res.get("folder_id"):
             cfg["folder_id"] = test_res["folder_id"]
         tested_at = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        cfg["quota_updated_at"] = tested_at
     except BackupProviderError as e:
         raise HTTPException(status_code=400, detail=f"Không thể kết nối {stype.upper()}: {e}")
 
@@ -1818,8 +1843,10 @@ async def test_saved_destination(dest_id: int, current_user: dict = Depends(get_
             except Exception:
                 pass
             cfg["account_email"] = res.get("account_email", cfg.get("account_email", ""))
-            cfg["quota_used_gb"] = res.get("quota_used_gb", 0)
-            cfg["quota_limit_gb"] = res.get("quota_limit_gb", 0)
+            cfg["quota_used_gb"] = res.get("quota_used_gb", cfg.get("quota_used_gb", 0))
+            cfg["quota_limit_gb"] = res.get("quota_limit_gb", cfg.get("quota_limit_gb", 0))
+            cfg["quota_free_gb"] = res.get("quota_free_gb", cfg.get("quota_free_gb", 0))
+            cfg["quota_updated_at"] = now_str
             await db.execute(
                 """
                 UPDATE backup_destinations
@@ -1838,14 +1865,19 @@ async def test_saved_destination(dest_id: int, current_user: dict = Depends(get_
             res["rate_limited"] = bench_rl
             res["using_shared_client_id"] = bench_shared
             res["warning"] = bench_warn
+            quota_suffix = ""
+            if float(cfg.get("quota_limit_gb") or 0) > 0:
+                quota_suffix = f" | Dung lượng: {cfg['quota_used_gb']}/{cfg['quota_limit_gb']} GB (Còn {cfg['quota_free_gb']} GB)"
+            elif float(cfg.get("quota_used_gb") or 0) > 0:
+                quota_suffix = f" | Đã dùng: {cfg['quota_used_gb']} GB"
             if bench_ok:
                 warn_suffix = ""
                 if bench_warn:
                     warn_prefix = "⚠️ " if bench_rl else "💡 "
                     warn_suffix = f" | {warn_prefix}{bench_warn}"
-                res["message"] = f"{res.get('message', 'Kết nối thành công!')} | Tốc độ (100MB): ↑ {up_m} MB/s · ↓ {dl_m} MB/s · Ping {latency_ms} ms{warn_suffix}"
+                res["message"] = f"{res.get('message', 'Kết nối thành công!')}{quota_suffix} | Tốc độ (100MB): ↑ {up_m} MB/s · ↓ {dl_m} MB/s · Ping {latency_ms} ms{warn_suffix}"
             else:
-                res["message"] = f"{res.get('message', 'Kết nối thành công!')} | Ping {latency_ms} ms (chưa đo được băng thông 100MB)"
+                res["message"] = f"{res.get('message', 'Kết nối thành công!')}{quota_suffix} | Ping {latency_ms} ms (chưa đo được băng thông 100MB)"
             return res
         except Exception as e:
             await db.execute(
@@ -1913,12 +1945,60 @@ async def update_destination(dest_id: int, req: DestinationCreateReq, current_us
         cfg["account_email"] = test_res.get("account_email", cfg.get("account_email", ""))
         cfg["quota_used_gb"] = test_res.get("quota_used_gb", cfg.get("quota_used_gb", 0))
         cfg["quota_limit_gb"] = test_res.get("quota_limit_gb", cfg.get("quota_limit_gb", 0))
+        cfg["quota_free_gb"] = test_res.get("quota_free_gb", cfg.get("quota_free_gb", 0))
+        cfg["quota_updated_at"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         await db.execute(
             "UPDATE backup_destinations SET name = ?, storage_type = ?, config_json = ?, status = 'active', last_tested_at = datetime('now', 'localtime') WHERE id = ?",
             (req.name.strip(), req.storage_type.lower().strip(), json.dumps(cfg, ensure_ascii=False), dest_id),
         )
         await db.commit()
         return {"status": "ok", "message": f"Đã cập nhật '{req.name}' thành công!"}
+    except BackupProviderError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    finally:
+        await db.close()
+
+
+@router.post("/destinations/{dest_id}/quota")
+async def refresh_destination_quota(dest_id: int, current_user: dict = Depends(get_current_user)):
+    """Đo nhanh dung lượng đã dùng / còn trống / tổng của 1 Destination (không chạy speedtest 100MB)."""
+    db = await get_db_connection()
+    await ensure_backup_schema(db)
+    try:
+        c = await db.execute(
+            "SELECT id, name, storage_type, config_json, COALESCE(user_id, 0) as user_id, COALESCE(domain_id, 0) as domain_id FROM backup_destinations WHERE id = ?",
+            (dest_id,),
+        )
+        row = await c.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Không tìm thấy Destination!")
+        if not _is_owned_by_scope(row["user_id"], row["domain_id"], current_user):
+            raise HTTPException(status_code=403, detail="Bạn không có quyền kiểm tra Destination này!")
+        cfg = json.loads(row["config_json"] or "{}")
+        provider = get_provider(row["storage_type"], cfg)
+        loop = asyncio.get_event_loop()
+        q = await loop.run_in_executor(None, provider.get_storage_quota)
+        now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        if q.get("quota_supported"):
+            cfg["quota_used_gb"] = q.get("quota_used_gb", 0.0)
+            cfg["quota_limit_gb"] = q.get("quota_limit_gb", 0.0)
+            cfg["quota_free_gb"] = q.get("quota_free_gb", 0.0)
+            cfg["quota_updated_at"] = now_str
+        if q.get("account_email"):
+            cfg["account_email"] = q["account_email"]
+        await db.execute(
+            "UPDATE backup_destinations SET config_json = ? WHERE id = ?",
+            (json.dumps(cfg, ensure_ascii=False), dest_id),
+        )
+        await db.commit()
+        return {
+            "status": "ok",
+            "quota_used_gb": float(cfg.get("quota_used_gb") or 0),
+            "quota_limit_gb": float(cfg.get("quota_limit_gb") or 0),
+            "quota_free_gb": float(cfg.get("quota_free_gb") or 0),
+            "quota_updated_at": now_str,
+            "quota_supported": bool(q.get("quota_supported")),
+        }
     except BackupProviderError as e:
         raise HTTPException(status_code=400, detail=str(e))
     finally:

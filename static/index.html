@@ -12116,6 +12116,7 @@ if ($host ~* ^www\\.(.*)$) {
                 const savingDest = ref(false);
                 const testingDest = ref(false);
                 const testingSavedDestId = ref(null);
+                const refreshingQuotaDestId = ref(null);
                 const destTestResult = ref(null);
                 const gdriveAuthUrl = ref('');
                 const gdriveAuthCodeInput = ref('');
@@ -12352,6 +12353,27 @@ if ($host ~* ^www\\.(.*)$) {
                         await fetchBackupDestinations();
                     } finally {
                         testingSavedDestId.value = null;
+                    }
+                };
+
+                const refreshDestinationQuota = async (dest) => {
+                    if (!dest || !dest.id) return;
+                    refreshingQuotaDestId.value = dest.id;
+                    try {
+                        const res = await api('/backups/destinations/' + dest.id + '/quota', 'POST');
+                        if (res && res.status === 'ok') {
+                            dest.quota_used_gb = res.quota_used_gb || 0;
+                            dest.quota_limit_gb = res.quota_limit_gb || 0;
+                            dest.quota_free_gb = res.quota_free_gb || 0;
+                            dest.quota_updated_at = res.quota_updated_at || '';
+                            if (!res.quota_supported) {
+                                showAlert('Kho lưu trữ này không hỗ trợ báo cáo dung lượng tự động.');
+                            }
+                        }
+                    } catch (e) {
+                        showAlert('Không thể đo dung lượng: ' + (e.message || e));
+                    } finally {
+                        refreshingQuotaDestId.value = null;
                     }
                 };
 
@@ -13370,8 +13392,8 @@ if ($host ~* ^www\\.(.*)$) {
                     restoreManifest, restoreChainSteps, restoreBrowsePath, restoreBrowseEntries, restoreBrowseSegments,
                     loadingRestoreFiles, browseBackupFiles, removeSelectedRestorePath, restoreForm, openRestoreModal, selectAllRestoreComponents,
                     submitGranularRestore, handleRestoreBackup, fetchBackupDestinations, showAddDestModal, savingDest,
-                    testingDest, testingSavedDestId, destTestResult, gdriveAuthUrl, gdriveAuthCodeInput, exchangingGdriveCode, gdriveOAuthConnecting,
-                    destForm, openAddDestModal, onDestStorageTypeChange, startPressPanelGdriveOAuth, rcloneGdriveAuthCmd, copyRcloneAuthorizeCmd, generateGdriveAuthUrl, exchangeGdriveAuthCode, testRawDestination, testSavedDestination,
+                    testingDest, testingSavedDestId, refreshingQuotaDestId, destTestResult, gdriveAuthUrl, gdriveAuthCodeInput, exchangingGdriveCode, gdriveOAuthConnecting,
+                    destForm, openAddDestModal, onDestStorageTypeChange, startPressPanelGdriveOAuth, refreshDestinationQuota, rcloneGdriveAuthCmd, copyRcloneAuthorizeCmd, generateGdriveAuthUrl, exchangeGdriveAuthCode, testRawDestination, testSavedDestination,
                     submitAddDestination, handleDeleteDestination, fetchBackupSchedules, showAddScheduleModal,
                     savingSchedule, scheduleForm, openAddScheduleModal, submitAddSchedule, handleToggleSchedule,
                     handleRunScheduleNow, handleDeleteSchedule, refreshCurrentBackupTab, switchBackupTab,
