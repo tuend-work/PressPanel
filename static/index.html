@@ -13000,20 +13000,6 @@ if ($host ~* ^www\\.(.*)$) {
                     }
                 );
 
-                watch(
-                    () => [
-                        showAddScheduleModal.value,
-                        scheduleForm.value.target_type,
-                        JSON.stringify(scheduleForm.value.target_ids || []),
-                        JSON.stringify(scheduleForm.value.exclude_ids || [])
-                    ],
-                    ([open]) => {
-                        if (!open) return;
-                        if (_targetDbTimer) clearTimeout(_targetDbTimer);
-                        _targetDbTimer = setTimeout(() => loadBackupTargetDatabases('schedule'), 250);
-                    }
-                );
-
                 const _getDefaultBackupDestIds = () => {
                     if (currentUser.value?.role !== 'admin') {
                         const def = (backupDestinations.value || []).find(d => d.is_default) || (backupDestinations.value || [])[0];
@@ -14158,6 +14144,20 @@ if ($host ~* ^www\\.(.*)$) {
                     excluded_tables: {}
                 });
                 const scheduleForm = ref(_defaultScheduleForm());
+
+                watch(
+                    () => [
+                        showAddScheduleModal.value,
+                        scheduleForm.value.target_type,
+                        JSON.stringify(scheduleForm.value.target_ids || []),
+                        JSON.stringify(scheduleForm.value.exclude_ids || [])
+                    ],
+                    ([open]) => {
+                        if (!open) return;
+                        if (_targetDbTimer) clearTimeout(_targetDbTimer);
+                        _targetDbTimer = setTimeout(() => loadBackupTargetDatabases('schedule'), 250);
+                    }
+                );
 
                 const openAddScheduleModal = async () => {
                     scheduleEditId.value = null;
