@@ -1,10 +1,10 @@
-<div v-if="currentTab === 'domains'" class="space-y-6 max-w-7xl mx-auto">
+<div v-if="currentTab === 'domains'" class="space-y-4 max-w-7xl mx-auto">
                     <!-- ========================================================================= -->
                     <!-- PHẦN 1: GIAO DIỆN DÀNH CHO ADMIN VÀ HOSTING USER (DẠNG CLEAN TABLE LIST)  -->
                     <!-- ========================================================================= -->
                     <template v-if="!isWebUser">
 <!-- Top Navigation Tabs (Modern Pill Bar) -->
-                        <div class="inline-flex flex-wrap items-center gap-1.5 p-1.5 rounded-xl bg-surface-subtle border border-default text-xs font-semibold">
+                        <div class="flex flex-wrap items-center gap-1.5 px-4 py-2 rounded-2xl bg-surface-subtle border border-default text-xs font-semibold">
                             <button @click="domainCategoryFilter = 'all'"
                                 :class="domainCategoryFilter === 'all' ? 'bg-primary text-white shadow-sm' : 'text-sub hover:text-main hover:bg-surface-hover'"
                                 class="px-3 py-1.5 rounded-lg transition whitespace-nowrap flex items-center gap-1.5">
@@ -47,7 +47,7 @@
 
                         <div class="space-y-4">
                         <!-- Clean Toolbar (Buttons + Filters + Search Box) -->
-                        <div class="flex flex-wrap items-center justify-between gap-3 p-3 rounded-2xl bg-slate-900/60 border border-slate-800/80 shadow-sm">
+                        <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-slate-900/60 border border-slate-800/80 shadow-sm">
                             <div class="flex flex-wrap items-center gap-2">
                                 <!-- Nút Add Site màu xanh lá đặc trưng -->
                                 <button v-if="(currentUser.role === 'reseller' || isHostingUser) && !isWebUser" @click="showAddDomainModal = true"
@@ -109,7 +109,7 @@
                         <table class="w-full text-left border-collapse text-xs">
                             <thead>
                                 <tr class="bg-slate-900/80 border-b border-slate-800/80 text-[11px] font-bold text-slate-500 dark:text-slate-400 tracking-wider">
-                                    <th class="py-2.5 px-2 w-8 text-center">
+                                    <th class="py-2.5 pl-4 pr-2 w-10 text-left">
                                         <input type="checkbox" @change="toggleSelectAllDomains" :checked="isAllDomainsSelected" class="rounded text-blue-400 border-slate-300 dark:border-slate-700 bg-slate-900/60 dark:bg-slate-800 cursor-pointer">
                                     </th>
                                     <th class="py-2.5 px-2">Site name ↓</th>
@@ -128,7 +128,7 @@
                             <tbody class="divide-y divide-slate-100 dark:divide-[#181f2c]">
                                 <tr v-for="(d, idx) in filteredDomains" :key="d.id" class="hover:bg-slate-900/60 dark:hover:bg-slate-800/30 transition">
                                     <!-- Checkbox -->
-                                    <td class="py-2.5 px-2 text-center w-8">
+                                    <td class="py-2.5 pl-4 pr-2 text-left w-10">
                                         <input type="checkbox" :value="d.id" v-model="selectedDomainIds" class="rounded text-blue-400 border-slate-300 dark:border-slate-700 bg-slate-900/60 dark:bg-slate-800 cursor-pointer">
                                     </td>
 
@@ -374,7 +374,7 @@
                                 <div class="lg:col-span-4 xl:col-span-3 space-y-4">
                                     <!-- Website Preview Frame Mockup -->
                                     <div class="rounded-2xl border border-slate-800/80 bg-slate-900/60 overflow-hidden shadow-sm">
-                                        <div class="p-3 border-b border-slate-800/80 flex items-center justify-between text-xs bg-slate-900/60 dark:bg-slate-900/40">
+                                        <div class="px-4 py-3 border-b border-slate-800/80 flex items-center justify-between text-xs bg-slate-900/60 dark:bg-slate-900/40">
                                             <span class="font-bold text-slate-300 dark:text-slate-200 truncate">{{ domains[0]?.domain_name }}</span>
                                             <div class="flex items-center gap-2">
                                                 <button @click="openAliasDomainModal(domains[0])" title="Quản lý Alias Domains" class="text-cyan-400 hover:text-cyan-300 text-[11px] flex items-center gap-1 font-semibold transition">

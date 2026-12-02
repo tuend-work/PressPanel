@@ -1,9 +1,9 @@
-                    <div v-if="currentTab === 'databases'" class="space-y-6 max-w-7xl mx-auto">
+                    <div v-if="currentTab === 'databases'" class="space-y-4 max-w-7xl mx-auto">
                         <!-- UNIFIED DATABASE CARD -->
                         <div class="bg-surface border border-default rounded-xl shadow-sm overflow-hidden transition-all duration-200">
                             
                             <!-- 1. TOP HEADER TAB BAR: Chuẩn 5 Tabs theo ảnh mẫu -->
-                            <div class="border-b border-default bg-surface-subtle px-4 sm:px-6 pt-3 flex items-center justify-between flex-wrap gap-2">
+                            <div class="border-b border-default bg-surface-subtle px-4 sm:px-5 pt-3 flex items-center justify-between flex-wrap gap-2">
                                 <div class="flex items-center space-x-2 sm:space-x-6 overflow-x-auto no-scrollbar">
                                     <!-- 1. Tab MySQL (Active) -->
                                     <button @click="dbTypeTab = 'mysql'"
@@ -876,10 +876,10 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                             <table class="w-full table-fixed text-left text-xs text-sub min-w-[740px]">
                                                 <thead class="bg-surface-subtle border-b border-default text-[11px] font-semibold text-sub">
                                                     <tr>
-                                                        <th class="py-2.5 px-2 w-9 text-center">
+                                                        <th class="py-2.5 pl-4 pr-2 w-10 text-left">
                                                             <input type="checkbox" :checked="isAllDbsSelected" @change="toggleSelectAllDbs" class="ui-checkbox">
                                                         </th>
-                                                        <th class="py-2.5 px-2 w-[19%]">Database name</th>
+                                                        <th class="py-2.5 px-2.5 w-[19%]">Database name</th>
                                                         <th class="py-2.5 px-2 w-[18%]">Username</th>
                                                         <th class="py-2.5 px-2 w-[17%]">Password</th>
                                                         <th class="py-2.5 px-2 w-[10%]">Location</th>
@@ -907,7 +907,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                                         </td>
                                                     </tr>
                                                     <tr v-for="db in filteredDatabases" :key="'db_' + db.id" class="hover:bg-surface transition">
-                                                        <td class="py-2.5 px-2.5 text-center">
+                                                        <td class="py-2.5 pl-4 pr-2 text-left">
                                                             <input type="checkbox" :value="db.id" v-model="selectedDbIds" class="rounded border-slate-700 bg-slate-800 text-emerald-500 focus:ring-0">
                                                         </td>
                                                         <td class="py-2.5 px-2.5 font-mono font-medium text-slate-100">

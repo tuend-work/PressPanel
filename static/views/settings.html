@@ -1,5 +1,5 @@
 <!-- ADMIN SYSTEM SETTINGS & WHITE LABEL VIEW -->
-<div v-if="currentTab === 'tools_settings' && currentUser.role === 'admin'" class="space-y-5 max-w-6xl mx-auto">
+<div v-if="currentTab === 'tools_settings' && currentUser.role === 'admin'" class="space-y-5 max-w-7xl mx-auto">
 
     <!-- Top Header & Actions -->
     <div class="rounded-xl p-5 border border-default bg-surface shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -27,7 +27,7 @@
     </div>
 
     <!-- Settings Sub-Tabs -->
-    <div class="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-surface border border-default w-fit">
+    <div class="flex flex-wrap items-center gap-1.5 px-5 py-2 rounded-xl bg-surface border border-default w-full">
         <button type="button" @click="settingsSubTab = 'general'"
             class="px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
             :class="settingsSubTab === 'general' ? 'bg-blue-600 text-white shadow-sm' : 'text-muted hover:text-main hover:bg-surface-hover'">

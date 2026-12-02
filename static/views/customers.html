@@ -1,7 +1,7 @@
                     <div v-if="currentTab === 'customers'" class="space-y-4 max-w-7xl mx-auto">
-                        <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-2xl bg-surface-subtle border border-default">
                             <!-- Segmented Sub-Tab Switcher -->
-                            <div class="inline-flex p-1 rounded-lg bg-surface-subtle border border-default text-xs font-semibold">
+                            <div class="inline-flex items-center gap-1.5 text-xs font-semibold">
                                 <button @click="customersSubTab = 'users'"
                                     :class="customersSubTab === 'users' ? 'bg-surface text-primary shadow-sm' : 'text-sub hover:text-main'"
                                     class="px-3 py-1 rounded-md transition-all flex items-center gap-1.5">
@@ -42,7 +42,7 @@
                         <!-- ========================================== -->
                         <div v-if="customersSubTab === 'users'" class="space-y-4">
                             <!-- Filter & Batch Action Toolbar -->
-                            <div class="p-3 rounded-2xl bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs">
+                            <div class="px-4 py-3 rounded-2xl bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs">
                                 <div class="flex flex-wrap items-center gap-2.5 flex-1 min-w-[280px]">
                                     <!-- Search Box -->
                                     <div class="relative flex-1 max-w-sm">
@@ -110,11 +110,11 @@
                                     <table class="w-full text-left text-xs text-slate-700 dark:text-slate-200">
                                         <thead class="bg-slate-50 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-800 text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
                                             <tr>
-                                                <th class="py-3 px-2 w-8 text-center">
+                                                <th class="py-3 pl-4 pr-2 w-10 text-left">
                                                     <input type="checkbox" :checked="isAllCustomersSelected" @change="toggleSelectAllCustomers"
                                                         class="rounded text-blue-600 bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 focus:ring-blue-500 cursor-pointer">
                                                 </th>
-                                                <th class="py-3 px-2.5 w-[18%]">Tài Khoản</th>
+                                                <th class="py-3 px-3 w-[18%]">Tài Khoản</th>
                                                 <th class="py-3 px-2.5 w-[16%]">Gói Dịch Vụ</th>
                                                 <th class="py-3 px-2.5 w-[18%]">Email & SĐT</th>
                                                 <th class="py-3 px-2 w-[7%] text-center">Websites</th>
@@ -142,7 +142,7 @@
                                                 :class="selectedCustomerIds.includes(c.id) ? 'bg-blue-50/60 dark:bg-blue-950/20' : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/40'"
                                                 class="transition-colors">
                                                 <!-- Checkbox -->
-                                                <td class="py-3 px-3 text-center">
+                                                <td class="py-3 pl-4 pr-2 text-left">
                                                     <input type="checkbox" :value="c.id" v-model="selectedCustomerIds"
                                                         class="rounded text-blue-600 bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 focus:ring-blue-500 cursor-pointer">
                                                 </td>

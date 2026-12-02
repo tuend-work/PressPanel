@@ -16,7 +16,7 @@
     </div>
 
     <!-- MULTI-TAB DIRECTORY BAR -->
-    <div id="pp-file-tabs-bar" class="flex items-center justify-between gap-2 bg-surface px-2.5 py-2 rounded-2xl border border-slate-800 shadow-sm">
+    <div id="pp-file-tabs-bar" class="flex items-center justify-between gap-2 bg-surface px-4 py-2 rounded-2xl border border-slate-800 shadow-sm">
         <div class="flex items-center gap-1.5 overflow-x-auto custom-scrollbar min-w-0 flex-1">
             <div v-for="tab in fileManagerTabs" :key="tab.id"
                 @click="switchFileManagerTab(tab.id)"
@@ -47,7 +47,7 @@
     </div>
 
     <!-- BAR 1: PATH NAVIGATION, SCOPE BADGE & SEARCH -->
-    <div class="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5 bg-surface p-3 rounded-2xl border border-slate-800 shadow-lg">
+    <div class="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5 bg-surface px-4 py-3 rounded-2xl border border-slate-800 shadow-lg">
 
         <!-- Left: Up + Home + Breadcrumb + Absolute Path -->
         <div class="flex items-center gap-2 flex-1 min-w-0">
@@ -115,7 +115,7 @@
     </div>
 
     <!-- BAR 2: TOOLBAR ACTIONS -->
-    <div class="flex flex-wrap items-center justify-between gap-2 bg-surface px-3.5 py-2.5 rounded-2xl border border-slate-800 shadow-lg">
+    <div class="flex flex-wrap items-center justify-between gap-2 bg-surface px-4 py-2.5 rounded-2xl border border-slate-800 shadow-lg">
 
         <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <!-- Upload -->
@@ -241,7 +241,7 @@
             <table class="w-full text-left text-xs text-slate-300">
                 <thead class="bg-canvas text-slate-400 font-semibold border-b border-slate-800 text-[11px] select-none">
                     <tr>
-                        <th class="py-3 px-3.5 w-10 text-center">
+                        <th class="py-3 pl-4 pr-2 w-10 text-left">
                             <input type="checkbox" :checked="isAllFilesSelected" @change="toggleSelectAllFiles"
                                 class="w-4 h-4 rounded bg-slate-900 border-slate-700 accent-blue-500 cursor-pointer">
                         </th>
@@ -273,7 +273,7 @@
                     <!-- Thư mục đầu tiên: Quay về thư mục ngoài (..) -->
                     <tr v-if="!loadingFiles && fileCurrentPath" @click="goUpDirectory"
                         class="hover:bg-slate-800/45 cursor-pointer transition-colors text-[11px] bg-surface">
-                        <td class="py-2.5 px-3.5 text-center text-slate-600">-</td>
+                        <td class="py-2.5 pl-4 pr-2 text-left text-slate-600">-</td>
                         <td class="py-2.5 px-3" colspan="5">
                             <div class="flex items-center gap-2 font-mono font-semibold text-amber-300 hover:text-blue-400">
                                 <span class="text-base">📁</span>
@@ -296,7 +296,7 @@
                         :class="selectedFileNames.includes(item.name) ? 'bg-blue-950/25' : 'hover:bg-slate-800/35'"
                         class="transition-colors group text-[11px]">
 
-                        <td class="py-2.5 px-3.5 text-center">
+                        <td class="py-2.5 pl-4 pr-2 text-left">
                             <input type="checkbox" :value="item.name" v-model="selectedFileNames"
                                 class="w-4 h-4 rounded bg-slate-900 border-slate-700 accent-blue-500 cursor-pointer">
                         </td>

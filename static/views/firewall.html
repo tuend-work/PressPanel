@@ -49,7 +49,7 @@
                         <div v-if="firewallSubTab === 'rules'" class="space-y-4">
                             <!-- Status Cards -->
                             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-                                <div class="bg-surface-subtle p-3.5 rounded-xl border border-default flex items-center justify-between">
+                                <div class="bg-surface-subtle p-4 rounded-xl border border-default flex items-center justify-between">
                                     <div>
                                         <div class="text-slate-400 text-[11px] font-medium">Trạng Thái Tường Lửa</div>
                                         <div class="text-sm font-bold mt-1 flex items-center gap-1.5">
@@ -61,7 +61,7 @@
                                     <div class="w-9 h-9 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400"><i data-lucide="shield-check" class="w-5 h-5"></i></div>
                                 </div>
 
-                                <div class="bg-surface-subtle p-3.5 rounded-xl border border-default flex items-center justify-between">
+                                <div class="bg-surface-subtle p-4 rounded-xl border border-default flex items-center justify-between">
                                     <div>
                                         <div class="text-slate-400 text-[11px] font-medium">Phản Hồi Ping (ICMP)</div>
                                         <div class="text-sm font-bold mt-1 text-slate-200">
@@ -78,7 +78,7 @@
                                     </div>
                                 </div>
 
-                                <div class="bg-surface-subtle p-3.5 rounded-xl border border-default flex items-center justify-between">
+                                <div class="bg-surface-subtle p-4 rounded-xl border border-default flex items-center justify-between">
                                     <div>
                                         <div class="text-slate-400 text-[11px] font-medium">Cổng Dịch Vụ Đang Mở</div>
                                         <div class="text-lg font-bold mt-0.5 text-white">
@@ -89,7 +89,7 @@
                                     <div class="w-9 h-9 rounded-lg bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400 text-base">🚪</div>
                                 </div>
 
-                                <div class="bg-surface-subtle p-3.5 rounded-xl border border-default flex items-center justify-between">
+                                <div class="bg-surface-subtle p-4 rounded-xl border border-default flex items-center justify-between">
                                     <div>
                                         <div class="text-slate-400 text-[11px] font-medium">Quy Tắc Lọc IP Cục Bộ</div>
                                         <div class="text-lg font-bold mt-0.5 text-rose-400">
@@ -102,7 +102,7 @@
                             </div>
 
                             <!-- Rules Action Bar -->
-                            <div class="flex flex-wrap items-center justify-between gap-3 bg-surface-subtle p-3 rounded-xl border border-default text-xs">
+                            <div class="flex flex-wrap items-center justify-between gap-3 bg-surface-subtle px-4 py-3 rounded-xl border border-default text-xs">
                                 <div class="flex items-center gap-2">
                                     <button @click="openOpenPortModal"
                                         class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition shadow-sm flex items-center gap-1.5">
@@ -213,7 +213,7 @@
 
                             <!-- Blocklist Sources Table -->
                             <div class="bg-surface-subtle rounded-xl border border-default overflow-hidden shadow-xl w-full">
-                                <div class="p-3 bg-surface-subtle border-b border-default flex items-center justify-between text-xs">
+                                <div class="px-4 py-3 bg-surface-subtle border-b border-default flex items-center justify-between text-xs">
                                     <span class="font-bold text-slate-200">Danh Sách Nguồn Blacklist Tự Động</span>
                                     <span class="text-slate-400 text-[11px]">Định dạng: Raw IP List hoặc Netset (.netset / .txt)</span>
                                 </div>

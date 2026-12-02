@@ -1,5 +1,5 @@
 <!-- PROFILE & SECURITY VIEW -->
-<div v-if="currentTab === 'profile'" class="space-y-5 max-w-6xl mx-auto">
+<div v-if="currentTab === 'profile'" class="space-y-5 max-w-7xl mx-auto">
 
     <!-- Header Profile Banner -->
     <div class="rounded-xl p-5 border border-default bg-surface shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -36,7 +36,7 @@
     </div>
 
     <!-- Navigation Sub-Tabs -->
-    <div class="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-surface border border-default w-fit">
+    <div class="flex flex-wrap items-center gap-1.5 px-5 py-2 rounded-xl bg-surface border border-default w-full">
         <button type="button" @click="profileSubTab = 'overview'"
             class="px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
             :class="profileSubTab === 'overview' ? 'bg-blue-600 text-white shadow-sm' : 'text-muted hover:text-main hover:bg-surface-hover'">

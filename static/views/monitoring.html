@@ -207,7 +207,7 @@
     <!-- MAIN TABS CONTAINER: CPU | RAM | DISK | NETWORK | PROCESS MANAGER -->
     <div class="bg-surface rounded-2xl border border-slate-800 shadow-md overflow-hidden">
         <!-- Tab Navigation Bar -->
-        <div class="flex flex-wrap items-center justify-between border-b border-slate-800 px-4 sm:px-6 pt-3 bg-surface">
+        <div class="flex flex-wrap items-center justify-between border-b border-slate-800 px-4 sm:px-5 pt-3 bg-surface">
             <div class="flex flex-wrap gap-1 sm:gap-2">
                 <button v-for="st in [
                     { key: 'cpu', label: 'CPU', icon: 'cpu' },
@@ -1115,7 +1115,7 @@
                 <table class="w-full text-left text-xs text-slate-300">
                     <thead class="bg-slate-900/90 text-slate-400 text-[11px] font-mono uppercase border-b border-slate-800">
                         <tr>
-                            <th class="px-3.5 py-3">PID</th>
+                            <th class="px-4 py-3">PID</th>
                             <th class="px-3.5 py-3">User</th>
                             <th class="px-3.5 py-3 text-right">CPU %</th>
                             <th class="px-3.5 py-3 text-right">RAM %</th>
@@ -1127,7 +1127,7 @@
                     </thead>
                     <tbody class="divide-y divide-slate-800/60 font-mono text-[11.5px]">
                         <tr v-for="p in filteredMonitorProcesses" :key="p.pid" class="hover:bg-slate-900/50 transition">
-                            <td class="px-3.5 py-2.5 font-bold text-cyan-400">{{ p.pid }}</td>
+                            <td class="px-4 py-2.5 font-bold text-cyan-400">{{ p.pid }}</td>
                             <td class="px-3.5 py-2.5">
                                 <span class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-200 text-[10.5px]">{{ p.user }}</span>
                             </td>

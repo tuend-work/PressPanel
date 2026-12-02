@@ -1,6 +1,6 @@
 <div v-if="currentTab === 'logs'" class="space-y-4 max-w-7xl mx-auto pb-12">
     <!-- 5 MAIN TABS (aaPanel Style, PressPanel Tokens) -->
-    <div class="flex flex-wrap items-center justify-between gap-2 p-1.5 rounded-xl bg-surface-subtle border border-default text-xs font-semibold">
+    <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2 rounded-xl bg-surface-subtle border border-default text-xs font-semibold">
         <div class="flex flex-wrap items-center gap-1.5">
         <button v-if="currentUser.role === 'admin'" type="button" @click="switchLogsMainTab('panel')"
             :class="logsMainTab === 'panel' ? 'bg-primary text-white shadow-sm' : 'text-sub hover:text-main hover:bg-surface-hover'"
@@ -44,7 +44,7 @@
     <!-- ====================================================================== -->
     <div v-if="logsMainTab === 'website'" class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         <!-- Left Website Sidebar -->
-        <div class="lg:col-span-3 ui-card p-3 space-y-2.5">
+        <div class="lg:col-span-3 ui-card p-4 space-y-2.5">
             <div class="relative">
                 <i data-lucide="search" class="w-3.5 h-3.5 text-muted absolute left-2.5 top-2.5 pointer-events-none"></i>
                 <input v-model="logsWebsiteSearch" type="text" placeholder="Tìm tên website..."
