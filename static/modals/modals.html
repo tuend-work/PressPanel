@@ -2452,17 +2452,6 @@
                                             <span>{{ tab.label }}</span>
                                         </button>
                                     </div>
-                                    <div class="flex items-center gap-1.5 shrink-0 pl-2">
-                                        <button type="button" @click="handleRewriteWebserverConfig(selectedSettingApp?.id)" :disabled="rewritingConfig"
-                                            class="ui-btn ui-btn-soft-warning ui-btn-xs">
-                                            <span v-if="rewritingConfig" class="inline-flex items-center"><i data-lucide="loader" class="w-3.5 h-3.5 animate-spin"></i></span>
-                                            <span v-else class="inline-flex items-center"><i data-lucide="wrench" class="w-3.5 h-3.5"></i></span>
-                                            <span>{{ rewritingConfig ? 'Đang Tái Tạo...' : 'Rewrite All VHosts' }}</span>
-                                        </button>
-                                        <button type="button" @click="loadAppConfig(selectedSettingApp.id, 'main')" class="ui-btn ui-btn-outline ui-btn-xs" title="Làm mới">
-                                            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
-                                        </button>
-                                    </div>
                                 </div>
 
                                 <!-- Tab Content Panels -->
@@ -2874,11 +2863,22 @@
                                 </div>
 
                                 <!-- Action Buttons Footer -->
-                                <div class="pt-3 border-t border-default flex justify-between items-center shrink-0">
-                                    <button type="button" @click="handleAppAction(selectedSettingApp.id, 'restart')" class="ui-btn ui-btn-secondary ui-btn-sm">
-                                        <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i>
-                                        <span>Khởi Động Lại Webserver</span>
-                                    </button>
+                                <div class="pt-3 border-t border-default flex flex-wrap justify-between items-center gap-2 shrink-0">
+                                    <div class="flex items-center gap-2">
+                                        <button type="button" @click="handleAppAction(selectedSettingApp.id, 'restart')" class="ui-btn ui-btn-secondary ui-btn-sm">
+                                            <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i>
+                                            <span>Khởi Động Lại Webserver</span>
+                                        </button>
+                                        <button type="button" @click="handleRewriteWebserverConfig(selectedSettingApp?.id)" :disabled="rewritingConfig"
+                                            class="ui-btn ui-btn-soft-warning ui-btn-sm">
+                                            <span v-if="rewritingConfig" class="inline-flex items-center"><i data-lucide="loader" class="w-3.5 h-3.5 animate-spin"></i></span>
+                                            <span v-else class="inline-flex items-center"><i data-lucide="wrench" class="w-3.5 h-3.5"></i></span>
+                                            <span>{{ rewritingConfig ? 'Đang Tái Tạo...' : 'Rewrite All VHosts' }}</span>
+                                        </button>
+                                        <button type="button" @click="loadAppConfig(selectedSettingApp.id, 'main')" class="ui-btn ui-btn-outline ui-btn-sm" title="Làm mới">
+                                            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                                        </button>
+                                    </div>
                                     <button type="button" @click="saveWsServerSettings(selectedSettingApp?.id)" :disabled="savingWsServerConfig" class="ui-btn ui-btn-primary ui-btn-sm">
                                         <span v-if="savingWsServerConfig" class="inline-flex items-center"><i data-lucide="loader" class="w-3.5 h-3.5 animate-spin"></i></span>
                                         <span v-else class="inline-flex items-center"><i data-lucide="save" class="w-3.5 h-3.5"></i></span>
