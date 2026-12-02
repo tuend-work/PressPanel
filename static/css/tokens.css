@@ -12,6 +12,9 @@ html.light {
     --bg-surface: #ffffff;
     --bg-surface-subtle: #f1f5f9;
     --bg-surface-hover: #e2e8f0;
+    --bg-table-head: #f8fafc;
+    --bg-table-row-hover: rgba(37, 99, 235, 0.055);
+    --bg-tab-hover: rgba(15, 23, 42, 0.055);
     --bg-sidebar: #0d1624;
     --bg-sidebar-subtle: #0a111c;
     --bg-sidebar-hover: #152236;
@@ -51,6 +54,8 @@ html.light {
     --radius-sm: 7px;
     --radius-md: 7px;
     --radius-lg: 7px;
+    --radius-card: 12px;
+    --radius-control: 8px;
     --radius-full: 9999px;
 
     /* Elevation */
@@ -82,6 +87,9 @@ html.dark {
     --bg-surface: #111827;
     --bg-surface-subtle: #0f1522;
     --bg-surface-hover: #182234;
+    --bg-table-head: #0d1421;
+    --bg-table-row-hover: rgba(59, 130, 246, 0.08);
+    --bg-tab-hover: rgba(148, 163, 184, 0.10);
     --bg-sidebar: #0d1624;
     --bg-sidebar-subtle: #0a111c;
     --bg-sidebar-hover: #152236;

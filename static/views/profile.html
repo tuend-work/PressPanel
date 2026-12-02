@@ -2,7 +2,7 @@
 <div v-if="currentTab === 'profile'" class="space-y-5 max-w-7xl mx-auto">
 
     <!-- Header Profile Banner -->
-    <div class="rounded-xl p-5 border border-default bg-surface shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+    <div class="rounded-xl p-4 border border-default bg-surface shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div class="flex items-center gap-4 min-w-0">
             <div class="w-12 h-12 rounded-xl bg-blue-600/15 border border-blue-500/30 flex items-center justify-center text-blue-400 font-extrabold text-base shrink-0">
                 {{ (profileData.full_name || profileData.username || 'U').slice(0, 2).toUpperCase() }}
@@ -36,29 +36,25 @@
     </div>
 
     <!-- Navigation Sub-Tabs -->
-    <div class="flex flex-wrap items-center gap-1.5 px-5 py-2 rounded-xl bg-surface border border-default w-full">
-        <button type="button" @click="profileSubTab = 'overview'"
-            class="px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
-            :class="profileSubTab === 'overview' ? 'bg-blue-600 text-white shadow-sm' : 'text-muted hover:text-main hover:bg-surface-hover'">
-            <i data-lucide="user" class="w-3.5 h-3.5"></i>
-            <span>Profile & Quotas</span>
-        </button>
-        <button type="button" @click="profileSubTab = 'security'"
-            class="px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
-            :class="profileSubTab === 'security' ? 'bg-blue-600 text-white shadow-sm' : 'text-muted hover:text-main hover:bg-surface-hover'">
-            <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
-            <span>Security & Credentials</span>
-        </button>
-        <button type="button" @click="profileSubTab = 'apikeys'; fetchApiKeys()"
-            class="px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
-            :class="profileSubTab === 'apikeys' ? 'bg-blue-600 text-white shadow-sm' : 'text-muted hover:text-main hover:bg-surface-hover'">
-            <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
-            <span>API Keys</span>
-            <span class="px-1.5 py-0.2 rounded text-[10px] font-mono"
-                :class="profileSubTab === 'apikeys' ? 'bg-white/20 text-white' : 'bg-surface-subtle text-muted'">
-                {{ apiKeysList.length }}
-            </span>
-        </button>
+    <div class="ui-tabs-bar">
+        <div class="ui-tabs-list">
+            <button type="button" @click="profileSubTab = 'overview'"
+                :class="['ui-tab', profileSubTab === 'overview' ? 'active' : '']">
+                <i data-lucide="user"></i>
+                <span>Profile &amp; Quotas</span>
+            </button>
+            <button type="button" @click="profileSubTab = 'security'"
+                :class="['ui-tab', profileSubTab === 'security' ? 'active' : '']">
+                <i data-lucide="shield-check"></i>
+                <span>Security &amp; Credentials</span>
+            </button>
+            <button type="button" @click="profileSubTab = 'apikeys'; fetchApiKeys()"
+                :class="['ui-tab', profileSubTab === 'apikeys' ? 'active' : '']">
+                <i data-lucide="key-round"></i>
+                <span>API Keys</span>
+                <span class="ui-tab-count">{{ apiKeysList.length }}</span>
+            </button>
+        </div>
     </div>
 
     <!-- TAB 1: PROFILE & QUOTAS -->

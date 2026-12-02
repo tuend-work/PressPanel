@@ -1,26 +1,26 @@
 <div v-if="currentTab === 'wp' || (currentTab === 'domains' && domainCategoryFilter === 'wordpress')" class="space-y-4 max-w-7xl mx-auto pb-12">
     <!-- UNIFIED ACTION & SEARCH TOOLBAR (Ultimate WP Manager Style) -->
-    <div class="flex flex-wrap items-center justify-between gap-2.5 bg-surface px-4 py-3 rounded-xl border border-slate-800 shadow-sm">
+    <div class="ui-toolbar">
         <div class="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
-            <button type="button" @click="openWpInstallModal()" class="px-3.5 py-2 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white transition flex items-center gap-1.5 shadow-sm shadow-blue-500/20">
+            <button type="button" @click="openWpInstallModal()" class="ui-btn ui-btn-primary ui-btn-sm">
                 <i data-lucide="plus" class="w-3.5 h-3.5"></i>
                 <span>Install WordPress</span>
             </button>
-            <button type="button" @click="scanWpInstances()" :disabled="scanningWp" class="px-3 py-2 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition flex items-center gap-1.5">
+            <button type="button" @click="scanWpInstances()" :disabled="scanningWp" class="ui-btn ui-btn-secondary ui-btn-sm">
                 <i data-lucide="refresh-cw" :class="['w-3.5 h-3.5', scanningWp ? 'animate-spin' : '']"></i>
                 <span>Scan Hosting</span>
             </button>
             <div class="relative flex-1 min-w-[200px] max-w-sm">
-                <i data-lucide="search" class="w-3.5 h-3.5 absolute left-3 top-2.5 text-slate-400"></i>
+                <i data-lucide="search" class="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"></i>
                 <input v-model="wpSearchQuery" type="text" placeholder="Search by name, URL, path..."
-                    class="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg bg-canvas border border-slate-700/80 text-slate-100 placeholder-slate-500 focus:outline-none focus:border-blue-500" />
+                    class="ui-input ui-input-sm pl-8" />
             </div>
         </div>
         <div class="flex items-center gap-3">
             <span class="text-xs text-slate-400 font-medium">
                 <strong class="text-white">{{ filteredWpInstances.length }}</strong> installations total
             </span>
-            <button type="button" @click="openMessageBox('tasks')" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition flex items-center gap-1.5">
+            <button type="button" @click="openMessageBox('tasks')" class="ui-btn ui-btn-secondary ui-btn-sm">
                 <i data-lucide="list-checks" class="w-3.5 h-3.5"></i>
                 <span>Show Logs</span>
             </button>
@@ -137,47 +137,49 @@
             <!-- EXPANDED INLINE 8-TAB PANEL -->
             <div v-if="selectedWpInstance && selectedWpInstance.id === inst.id" class="border-t border-slate-800 bg-surface">
                 <!-- 8 Horizontal Tabs -->
-                <div class="flex border-b border-slate-800 bg-surface px-4 overflow-x-auto custom-scrollbar">
-                    <button type="button" @click="wpSubTab = 'overview'"
-                        :class="['px-3.5 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition flex items-center gap-1.5', wpSubTab === 'overview' ? 'border-blue-500 text-blue-400 bg-surface' : 'border-transparent text-slate-400 hover:text-slate-200']">
-                        <i data-lucide="info" class="w-3.5 h-3.5"></i>
-                        <span>Overview & Details</span>
-                    </button>
-                    <button type="button" @click="wpSubTab = 'security'"
-                        :class="['px-3.5 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition flex items-center gap-1.5', wpSubTab === 'security' ? 'border-blue-500 text-blue-400 bg-surface' : 'border-transparent text-slate-400 hover:text-slate-200']">
-                        <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
-                        <span>Security & Protection</span>
-                    </button>
-                    <button type="button" @click="wpSubTab = 'defines'"
-                        :class="['px-3.5 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition flex items-center gap-1.5', wpSubTab === 'defines' ? 'border-blue-500 text-blue-400 bg-surface' : 'border-transparent text-slate-400 hover:text-slate-200']">
-                        <i data-lucide="code" class="w-3.5 h-3.5"></i>
-                        <span>WordPress Define</span>
-                    </button>
-                    <button type="button" @click="wpSubTab = 'optimize'"
-                        :class="['px-3.5 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition flex items-center gap-1.5', wpSubTab === 'optimize' ? 'border-blue-500 text-blue-400 bg-surface' : 'border-transparent text-slate-400 hover:text-slate-200']">
-                        <i data-lucide="gauge" class="w-3.5 h-3.5"></i>
-                        <span>WPC Optimize</span>
-                    </button>
-                    <button type="button" @click="openWpPluginsTab()"
-                        :class="['px-3.5 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition flex items-center gap-1.5', wpSubTab === 'plugins' ? 'border-blue-500 text-blue-400 bg-surface' : 'border-transparent text-slate-400 hover:text-slate-200']">
-                        <i data-lucide="plug" class="w-3.5 h-3.5"></i>
-                        <span>Plugins</span>
-                    </button>
-                    <button type="button" @click="openWpThemesTab()"
-                        :class="['px-3.5 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition flex items-center gap-1.5', wpSubTab === 'themes' ? 'border-blue-500 text-blue-400 bg-surface' : 'border-transparent text-slate-400 hover:text-slate-200']">
-                        <i data-lucide="palette" class="w-3.5 h-3.5"></i>
-                        <span>Themes</span>
-                    </button>
-                    <button type="button" @click="openWpUsersTab()"
-                        :class="['px-3.5 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition flex items-center gap-1.5', wpSubTab === 'users' ? 'border-blue-500 text-blue-400 bg-surface' : 'border-transparent text-slate-400 hover:text-slate-200']">
-                        <i data-lucide="users" class="w-3.5 h-3.5"></i>
-                        <span>Users</span>
-                    </button>
-                    <button type="button" @click="openWpLogsTab()"
-                        :class="['px-3.5 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition flex items-center gap-1.5', wpSubTab === 'logs' ? 'border-blue-500 text-blue-400 bg-surface' : 'border-transparent text-slate-400 hover:text-slate-200']">
-                        <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
-                        <span>Task & Logs</span>
-                    </button>
+                <div class="ui-subtabs-bar">
+                    <div class="ui-subtabs-list">
+                        <button type="button" @click="wpSubTab = 'overview'"
+                            :class="['ui-subtab', wpSubTab === 'overview' ? 'active' : '']">
+                            <i data-lucide="info"></i>
+                            <span>Overview &amp; Details</span>
+                        </button>
+                        <button type="button" @click="wpSubTab = 'security'"
+                            :class="['ui-subtab', wpSubTab === 'security' ? 'active' : '']">
+                            <i data-lucide="shield-check"></i>
+                            <span>Security &amp; Protection</span>
+                        </button>
+                        <button type="button" @click="wpSubTab = 'defines'"
+                            :class="['ui-subtab', wpSubTab === 'defines' ? 'active' : '']">
+                            <i data-lucide="code"></i>
+                            <span>WordPress Define</span>
+                        </button>
+                        <button type="button" @click="wpSubTab = 'optimize'"
+                            :class="['ui-subtab', wpSubTab === 'optimize' ? 'active' : '']">
+                            <i data-lucide="gauge"></i>
+                            <span>WPC Optimize</span>
+                        </button>
+                        <button type="button" @click="openWpPluginsTab()"
+                            :class="['ui-subtab', wpSubTab === 'plugins' ? 'active' : '']">
+                            <i data-lucide="plug"></i>
+                            <span>Plugins</span>
+                        </button>
+                        <button type="button" @click="openWpThemesTab()"
+                            :class="['ui-subtab', wpSubTab === 'themes' ? 'active' : '']">
+                            <i data-lucide="palette"></i>
+                            <span>Themes</span>
+                        </button>
+                        <button type="button" @click="openWpUsersTab()"
+                            :class="['ui-subtab', wpSubTab === 'users' ? 'active' : '']">
+                            <i data-lucide="users"></i>
+                            <span>Users</span>
+                        </button>
+                        <button type="button" @click="openWpLogsTab()"
+                            :class="['ui-subtab', wpSubTab === 'logs' ? 'active' : '']">
+                            <i data-lucide="file-text"></i>
+                            <span>Task &amp; Logs</span>
+                        </button>
+                    </div>
                 </div>
 
                 <!-- Tab Content Area -->

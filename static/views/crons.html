@@ -1,60 +1,60 @@
 <div v-if="currentTab === 'crons'" class="space-y-4 max-w-7xl mx-auto">
     <!-- Toolbar Filters & Search -->
-    <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-slate-900/60 border border-slate-800/80 shadow-sm text-xs">
+    <div class="ui-toolbar">
         <div class="flex flex-wrap items-center gap-2">
             <button @click="openAddCronModal()" class="ui-btn ui-btn-primary ui-btn-sm">
-                <i data-lucide="plus" class="w-4 h-4"></i>
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
                 <span>Thêm Cronjob Mới</span>
             </button>
             <button @click="fetchCronJobs()" class="ui-btn ui-btn-outline ui-btn-sm" title="Làm mới danh sách">
                 <i data-lucide="refresh-cw" class="w-3.5 h-3.5" :class="{'animate-spin': loadingCrons}"></i>
             </button>
-            <select v-model="cronFilterStatus"
-                class="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-700/60 text-slate-300 dark:text-slate-200 focus:outline-none font-medium">
+            <select v-model="cronFilterStatus" class="ui-select ui-select-sm w-auto cursor-pointer font-medium">
                 <option value="all">Tất cả ({{ cronJobs.length }})</option>
                 <option value="active">Đang kích hoạt</option>
                 <option value="disabled">Đã tạm dừng</option>
             </select>
         </div>
 
-        <div class="relative">
+        <div class="relative w-56 sm:w-72">
             <input type="text" v-model="cronSearchQuery" placeholder="Tìm tác vụ, câu lệnh hoặc website..."
-                class="w-56 sm:w-72 px-3 py-1.5 pr-8 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-700/60 text-slate-300 dark:text-slate-200 focus:outline-none focus:border-blue-500 font-mono text-xs">
-            <i data-lucide="search" class="w-3.5 h-3.5 absolute right-2.5 top-2.5 text-slate-400"></i>
+                class="ui-input ui-input-sm pr-8 font-mono">
+            <i data-lucide="search" class="w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"></i>
         </div>
     </div>
 
     <!-- Empty State -->
-    <div v-if="filteredCronJobs.length === 0" class="p-12 text-center rounded-2xl border border-slate-800/80 bg-slate-900/60 shadow-sm">
+    <div v-if="filteredCronJobs.length === 0" class="ui-card p-12 text-center">
         <div class="w-14 h-14 mx-auto rounded-2xl bg-blue-500/10 text-blue-400 border border-blue-500/20 flex items-center justify-center mb-3"><i data-lucide="clock" class="w-7 h-7"></i></div>
         <h3 class="text-base font-bold text-white">Chưa Có Cronjob Nào</h3>
-        <p class="text-xs text-slate-500 dark:text-slate-400 mt-1.5 max-w-md mx-auto leading-relaxed">
+        <p class="text-xs text-slate-400 mt-1.5 max-w-md mx-auto leading-relaxed">
             Tạo tác vụ định kỳ đầu tiên để tự động hóa sao lưu, tối ưu cơ sở dữ liệu, hoặc kích hoạt WordPress WP-Cron định kỳ không phụ thuộc vào lượt truy cập web.
         </p>
-        <button @click="openAddCronModal()" class="mt-4 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-medium text-xs shadow-sm transition">
-            + Thêm Cronjob Đầu Tiên
+        <button @click="openAddCronModal()" class="mt-4 ui-btn ui-btn-primary ui-btn-sm">
+            <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+            <span>Thêm Cronjob Đầu Tiên</span>
         </button>
     </div>
 
     <!-- Cronjobs List Table -->
-    <div v-else class="overflow-x-auto rounded-2xl border border-slate-800/80 bg-slate-900/60 shadow-sm">
-        <table class="w-full text-left border-collapse text-xs">
+    <div v-else class="ui-table-wrap">
+        <table class="ui-table">
             <thead>
-                <tr class="bg-slate-900/80 border-b border-slate-800/80 text-[11px] font-bold text-slate-500 dark:text-slate-400 tracking-wider">
-                    <th class="py-3 px-4">Tên Tác Vụ & Mô Tả</th>
-                    <th class="py-3 px-3 w-40">Lịch Biểu (Schedule)</th>
-                    <th class="py-3 px-3">Câu Lệnh (Command)</th>
-                    <th class="py-3 px-2 text-center w-28">User / Website</th>
-                    <th class="py-3 px-2 text-center w-24">Trạng Thái</th>
-                    <th class="py-3 px-4 text-right w-36">Thao Tác</th>
+                <tr>
+                    <th>Tên Tác Vụ &amp; Mô Tả</th>
+                    <th class="w-40">Lịch Biểu (Schedule)</th>
+                    <th>Câu Lệnh (Command)</th>
+                    <th class="text-center w-28">User / Website</th>
+                    <th class="text-center w-24">Trạng Thái</th>
+                    <th class="text-right w-36">Thao Tác</th>
                 </tr>
             </thead>
-            <tbody class="divide-y divide-slate-100 dark:divide-[#181f2c]">
-                <tr v-for="job in filteredCronJobs" :key="job.id" class="hover:bg-slate-800/40 transition">
+            <tbody>
+                <tr v-for="job in filteredCronJobs" :key="job.id">
                     <!-- Name & ID -->
-                    <td class="py-3 px-4">
+                    <td>
                         <div class="font-bold text-slate-100 flex items-center gap-1.5">
-                            <span class="text-amber-500">⚡</span>
+                            <i data-lucide="zap" class="w-3.5 h-3.5 text-amber-500 shrink-0"></i>
                             <span>{{ job.name || ('Tác vụ #' + job.id) }}</span>
                         </div>
                         <div class="text-[10px] text-slate-400 font-mono mt-0.5">

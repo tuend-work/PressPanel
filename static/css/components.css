@@ -182,9 +182,11 @@ main {
 }
 
 /* Sizes */
-.ui-btn-sm { height: 2rem; padding: 0 0.75rem; font-size: 0.75rem; border-radius: var(--radius-sm); }
+.ui-btn-xs { height: 1.75rem; padding: 0 0.625rem; font-size: 0.71875rem; font-weight: 600; border-radius: 6px; }
+.ui-btn-sm { height: 2rem; padding: 0 0.75rem; font-size: 0.75rem; border-radius: var(--radius-control); }
 .ui-btn-md { height: 2.25rem; padding: 0 1rem; font-size: 0.875rem; }
 .ui-btn-lg { height: 2.5rem; padding: 0 1.25rem; font-size: 0.875rem; font-weight: 600; }
+.ui-btn svg { flex-shrink: 0; display: inline-block; }
 
 /* Variants */
 .ui-btn-primary {
@@ -226,6 +228,198 @@ main {
 }
 .ui-btn-danger:hover:not(:disabled) {
     filter: brightness(0.92);
+}
+.ui-btn-soft-primary {
+    background-color: var(--color-primary-soft);
+    color: var(--color-primary);
+    border-color: rgba(59, 130, 246, 0.28);
+}
+.ui-btn-soft-primary:hover:not(:disabled) {
+    background-color: rgba(59, 130, 246, 0.22);
+}
+.ui-btn-soft-danger {
+    background-color: var(--color-error-soft);
+    color: var(--color-error);
+    border-color: rgba(239, 68, 68, 0.28);
+}
+.ui-btn-soft-danger:hover:not(:disabled) {
+    background-color: rgba(239, 68, 68, 0.22);
+}
+.ui-btn-soft-warning {
+    background-color: var(--color-warning-soft);
+    color: var(--color-warning);
+    border-color: rgba(245, 158, 11, 0.28);
+}
+.ui-btn-soft-warning:hover:not(:disabled) {
+    background-color: rgba(245, 158, 11, 0.22);
+}
+.ui-btn-soft-success {
+    background-color: var(--color-success-soft);
+    color: var(--color-success);
+    border-color: rgba(16, 185, 129, 0.28);
+}
+.ui-btn-soft-success:hover:not(:disabled) {
+    background-color: rgba(16, 185, 129, 0.22);
+}
+
+/* --------------------------------------------------------------------------
+   2B. Unified Navigation Tabs, Sub-Tabs, Toolbars & Stat Cards
+   -------------------------------------------------------------------------- */
+.ui-tabs-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.5rem 1rem;
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-sm);
+}
+.ui-tabs-list {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+    min-width: 0;
+}
+.ui-tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4375rem;
+    height: 2rem;
+    padding: 0 0.75rem;
+    border-radius: var(--radius-control);
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    color: var(--text-secondary);
+    background-color: transparent;
+    border: 1px solid transparent;
+    cursor: pointer;
+    user-select: none;
+    transition: background-color var(--duration-fast) var(--ease-standard),
+                color var(--duration-fast) var(--ease-standard),
+                border-color var(--duration-fast) var(--ease-standard),
+                box-shadow var(--duration-fast) var(--ease-standard);
+}
+.ui-tab:hover:not(.active):not(:disabled) {
+    background-color: var(--bg-tab-hover);
+    color: var(--text-primary);
+}
+.ui-tab.active {
+    background-color: var(--color-primary);
+    color: #ffffff !important;
+    box-shadow: 0 1px 3px rgba(37, 99, 235, 0.35);
+}
+.ui-tab:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+.ui-tab svg {
+    width: 0.875rem;
+    height: 0.875rem;
+    flex-shrink: 0;
+    display: inline-block;
+}
+.ui-tab-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.125rem 0.4375rem;
+    border-radius: var(--radius-full);
+    font-family: var(--font-mono);
+    font-size: 0.625rem;
+    font-weight: 700;
+    line-height: 1.1;
+    background-color: var(--bg-surface-subtle);
+    color: var(--text-secondary);
+    border: 1px solid var(--border-default);
+}
+.ui-tab.active .ui-tab-count {
+    background-color: rgba(255, 255, 255, 0.22);
+    color: #ffffff;
+    border-color: rgba(255, 255, 255, 0.25);
+}
+
+.ui-subtabs-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0 1rem;
+    background-color: var(--bg-surface-subtle);
+    border-bottom: 1px solid var(--border-default);
+}
+.ui-subtabs-list {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    overflow-x: auto;
+    min-width: 0;
+}
+.ui-subtab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4375rem;
+    height: 2.5rem;
+    padding: 0 0.75rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    white-space: nowrap;
+    cursor: pointer;
+    background: transparent;
+    user-select: none;
+    transition: color var(--duration-fast) var(--ease-standard),
+                background-color var(--duration-fast) var(--ease-standard),
+                border-color var(--duration-fast) var(--ease-standard);
+}
+.ui-subtab:hover:not(.active):not(:disabled) {
+    color: var(--text-primary);
+    background-color: var(--bg-tab-hover);
+}
+.ui-subtab.active {
+    color: var(--color-primary);
+    border-bottom-color: var(--color-primary);
+}
+.ui-subtab:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+.ui-subtab svg {
+    width: 0.875rem;
+    height: 0.875rem;
+    flex-shrink: 0;
+    display: inline-block;
+}
+
+.ui-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-sm);
+    font-size: 0.75rem;
+}
+
+.ui-stat-card {
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-card);
+    padding: 1rem;
+    box-shadow: var(--shadow-sm);
 }
 
 /* --------------------------------------------------------------------------
@@ -368,36 +562,53 @@ main {
     width: 100%;
     overflow-x: auto;
     border: 1px solid var(--border-default);
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-card);
     background-color: var(--bg-surface);
+    box-shadow: var(--shadow-sm);
 }
 .ui-table {
     width: 100%;
     border-collapse: collapse;
     text-align: left;
-    font-size: 0.875rem;
+    font-size: 0.75rem;
 }
 .ui-table thead th {
-    background-color: var(--bg-surface-subtle);
+    background-color: var(--bg-table-head);
     color: var(--text-muted);
-    font-size: 0.75rem;
+    font-size: 0.6875rem;
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.04em;
-    padding: 0.75rem 1rem;
+    padding: 0.6875rem 0.75rem;
     border-bottom: 1px solid var(--border-default);
     white-space: nowrap;
 }
+.ui-table thead th:first-child {
+    padding-left: 1rem;
+}
+.ui-table thead th:last-child {
+    padding-right: 1rem;
+}
 .ui-table tbody td {
-    padding: 0.75rem 1rem;
+    padding: 0.6875rem 0.75rem;
     border-bottom: 1px solid var(--border-default);
     color: var(--text-primary);
+    vertical-align: middle;
+}
+.ui-table tbody td:first-child {
+    padding-left: 1rem;
+}
+.ui-table tbody td:last-child {
+    padding-right: 1rem;
+}
+.ui-table tbody tr {
+    transition: background-color var(--duration-fast) var(--ease-standard);
 }
 .ui-table tbody tr:last-child td {
     border-bottom: none;
 }
 .ui-table tbody tr:hover {
-    background-color: var(--bg-surface-hover);
+    background-color: var(--bg-table-row-hover) !important;
 }
 
 .ui-badge {
@@ -678,6 +889,7 @@ html.light main button[class*="bg-indigo-"],
 html.light main button[class*="bg-sky-"],
 html.light main .ui-btn-primary,
 html.light main .ui-btn-danger,
+html.light main .ui-tab.active,
 html.light main .bg-primary {
     color: #ffffff !important;
 }

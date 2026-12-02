@@ -1,38 +1,30 @@
                     <div v-if="currentTab === 'customers'" class="space-y-4 max-w-7xl mx-auto">
-                        <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-2xl bg-surface-subtle border border-default">
+                        <div class="ui-tabs-bar">
                             <!-- Segmented Sub-Tab Switcher -->
-                            <div class="inline-flex items-center gap-1.5 text-xs font-semibold">
+                            <div class="ui-tabs-list">
                                 <button @click="customersSubTab = 'users'"
-                                    :class="customersSubTab === 'users' ? 'bg-surface text-primary shadow-sm' : 'text-sub hover:text-main'"
-                                    class="px-3 py-1 rounded-md transition-all flex items-center gap-1.5">
-                                    <i data-lucide="users" class="w-3.5 h-3.5"></i>
+                                    :class="['ui-tab', customersSubTab === 'users' ? 'active' : '']">
+                                    <i data-lucide="users"></i>
                                     <span>Danh Sách Users</span>
-                                    <span class="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold"
-                                        :class="customersSubTab === 'users' ? 'bg-primary/15 text-primary' : 'bg-surface text-muted border border-default'">
-                                        {{ customers.length }}
-                                    </span>
+                                    <span class="ui-tab-count">{{ customers.length }}</span>
                                 </button>
                                 <button @click="customersSubTab = 'packages'; fetchServicePlans();"
-                                    :class="customersSubTab === 'packages' ? 'bg-surface text-primary shadow-sm' : 'text-sub hover:text-main'"
-                                    class="px-3 py-1 rounded-md transition-all flex items-center gap-1.5">
-                                    <i data-lucide="package" class="w-3.5 h-3.5"></i>
+                                    :class="['ui-tab', customersSubTab === 'packages' ? 'active' : '']">
+                                    <i data-lucide="package"></i>
                                     <span>User Packages</span>
-                                    <span class="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold"
-                                        :class="customersSubTab === 'packages' ? 'bg-primary/15 text-primary' : 'bg-surface text-muted border border-default'">
-                                        {{ servicePlans.length }}
-                                    </span>
+                                    <span class="ui-tab-count">{{ servicePlans.length }}</span>
                                 </button>
                             </div>
 
                             <!-- Primary Add Button -->
                             <button v-if="customersSubTab === 'users'" @click="showAddCustomerModal = true; fetchServicePlans();"
                                 class="ui-btn ui-btn-primary ui-btn-sm">
-                                <i data-lucide="user-plus" class="w-4 h-4"></i>
+                                <i data-lucide="user-plus" class="w-3.5 h-3.5"></i>
                                 <span>Thêm User Mới</span>
                             </button>
                             <button v-else @click="showAddPlanModal = true"
                                 class="ui-btn ui-btn-primary ui-btn-sm">
-                                <i data-lucide="plus" class="w-4 h-4"></i>
+                                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
                                 <span>Thêm User Package</span>
                             </button>
                         </div>
@@ -42,22 +34,21 @@
                         <!-- ========================================== -->
                         <div v-if="customersSubTab === 'users'" class="space-y-4">
                             <!-- Filter & Batch Action Toolbar -->
-                            <div class="px-4 py-3 rounded-2xl bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs">
+                            <div class="ui-toolbar">
                                 <div class="flex flex-wrap items-center gap-2.5 flex-1 min-w-[280px]">
                                     <!-- Search Box -->
                                     <div class="relative flex-1 max-w-sm">
-                                        <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                                        <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
                                         <input type="text" v-model="customerSearchQuery"
                                             placeholder="Tìm user theo tên, username, email, gói..."
-                                            class="w-full pl-9 pr-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 text-slate-800 dark:text-slate-100 placeholder-slate-400 text-xs focus:outline-none focus:border-blue-500 transition">
-                                        <button v-if="customerSearchQuery" @click="customerSearchQuery = ''" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
+                                            class="ui-input ui-input-sm pl-9 pr-8">
+                                        <button v-if="customerSearchQuery" @click="customerSearchQuery = ''" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200">
                                             <i data-lucide="x" class="w-3 h-3"></i>
                                         </button>
                                     </div>
 
                                     <!-- Status Filter -->
-                                    <select v-model="customerStatusFilter"
-                                        class="px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 text-slate-700 dark:text-slate-200 text-xs focus:outline-none focus:border-blue-500 cursor-pointer">
+                                    <select v-model="customerStatusFilter" class="ui-select ui-select-sm w-auto cursor-pointer">
                                         <option value="all">Tất cả trạng thái</option>
                                         <option value="active">Đang hoạt động</option>
                                         <option value="suspended">Tạm khóa</option>
@@ -105,25 +96,23 @@
                             </div>
 
                             <!-- Customers Table Container -->
-                            <div class="bg-white dark:bg-slate-900/60 rounded-2xl overflow-hidden shadow-sm border border-slate-200 dark:border-slate-800">
-                                <div class="overflow-x-auto">
-                                    <table class="w-full text-left text-xs text-slate-700 dark:text-slate-200">
-                                        <thead class="bg-slate-50 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-800 text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                            <div class="ui-table-wrap">
+                                    <table class="ui-table">
+                                        <thead>
                                             <tr>
-                                                <th class="py-3 pl-4 pr-2 w-10 text-left">
-                                                    <input type="checkbox" :checked="isAllCustomersSelected" @change="toggleSelectAllCustomers"
-                                                        class="rounded text-blue-600 bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 focus:ring-blue-500 cursor-pointer">
+                                                <th class="w-10 text-left">
+                                                    <input type="checkbox" :checked="isAllCustomersSelected" @change="toggleSelectAllCustomers" class="ui-checkbox">
                                                 </th>
-                                                <th class="py-3 px-3 w-[18%]">Tài Khoản</th>
-                                                <th class="py-3 px-2.5 w-[16%]">Gói Dịch Vụ</th>
-                                                <th class="py-3 px-2.5 w-[18%]">Email & SĐT</th>
-                                                <th class="py-3 px-2 w-[7%] text-center">Websites</th>
-                                                <th class="py-3 px-2.5 w-[16%]">Hạn Mức</th>
-                                                <th class="py-3 px-2 w-[10%] text-center">Trạng Thái</th>
-                                                <th class="py-3 px-3 w-[15%] text-right">Thao Tác</th>
+                                                <th class="w-[18%]">Tài Khoản</th>
+                                                <th class="w-[16%]">Gói Dịch Vụ</th>
+                                                <th class="w-[18%]">Email &amp; SĐT</th>
+                                                <th class="w-[7%] text-center">Websites</th>
+                                                <th class="w-[16%]">Hạn Mức</th>
+                                                <th class="w-[10%] text-center">Trạng Thái</th>
+                                                <th class="w-[15%] text-right">Thao Tác</th>
                                             </tr>
                                         </thead>
-                                        <tbody class="divide-y divide-slate-100 dark:divide-slate-800/80">
+                                        <tbody>
                                             <!-- Empty State -->
                                             <tr v-if="filteredCustomers.length === 0">
                                                 <td colspan="8" class="py-14 text-center">
@@ -243,7 +232,6 @@
                                             </tr>
                                         </tbody>
                                     </table>
-                                </div>
                             </div>
                         </div>
 
@@ -387,8 +375,10 @@
                                                 </span>
                                                 <button @click="handleTogglePlanSsh(plan)"
                                                     :class="plan.allow_ssh ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20' : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'"
-                                                    class="px-2 py-0.5 rounded-full text-[10px] font-semibold border transition hover:opacity-80">
-                                                    {{ plan.allow_ssh ? '✓ Cho Phép' : '✗ Đã Chặn' }}
+                                                    class="px-2 py-0.5 rounded-full text-[10px] font-semibold border transition hover:opacity-80 inline-flex items-center gap-1">
+                                                    <span v-if="plan.allow_ssh" class="inline-flex items-center"><i data-lucide="check" class="w-3 h-3"></i></span>
+                                                    <span v-else class="inline-flex items-center"><i data-lucide="x" class="w-3 h-3"></i></span>
+                                                    <span>{{ plan.allow_ssh ? 'Cho Phép' : 'Đã Chặn' }}</span>
                                                 </button>
                                             </div>
                                         </div>

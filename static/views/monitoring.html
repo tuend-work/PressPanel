@@ -207,8 +207,8 @@
     <!-- MAIN TABS CONTAINER: CPU | RAM | DISK | NETWORK | PROCESS MANAGER -->
     <div class="bg-surface rounded-2xl border border-slate-800 shadow-md overflow-hidden">
         <!-- Tab Navigation Bar -->
-        <div class="flex flex-wrap items-center justify-between border-b border-slate-800 px-4 sm:px-5 pt-3 bg-surface">
-            <div class="flex flex-wrap gap-1 sm:gap-2">
+        <div class="ui-subtabs-bar sm:px-5">
+            <div class="ui-subtabs-list">
                 <button v-for="st in [
                     { key: 'cpu', label: 'CPU', icon: 'cpu' },
                     { key: 'ram', label: 'RAM', icon: 'memory-stick' },
@@ -216,11 +216,10 @@
                     { key: 'network', label: 'NETWORK', icon: 'network' },
                     { key: 'processes', label: 'Process Manager', icon: 'list-tree' }
                 ]" :key="st.key" @click="activeMonitorSubTab = st.key"
-                    class="px-3.5 py-2.5 font-semibold text-xs transition border-b-2 flex items-center gap-2 whitespace-nowrap"
-                    :class="activeMonitorSubTab === st.key ? 'border-cyan-500 text-cyan-400 bg-cyan-500/5' : 'border-transparent text-slate-400 hover:text-slate-200'">
-                    <i :data-lucide="st.icon" class="w-4 h-4"></i>
+                    :class="['ui-subtab', activeMonitorSubTab === st.key ? 'active' : '']">
+                    <i :data-lucide="st.icon"></i>
                     <span>{{ st.label }}</span>
-                    <span v-if="st.key === 'processes' && processList.length" class="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-slate-800 text-slate-300 border border-slate-700">
+                    <span v-if="st.key === 'processes' && processList.length" class="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-surface text-slate-300 border border-default">
                         {{ processList.length }}
                     </span>
                 </button>
@@ -1111,22 +1110,22 @@
             </div>
 
             <!-- Process Table -->
-            <div class="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950/60">
-                <table class="w-full text-left text-xs text-slate-300">
-                    <thead class="bg-slate-900/90 text-slate-400 text-[11px] font-mono uppercase border-b border-slate-800">
+            <div class="ui-table-wrap">
+                <table class="ui-table text-slate-300">
+                    <thead>
                         <tr>
-                            <th class="px-4 py-3">PID</th>
-                            <th class="px-3.5 py-3">User</th>
-                            <th class="px-3.5 py-3 text-right">CPU %</th>
-                            <th class="px-3.5 py-3 text-right">RAM %</th>
-                            <th class="px-3.5 py-3 text-right">RSS</th>
-                            <th class="px-3.5 py-3 text-center">State</th>
-                            <th class="px-3.5 py-3">Command</th>
-                            <th class="px-3.5 py-3 text-right">Hành Động</th>
+                            <th>PID</th>
+                            <th>User</th>
+                            <th class="text-right">CPU %</th>
+                            <th class="text-right">RAM %</th>
+                            <th class="text-right">RSS</th>
+                            <th class="text-center">State</th>
+                            <th>Command</th>
+                            <th class="text-right">Hành Động</th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-slate-800/60 font-mono text-[11.5px]">
-                        <tr v-for="p in filteredMonitorProcesses" :key="p.pid" class="hover:bg-slate-900/50 transition">
+                    <tbody class="font-mono text-[11.5px]">
+                        <tr v-for="p in filteredMonitorProcesses" :key="p.pid">
                             <td class="px-4 py-2.5 font-bold text-cyan-400">{{ p.pid }}</td>
                             <td class="px-3.5 py-2.5">
                                 <span class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-200 text-[10.5px]">{{ p.user }}</span>

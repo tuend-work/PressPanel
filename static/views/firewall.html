@@ -1,40 +1,46 @@
                     <!-- View: Firewall & Security -->
                     <div v-if="currentTab === 'firewall'" class="space-y-4 max-w-7xl mx-auto">
                         <!-- Sub Navigation Tabs -->
-                        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-default pb-2 text-xs">
-                            <div class="flex flex-wrap gap-1.5">
+                        <div class="ui-tabs-bar">
+                            <div class="ui-tabs-list">
                                 <button @click="firewallSubTab = 'rules'"
-                                    :class="firewallSubTab === 'rules' ? 'px-3 py-1.5 rounded-lg bg-blue-600 text-white font-medium shadow-sm' : 'px-3 py-1.5 rounded-lg bg-surface-subtle text-slate-300 border border-default hover:bg-surface'">
-                                    <i data-lucide="server" class="w-3.5 h-3.5 mr-1"></i><span>Cổng Dịch Vụ (Ports)</span>
-                                    <span v-if="firewallData.rules" class="ml-1.5 px-1.5 py-0.2 rounded-full text-[10px] bg-emerald-700/80">{{ firewallData.rules.length }}</span>
+                                    :class="['ui-tab', firewallSubTab === 'rules' ? 'active' : '']">
+                                    <i data-lucide="server"></i>
+                                    <span>Cổng Dịch Vụ (Ports)</span>
+                                    <span v-if="firewallData.rules" class="ui-tab-count">{{ firewallData.rules.length }}</span>
                                 </button>
                                 <button @click="firewallSubTab = 'blocklists'; fetchBlocklists();"
-                                    :class="firewallSubTab === 'blocklists' ? 'px-3 py-1.5 rounded-lg bg-blue-600 text-white font-medium shadow-sm' : 'px-3 py-1.5 rounded-lg bg-surface-subtle text-slate-300 border border-default hover:bg-surface'">
-                                    <i data-lucide="slash" class="w-3.5 h-3.5 mr-1"></i><span>IP Blocklist (ipset)</span>
-                                    <span v-if="blocklistData.stats && blocklistData.stats.total_blocked_ips" class="ml-1.5 px-1.5 py-0.2 rounded-full text-[10px] bg-rose-500/20 text-rose-300 font-bold border border-rose-500/30">
+                                    :class="['ui-tab', firewallSubTab === 'blocklists' ? 'active' : '']">
+                                    <i data-lucide="slash"></i>
+                                    <span>IP Blocklist (ipset)</span>
+                                    <span v-if="blocklistData.stats && blocklistData.stats.total_blocked_ips" class="ui-tab-count">
                                         {{ blocklistData.stats.total_blocked_ips.toLocaleString() }} IP
                                     </span>
                                 </button>
                                 <button @click="firewallSubTab = 'fail2ban'; fetchFail2ban();"
-                                    :class="firewallSubTab === 'fail2ban' ? 'px-3 py-1.5 rounded-lg bg-blue-600 text-white font-medium shadow-sm' : 'px-3 py-1.5 rounded-lg bg-surface-subtle text-slate-300 border border-default hover:bg-surface'">
-                                    <i data-lucide="shield-alert" class="w-3.5 h-3.5 mr-1"></i><span>Fail2ban Shield</span>
-                                    <span v-if="fail2banData.running" class="ml-1.5 px-1.5 py-0.2 rounded-full text-[10px] bg-emerald-500/20 text-emerald-400 font-bold border border-emerald-500/30">Active</span>
+                                    :class="['ui-tab', firewallSubTab === 'fail2ban' ? 'active' : '']">
+                                    <i data-lucide="shield-alert"></i>
+                                    <span>Fail2ban Shield</span>
+                                    <span v-if="fail2banData.running" class="ui-tab-count">Active</span>
                                 </button>
                                 <button @click="firewallSubTab = 'telegram'; fetchTelegramConfig();"
-                                    :class="firewallSubTab === 'telegram' ? 'px-3 py-1.5 rounded-lg bg-blue-600 text-white font-medium shadow-sm' : 'px-3 py-1.5 rounded-lg bg-surface-subtle text-slate-300 border border-default hover:bg-surface'">
-                                    <i data-lucide="bell" class="w-3.5 h-3.5 mr-1"></i><span>Cảnh Báo Telegram</span>
-                                    <span v-if="telegramConfig.enabled" class="ml-1.5 px-1.5 py-0.2 rounded-full text-[10px] bg-sky-500/20 text-sky-400 font-bold border border-sky-500/30">ON</span>
+                                    :class="['ui-tab', firewallSubTab === 'telegram' ? 'active' : '']">
+                                    <i data-lucide="bell"></i>
+                                    <span>Cảnh Báo Telegram</span>
+                                    <span v-if="telegramConfig.enabled" class="ui-tab-count">ON</span>
                                 </button>
                                 <button @click="firewallSubTab = 'audit'; runSecurityAudit();"
-                                    :class="firewallSubTab === 'audit' ? 'px-3 py-1.5 rounded-lg bg-blue-600 text-white font-medium shadow-sm' : 'px-3 py-1.5 rounded-lg bg-surface-subtle text-slate-300 border border-default hover:bg-surface'">
-                                    <i data-lucide="check-circle" class="w-3.5 h-3.5 mr-1"></i><span>Đánh Giá An Ninh</span>
-                                    <span v-if="securityAudit.score !== undefined" class="ml-1.5 px-1.5 py-0.2 rounded-full text-[10px]" :class="securityAudit.score === securityAudit.max_score ? 'bg-emerald-500 text-slate-950 font-bold' : 'bg-amber-500 text-slate-950 font-bold'">
+                                    :class="['ui-tab', firewallSubTab === 'audit' ? 'active' : '']">
+                                    <i data-lucide="check-circle"></i>
+                                    <span>Đánh Giá An Ninh</span>
+                                    <span v-if="securityAudit.score !== undefined" class="ui-tab-count">
                                         {{ securityAudit.score }}/{{ securityAudit.max_score }}
                                     </span>
                                 </button>
                                 <button @click="firewallSubTab = 'logs'; fetchSecurityLogs();"
-                                    :class="firewallSubTab === 'logs' ? 'px-3 py-1.5 rounded-lg bg-blue-600 text-white font-medium shadow-sm' : 'px-3 py-1.5 rounded-lg bg-surface-subtle text-slate-300 border border-default hover:bg-surface'">
-                                    <i data-lucide="file-text" class="w-3.5 h-3.5 mr-1"></i><span>Nhật Ký Đăng Nhập</span>
+                                    :class="['ui-tab', firewallSubTab === 'logs' ? 'active' : '']">
+                                    <i data-lucide="file-text"></i>
+                                    <span>Nhật Ký Đăng Nhập</span>
                                 </button>
                             </div>
                             <button @click="refreshCurrentFirewallTab" class="ui-btn ui-btn-outline ui-btn-sm shrink-0" title="Làm mới dữ liệu">
@@ -78,7 +84,7 @@
                                     </div>
                                 </div>
 
-                                <div class="bg-surface-subtle p-4 rounded-xl border border-default flex items-center justify-between">
+                                <div class="ui-stat-card flex items-center justify-between">
                                     <div>
                                         <div class="text-slate-400 text-[11px] font-medium">Cổng Dịch Vụ Đang Mở</div>
                                         <div class="text-lg font-bold mt-0.5 text-white">
@@ -86,97 +92,103 @@
                                         </div>
                                         <div class="text-[10px] text-slate-500 mt-0.5">HTTP 80, HTTPS 443, 8888...</div>
                                     </div>
-                                    <div class="w-9 h-9 rounded-lg bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400 text-base">🚪</div>
+                                    <div class="w-9 h-9 rounded-lg bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400">
+                                        <i data-lucide="door-open" class="w-4 h-4"></i>
+                                    </div>
                                 </div>
 
-                                <div class="bg-surface-subtle p-4 rounded-xl border border-default flex items-center justify-between">
+                                <div class="ui-stat-card flex items-center justify-between">
                                     <div>
                                         <div class="text-slate-400 text-[11px] font-medium">Quy Tắc Lọc IP Cục Bộ</div>
                                         <div class="text-lg font-bold mt-0.5 text-rose-400">
                                             {{ (firewallData.firewall && firewallData.firewall.ips_count) || 0 }} <span class="text-xs font-normal text-slate-400">địa chỉ</span>
                                         </div>
-                                        <div class="text-[10px] text-slate-500 mt-0.5">Blacklist & Whitelist</div>
+                                        <div class="text-[10px] text-slate-500 mt-0.5">Blacklist &amp; Whitelist</div>
                                     </div>
-                                    <div class="w-9 h-9 rounded-lg bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400 text-base">🚫</div>
+                                    <div class="w-9 h-9 rounded-lg bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400">
+                                        <i data-lucide="ban" class="w-4 h-4"></i>
+                                    </div>
                                 </div>
                             </div>
 
                             <!-- Rules Action Bar -->
-                            <div class="flex flex-wrap items-center justify-between gap-3 bg-surface-subtle px-4 py-3 rounded-xl border border-default text-xs">
-                                <div class="flex items-center gap-2">
-                                    <button @click="openOpenPortModal"
-                                        class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition shadow-sm flex items-center gap-1.5">
-                                        <span>➕ Mở Cổng (Open Port)</span>
+                            <div class="ui-toolbar">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <button @click="openOpenPortModal" class="ui-btn ui-btn-primary ui-btn-sm">
+                                        <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                                        <span>Mở Cổng (Open Port)</span>
                                     </button>
-                                    <button @click="openAddIpRuleModal"
-                                        class="px-3.5 py-1.5 rounded-lg bg-surface hover:bg-surface text-slate-200 border border-default font-medium transition shadow-sm flex items-center gap-1.5">
-                                        <span>🚫 Chặn / Cho Phép IP</span>
+                                    <button @click="openAddIpRuleModal" class="ui-btn ui-btn-secondary ui-btn-sm">
+                                        <i data-lucide="ban" class="w-3.5 h-3.5 text-rose-400"></i>
+                                        <span>Chặn / Cho Phép IP</span>
                                     </button>
                                 </div>
                                 <div class="relative w-full sm:w-64">
                                     <input type="text" v-model="firewallSearchQuery" placeholder="Tìm cổng, IP, ghi chú..."
-                                        class="w-full pl-8 pr-3 py-1.5 rounded-lg bg-surface border border-default text-slate-200 placeholder-slate-500 text-xs focus:outline-none focus:border-blue-500">
-                                    <span class="absolute left-2.5 top-2 text-slate-500 text-xs">🔍</span>
+                                        class="ui-input ui-input-sm pl-8">
+                                    <i data-lucide="search" class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"></i>
                                 </div>
                             </div>
 
                             <!-- Rules Table -->
-                            <div class="bg-surface-subtle rounded-xl border border-default overflow-hidden shadow-xl w-full">
-                                <div class="overflow-x-auto">
-                                    <table class="w-full text-left text-xs table-fixed min-w-[700px]">
-                                        <thead>
-                                            <tr class="border-b border-default text-slate-400 font-medium text-[11.5px] bg-surface-subtle">
-                                                <th class="py-3 px-4 w-36">Đối Tượng</th>
-                                                <th class="py-3 px-3 w-28">Giao Thức</th>
-                                                <th class="py-3 px-3 w-28">Hành Động</th>
-                                                <th class="py-3 px-3 w-44">Địa Chỉ Nguồn</th>
-                                                <th class="py-3 px-4">Ghi Chú / Dịch Vụ</th>
-                                                <th class="py-3 px-3 w-36">Thời Gian</th>
-                                                <th class="py-3 px-4 w-20 text-right">Thao Tác</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody class="divide-y divide-[#1e232d] text-xs">
-                                            <tr v-for="rule in filteredFirewallRules" :key="rule.id" class="hover:bg-surface-subtle transition">
-                                                <td class="py-3 px-4 font-mono font-bold text-slate-200">
-                                                    <span v-if="rule.port" class="flex items-center gap-1.5">
-                                                        <span class="px-2 py-0.5 rounded text-[11px] bg-slate-800 text-emerald-400 border border-slate-700">Port {{ rule.port }}</span>
-                                                    </span>
-                                                    <span v-else class="flex items-center gap-1.5 text-rose-400">
-                                                        <span class="px-2 py-0.5 rounded text-[11px] bg-rose-500/15 border border-rose-500/30">IP Filter</span>
-                                                    </span>
-                                                </td>
-                                                <td class="py-3 px-3 uppercase font-medium text-slate-300">
-                                                    <span class="px-2 py-0.5 rounded text-[10.5px] bg-surface border border-default">{{ rule.protocol }}</span>
-                                                </td>
-                                                <td class="py-3 px-3">
-                                                    <span v-if="rule.action === 'allow'" class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 whitespace-nowrap">
-                                                        <span>✔ Cho phép</span>
-                                                    </span>
-                                                    <span v-else class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-rose-500/15 text-rose-400 border border-rose-500/30 whitespace-nowrap">
-                                                        <span>✖ Chặn (Drop)</span>
-                                                    </span>
-                                                </td>
-                                                <td class="py-3 px-3 font-mono text-[11px] text-slate-300">
-                                                    <span v-if="rule.ip_source === '0.0.0.0/0'" class="text-slate-400">Tất cả (0.0.0.0/0)</span>
-                                                    <span v-else class="text-amber-400 font-semibold">{{ rule.ip_source }}</span>
-                                                </td>
-                                                <td class="py-3 px-4 text-slate-300 truncate" :title="rule.comment">{{ rule.comment || '-' }}</td>
-                                                <td class="py-3 px-3 text-[11px] text-slate-500 whitespace-nowrap">{{ rule.created_at || 'Mặc định' }}</td>
-                                                <td class="py-3 px-4 text-right">
-                                                    <button @click="handleDeleteFirewallRule(rule)"
-                                                        class="text-rose-400 hover:text-rose-300 transition text-xs hover:underline font-medium"
-                                                        title="Xóa quy tắc này">Xóa</button>
-                                                </td>
-                                            </tr>
-                                            <tr v-if="filteredFirewallRules.length === 0">
-                                                <td colspan="7" class="py-12 text-center text-slate-500">
-                                                    <div class="text-3xl mb-2">🛡️</div>
-                                                    <div class="font-medium text-slate-400">Không tìm thấy quy tắc nào</div>
-                                                </td>
-                                            </tr>
-                                        </tbody>
-                                    </table>
-                                </div>
+                            <div class="ui-table-wrap">
+                                <table class="ui-table table-fixed min-w-[700px]">
+                                    <thead>
+                                        <tr>
+                                            <th class="w-36">Đối Tượng</th>
+                                            <th class="w-28">Giao Thức</th>
+                                            <th class="w-32">Hành Động</th>
+                                            <th class="w-44">Địa Chỉ Nguồn</th>
+                                            <th>Ghi Chú / Dịch Vụ</th>
+                                            <th class="w-36">Thời Gian</th>
+                                            <th class="w-20 text-right">Thao Tác</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr v-for="rule in filteredFirewallRules" :key="rule.id">
+                                            <td class="font-mono font-bold text-slate-200">
+                                                <span v-if="rule.port" class="flex items-center gap-1.5">
+                                                    <span class="px-2 py-0.5 rounded text-[11px] bg-slate-800 text-emerald-400 border border-slate-700">Port {{ rule.port }}</span>
+                                                </span>
+                                                <span v-else class="flex items-center gap-1.5 text-rose-400">
+                                                    <span class="px-2 py-0.5 rounded text-[11px] bg-rose-500/15 border border-rose-500/30">IP Filter</span>
+                                                </span>
+                                            </td>
+                                            <td class="uppercase font-medium text-slate-300">
+                                                <span class="px-2 py-0.5 rounded text-[10.5px] bg-surface-subtle border border-default">{{ rule.protocol }}</span>
+                                            </td>
+                                            <td>
+                                                <span v-if="rule.action === 'allow'" class="ui-badge ui-badge-success">
+                                                    <i data-lucide="check" class="w-3 h-3"></i>
+                                                    <span>Cho phép</span>
+                                                </span>
+                                                <span v-else class="ui-badge ui-badge-error">
+                                                    <i data-lucide="x" class="w-3 h-3"></i>
+                                                    <span>Chặn (Drop)</span>
+                                                </span>
+                                            </td>
+                                            <td class="font-mono text-[11px] text-slate-300">
+                                                <span v-if="rule.ip_source === '0.0.0.0/0'" class="text-slate-400">Tất cả (0.0.0.0/0)</span>
+                                                <span v-else class="text-amber-400 font-semibold">{{ rule.ip_source }}</span>
+                                            </td>
+                                            <td class="text-slate-300 truncate" :title="rule.comment">{{ rule.comment || '-' }}</td>
+                                            <td class="text-[11px] text-slate-500 whitespace-nowrap">{{ rule.created_at || 'Mặc định' }}</td>
+                                            <td class="text-right">
+                                                <button @click="handleDeleteFirewallRule(rule)"
+                                                    class="ui-btn ui-btn-xs ui-btn-soft-danger"
+                                                    title="Xóa quy tắc này">Xóa</button>
+                                            </td>
+                                        </tr>
+                                        <tr v-if="filteredFirewallRules.length === 0">
+                                            <td colspan="7" class="py-12 text-center text-slate-500">
+                                                <div class="w-12 h-12 rounded-xl bg-surface-subtle border border-default flex items-center justify-center mx-auto mb-3 text-slate-400">
+                                                    <i data-lucide="shield" class="w-6 h-6"></i>
+                                                </div>
+                                                <div class="font-medium text-slate-400">Không tìm thấy quy tắc nào</div>
+                                            </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
                             </div>
                         </div>
 
@@ -198,61 +210,57 @@
                                     <p class="text-xs text-slate-400 mt-1">Sử dụng bảng băm trong nhân Linux để lọc hàng triệu gói tin tấn công botnet, brute-force mà không làm chậm mạng hay tốn CPU</p>
                                 </div>
                                 <div class="flex items-center gap-2 w-full md:w-auto">
-                                    <button @click="showAddBlocklistModal = true"
-                                        class="flex-1 md:flex-none px-3.5 py-2 rounded-lg bg-surface hover:bg-surface text-slate-200 border border-default text-xs font-semibold transition flex items-center justify-center gap-1.5 shadow-sm">
-                                        <span>➕ Thêm Nguồn URL</span>
+                                    <button @click="showAddBlocklistModal = true" class="flex-1 md:flex-none ui-btn ui-btn-secondary ui-btn-sm">
+                                        <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                                        <span>Thêm Nguồn URL</span>
                                     </button>
-                                    <button @click="handleSyncBlocklists"
-                                        :disabled="syncingBlocklists"
-                                        class="flex-1 md:flex-none px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium font-semibold transition flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-900/30">
-                                        <span :class="{'animate-spin': syncingBlocklists}">🔄</span>
+                                    <button @click="handleSyncBlocklists" :disabled="syncingBlocklists" class="flex-1 md:flex-none ui-btn ui-btn-primary ui-btn-sm">
+                                        <i data-lucide="refresh-cw" class="w-3.5 h-3.5" :class="{'animate-spin': syncingBlocklists}"></i>
                                         <span>{{ syncingBlocklists ? 'Đang Nạp...' : 'Đồng Bộ ipset Ngay' }}</span>
                                     </button>
                                 </div>
                             </div>
 
                             <!-- Blocklist Sources Table -->
-                            <div class="bg-surface-subtle rounded-xl border border-default overflow-hidden shadow-xl w-full">
+                            <div class="ui-table-wrap">
                                 <div class="px-4 py-3 bg-surface-subtle border-b border-default flex items-center justify-between text-xs">
                                     <span class="font-bold text-slate-200">Danh Sách Nguồn Blacklist Tự Động</span>
                                     <span class="text-slate-400 text-[11px]">Định dạng: Raw IP List hoặc Netset (.netset / .txt)</span>
                                 </div>
-                                <div class="overflow-x-auto">
-                                    <table class="w-full text-left text-xs table-fixed min-w-[700px]">
-                                        <thead>
-                                            <tr class="border-b border-default text-slate-400 font-medium text-[11.5px] bg-surface">
-                                                <th class="py-3 px-4 w-60">Tên Nguồn</th>
-                                                <th class="py-3 px-3">Đường Dẫn URL</th>
-                                                <th class="py-3 px-3 w-28 text-center">Trạng Thái</th>
-                                                <th class="py-3 px-3 w-28 text-right">Số IP Đã Nạp</th>
-                                                <th class="py-3 px-3 w-36">Lần Đồng Bộ Cuối</th>
-                                                <th class="py-3 px-4 w-20 text-right">Thao Tác</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody class="divide-y divide-[#1e232d] text-xs">
-                                            <tr v-for="src in blocklistData.sources" :key="src.id" class="hover:bg-surface-subtle transition">
-                                                <td class="py-3 px-4 font-semibold text-slate-200 truncate" :title="src.name">{{ src.name }}</td>
-                                                <td class="py-3 px-3 font-mono text-[11px] text-slate-400 truncate" :title="src.url">
-                                                    <a :href="src.url" target="_blank" class="hover:text-emerald-400 underline">{{ src.url }}</a>
-                                                </td>
-                                                <td class="py-3 px-3 text-center">
-                                                    <button @click="handleToggleBlocklist(src)"
-                                                        class="px-2 py-0.5 rounded text-[10.5px] font-bold uppercase transition"
-                                                        :class="src.enabled ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-slate-800 text-slate-400 border border-slate-700'">
-                                                        {{ src.enabled ? 'Đang Bật' : 'Tắt' }}
-                                                    </button>
-                                                </td>
-                                                <td class="py-3 px-3 text-right font-mono font-bold" :class="src.ip_count > 0 ? 'text-rose-400' : 'text-slate-500'">
-                                                    {{ src.ip_count ? src.ip_count.toLocaleString() : '0' }}
-                                                </td>
-                                                <td class="py-3 px-3 text-[11px] text-slate-500 whitespace-nowrap">{{ src.last_sync || 'Chưa đồng bộ' }}</td>
-                                                <td class="py-3 px-4 text-right">
-                                                    <button @click="handleDeleteBlocklist(src)" class="text-rose-400 hover:text-rose-300 transition text-xs hover:underline font-medium">Xóa</button>
-                                                </td>
-                                            </tr>
-                                        </tbody>
-                                    </table>
-                                </div>
+                                <table class="ui-table table-fixed min-w-[700px]">
+                                    <thead>
+                                        <tr>
+                                            <th class="w-60">Tên Nguồn</th>
+                                            <th>Đường Dẫn URL</th>
+                                            <th class="w-28 text-center">Trạng Thái</th>
+                                            <th class="w-28 text-right">Số IP Đã Nạp</th>
+                                            <th class="w-36">Lần Đồng Bộ Cuối</th>
+                                            <th class="w-20 text-right">Thao Tác</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr v-for="src in blocklistData.sources" :key="src.id">
+                                            <td class="font-semibold text-slate-200 truncate" :title="src.name">{{ src.name }}</td>
+                                            <td class="font-mono text-[11px] text-slate-400 truncate" :title="src.url">
+                                                <a :href="src.url" target="_blank" class="hover:text-emerald-400 underline">{{ src.url }}</a>
+                                            </td>
+                                            <td class="text-center">
+                                                <button @click="handleToggleBlocklist(src)"
+                                                    class="px-2 py-0.5 rounded text-[10.5px] font-bold uppercase transition"
+                                                    :class="src.enabled ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-slate-800 text-slate-400 border border-slate-700'">
+                                                    {{ src.enabled ? 'Đang Bật' : 'Tắt' }}
+                                                </button>
+                                            </td>
+                                            <td class="text-right font-mono font-bold" :class="src.ip_count > 0 ? 'text-rose-400' : 'text-slate-500'">
+                                                {{ src.ip_count ? src.ip_count.toLocaleString() : '0' }}
+                                            </td>
+                                            <td class="text-[11px] text-slate-500 whitespace-nowrap">{{ src.last_sync || 'Chưa đồng bộ' }}</td>
+                                            <td class="text-right">
+                                                <button @click="handleDeleteBlocklist(src)" class="ui-btn ui-btn-xs ui-btn-soft-danger">Xóa</button>
+                                            </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
                             </div>
                         </div>
 
@@ -286,16 +294,20 @@
                                         <div class="text-lg font-bold mt-0.5 text-white">{{ fail2banData.total_jails || 0 }} <span class="text-xs font-normal text-slate-400">jails</span></div>
                                         <div class="text-[10px] text-slate-500 mt-0.5">sshd, sshd-ddos...</div>
                                     </div>
-                                    <div class="w-9 h-9 rounded-lg bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 text-base">🔒</div>
+                                    <div class="w-9 h-9 rounded-lg bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400">
+                                        <i data-lucide="lock" class="w-4 h-4"></i>
+                                    </div>
                                 </div>
 
-                                <div class="bg-surface-subtle p-4 rounded-xl border border-default flex items-center justify-between">
+                                <div class="ui-stat-card flex items-center justify-between">
                                     <div>
                                         <div class="text-slate-400 text-[11px] font-medium">Số IP Đang Bị Khóa</div>
                                         <div class="text-lg font-bold mt-0.5 text-rose-400">{{ fail2banData.total_banned || 0 }} <span class="text-xs font-normal text-slate-400">IP</span></div>
                                         <div class="text-[10px] text-slate-500 mt-0.5">Bị cách ly tạm thời</div>
                                     </div>
-                                    <div class="w-9 h-9 rounded-lg bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400 text-base">🚫</div>
+                                    <div class="w-9 h-9 rounded-lg bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400">
+                                        <i data-lucide="ban" class="w-4 h-4"></i>
+                                    </div>
                                 </div>
                             </div>
 
@@ -321,7 +333,9 @@
                                             class="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-surface border border-default font-mono text-[11px] text-rose-300">
                                             <span>{{ ip }}</span>
                                             <button @click="handleUnbanIp(j.jail, ip)"
-                                                class="text-slate-400 hover:text-white transition font-sans text-xs" title="Mở khóa IP này">✕</button>
+                                                class="text-slate-400 hover:text-white transition inline-flex items-center" title="Mở khóa IP này">
+                                                <i data-lucide="x" class="w-3 h-3"></i>
+                                            </button>
                                         </div>
                                     </div>
                                 </div>
@@ -336,13 +350,14 @@
                                 <div class="border-b border-default pb-3 flex items-center justify-between">
                                     <div>
                                         <h3 class="text-sm font-bold text-white flex items-center gap-2">
-                                            <span>🔔 Cấu Hình Cảnh Báo Telegram Bot</span>
+                                            <i data-lucide="bell" class="w-4 h-4 text-sky-400"></i>
+                                            <span>Cấu Hình Cảnh Báo Telegram Bot</span>
                                         </h3>
                                         <p class="text-[11.5px] text-slate-400 mt-0.5">Nhận thông báo tức thì về điện thoại khi máy chủ quá tải CPU/RAM, dịch vụ dừng hoặc có tấn công dò mật khẩu</p>
                                     </div>
                                     <div class="flex items-center gap-2">
                                         <span class="text-slate-400 text-xs">Kích hoạt:</span>
-                                        <input type="checkbox" v-model="telegramConfig.enabled" class="w-4 h-4 rounded text-emerald-500 focus:ring-emerald-400 bg-slate-900 border-slate-700">
+                                        <input type="checkbox" v-model="telegramConfig.enabled" class="ui-checkbox">
                                     </div>
                                 </div>
 
@@ -350,14 +365,14 @@
                                     <div>
                                         <label class="text-slate-300 font-medium block mb-1">Telegram Bot Token:</label>
                                         <input type="text" v-model="telegramConfig.bot_token" placeholder="Ví dụ: 123456789:ABCdefGhIJKlmNoPQRsTUVwxyZ"
-                                            class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs focus:outline-none focus:border-blue-500 font-mono">
+                                            class="ui-input ui-input-sm font-mono">
                                         <p class="text-[10.5px] text-slate-500 mt-1">Lấy từ <a href="https://t.me/BotFather" target="_blank" class="text-emerald-400 underline">@BotFather</a> trên Telegram</p>
                                     </div>
 
                                     <div>
                                         <label class="text-slate-300 font-medium block mb-1">Telegram Chat ID (ID Cá nhân hoặc Group):</label>
                                         <input type="text" v-model="telegramConfig.chat_id" placeholder="Ví dụ: 987654321 hoặc -100123456789"
-                                            class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs focus:outline-none focus:border-blue-500 font-mono">
+                                            class="ui-input ui-input-sm font-mono">
                                         <p class="text-[10.5px] text-slate-500 mt-1">Lấy từ bot <a href="https://t.me/userinfobot" target="_blank" class="text-emerald-400 underline">@userinfobot</a> hoặc chat riêng với Bot của bạn</p>
                                     </div>
                                 </div>
@@ -366,33 +381,33 @@
                                 <div class="bg-canvas p-4 rounded-xl border border-default space-y-2.5">
                                     <div class="text-slate-300 font-bold mb-2">Các Sự Kiện Cần Gửi Cảnh Báo:</div>
                                     <label class="flex items-center gap-2.5 cursor-pointer">
-                                        <input type="checkbox" v-model="telegramConfig.events.cpu_ram" class="w-4 h-4 rounded text-emerald-500 bg-slate-900 border-slate-700">
-                                        <span class="text-slate-200">🔥 <b>Quá tải phần cứng:</b> Gửi cảnh báo khi Server CPU hoặc RAM vượt quá 90%</span>
+                                        <input type="checkbox" v-model="telegramConfig.events.cpu_ram" class="ui-checkbox">
+                                        <i data-lucide="flame" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
+                                        <span class="text-slate-200"><b>Quá tải phần cứng:</b> Gửi cảnh báo khi Server CPU hoặc RAM vượt quá 90%</span>
                                     </label>
                                     <label class="flex items-center gap-2.5 cursor-pointer">
-                                        <input type="checkbox" v-model="telegramConfig.events.service_down" class="w-4 h-4 rounded text-emerald-500 bg-slate-900 border-slate-700">
-                                        <span class="text-slate-200">⚠️ <b>Dịch vụ cốt lõi dừng:</b> Gửi cảnh báo khi MySQL, OpenLiteSpeed hoặc Nginx bị crash</span>
+                                        <input type="checkbox" v-model="telegramConfig.events.service_down" class="ui-checkbox">
+                                        <i data-lucide="alert-triangle" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
+                                        <span class="text-slate-200"><b>Dịch vụ cốt lõi dừng:</b> Gửi cảnh báo khi MySQL, OpenLiteSpeed hoặc Nginx bị crash</span>
                                     </label>
                                     <label class="flex items-center gap-2.5 cursor-pointer">
-                                        <input type="checkbox" v-model="telegramConfig.events.bruteforce" class="w-4 h-4 rounded text-emerald-500 bg-slate-900 border-slate-700">
-                                        <span class="text-slate-200">🚨 <b>Tấn công Brute-force:</b> Gửi thông báo khi Fail2ban ban IP hoặc nạp IPset Blocklist mới</span>
+                                        <input type="checkbox" v-model="telegramConfig.events.bruteforce" class="ui-checkbox">
+                                        <i data-lucide="shield-alert" class="w-3.5 h-3.5 text-rose-400 shrink-0"></i>
+                                        <span class="text-slate-200"><b>Tấn công Brute-force:</b> Gửi thông báo khi Fail2ban ban IP hoặc nạp IPset Blocklist mới</span>
                                     </label>
                                     <label class="flex items-center gap-2.5 cursor-pointer">
-                                        <input type="checkbox" v-model="telegramConfig.events.backup" class="w-4 h-4 rounded text-emerald-500 bg-slate-900 border-slate-700">
-                                        <span class="text-slate-200">📦 <b>Sao lưu & Khôi phục:</b> Gửi báo cáo kết quả sao lưu tự động định kỳ</span>
+                                        <input type="checkbox" v-model="telegramConfig.events.backup" class="ui-checkbox">
+                                        <i data-lucide="archive" class="w-3.5 h-3.5 text-sky-400 shrink-0"></i>
+                                        <span class="text-slate-200"><b>Sao lưu &amp; Khôi phục:</b> Gửi báo cáo kết quả sao lưu tự động định kỳ</span>
                                     </label>
                                 </div>
 
                                 <div class="flex items-center justify-between pt-2">
-                                    <button type="button" @click="handleTestTelegram"
-                                        :disabled="testingTelegram"
-                                        class="px-3.5 py-2 rounded-lg bg-surface hover:bg-surface text-slate-200 border border-default font-medium transition flex items-center gap-1.5 shadow-sm">
-                                        <span :class="{'animate-spin': testingTelegram}">✈️</span>
+                                    <button type="button" @click="handleTestTelegram" :disabled="testingTelegram" class="ui-btn ui-btn-secondary ui-btn-sm">
+                                        <i data-lucide="send" class="w-3.5 h-3.5" :class="{'animate-spin': testingTelegram}"></i>
                                         <span>{{ testingTelegram ? 'Đang Gửi...' : 'Gửi Thử Nghiệm (Test)' }}</span>
                                     </button>
-                                    <button type="button" @click="handleSaveTelegram"
-                                        :disabled="savingTelegram"
-                                        class="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition shadow-sm">
+                                    <button type="button" @click="handleSaveTelegram" :disabled="savingTelegram" class="ui-btn ui-btn-primary ui-btn-sm">
                                         <span>{{ savingTelegram ? 'Đang Lưu...' : 'Lưu Cấu Hình' }}</span>
                                     </button>
                                 </div>
@@ -416,22 +431,18 @@
                                             {{ securityAudit.rating || 'Đang quét hệ thống...' }}
                                         </div>
                                         <div class="text-xs text-slate-400 mt-1 flex items-center gap-2">
-                                            <span>Tiêu chuẩn bảo mật: Hardened Linux Kernel, VFS Isolation & Least-Privilege</span>
+                                            <span>Tiêu chuẩn bảo mật: Hardened Linux Kernel, VFS Isolation &amp; Least-Privilege</span>
                                         </div>
                                     </div>
                                 </div>
                                 <div class="flex items-center gap-2.5 w-full md:w-auto">
-                                    <button @click="runSecurityAudit"
-                                        :disabled="runningAudit"
-                                        class="flex-1 md:flex-none px-4 py-2 rounded-lg bg-surface hover:bg-surface text-slate-200 border border-default text-xs font-semibold transition flex items-center justify-center gap-1.5 shadow-sm">
-                                        <span :class="{'animate-spin': runningAudit}">🔄</span>
+                                    <button @click="runSecurityAudit" :disabled="runningAudit" class="flex-1 md:flex-none ui-btn ui-btn-secondary ui-btn-sm">
+                                        <i data-lucide="refresh-cw" class="w-3.5 h-3.5" :class="{'animate-spin': runningAudit}"></i>
                                         <span>Quét Lại (Scan)</span>
                                     </button>
-                                    <button @click="applySecurityFix"
-                                        :disabled="fixingSecurity"
-                                        class="flex-1 md:flex-none px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium font-semibold transition flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-900/30">
-                                        <span v-if="fixingSecurity" class="animate-spin">⚙️</span>
-                                        <span v-else>🛡️</span>
+                                    <button @click="applySecurityFix" :disabled="fixingSecurity" class="flex-1 md:flex-none ui-btn ui-btn-primary ui-btn-sm">
+                                        <span v-if="fixingSecurity" class="inline-flex items-center"><i data-lucide="loader" class="w-3.5 h-3.5 animate-spin"></i></span>
+                                        <span v-else class="inline-flex items-center"><i data-lucide="shield-check" class="w-3.5 h-3.5"></i></span>
                                         <span>{{ fixingSecurity ? 'Đang Tối Ưu...' : 'Tối Ưu Toàn Diện 1-Click' }}</span>
                                     </button>
                                 </div>
@@ -442,10 +453,10 @@
                                 <div v-for="chk in securityAudit.checks" :key="chk.id"
                                     class="bg-surface-subtle p-4 rounded-xl border transition flex items-start gap-3.5"
                                     :class="chk.status === 'pass' ? 'border-default hover:border-emerald-500/40' : 'border-amber-500/30 bg-amber-500/5'">
-                                    <div class="w-8 h-8 rounded-lg flex items-center justify-center text-sm shrink-0 border"
+                                    <div class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border"
                                         :class="chk.status === 'pass' ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30' : 'bg-amber-500/15 text-amber-400 border-amber-500/30'">
-                                        <span v-if="chk.status === 'pass'">✔</span>
-                                        <span v-else>⚠</span>
+                                        <span v-if="chk.status === 'pass'" class="inline-flex items-center"><i data-lucide="check" class="w-4 h-4"></i></span>
+                                        <span v-else class="inline-flex items-center"><i data-lucide="alert-triangle" class="w-4 h-4"></i></span>
                                     </div>
                                     <div class="flex-1 min-w-0">
                                         <div class="flex items-center justify-between gap-2">
@@ -469,13 +480,14 @@
                                 <div class="flex items-center justify-between mb-3 border-b border-default pb-2.5">
                                     <div>
                                         <h3 class="font-bold text-slate-100 text-xs flex items-center gap-1.5">
-                                            <span>🚨</span>
-                                            <span>Nhật Ký Cố Gắng Đăng Nhập SSH & Dò Quét Mật Khẩu (Brute-Force Monitor)</span>
+                                            <i data-lucide="shield-alert" class="w-3.5 h-3.5 text-rose-400"></i>
+                                            <span>Nhật Ký Cố Gắng Đăng Nhập SSH &amp; Dò Quét Mật Khẩu (Brute-Force Monitor)</span>
                                         </h3>
                                         <p class="text-[11px] text-slate-400 mt-0.5">Trích xuất thời gian thực các sự kiện từ /var/log/secure</p>
                                     </div>
-                                    <button @click="fetchSecurityLogs" class="text-xs text-emerald-400 hover:underline flex items-center gap-1 font-medium">
-                                        <span>🔄 Làm mới log</span>
+                                    <button @click="fetchSecurityLogs" class="ui-btn ui-btn-outline ui-btn-xs">
+                                        <i data-lucide="refresh-cw" class="w-3 h-3"></i>
+                                        <span>Làm mới log</span>
                                     </button>
                                 </div>
 
@@ -498,9 +510,10 @@
                         <div class="bg-surface rounded-xl border border-default w-full max-w-md p-5 shadow-2xl text-xs space-y-4">
                             <div class="flex items-center justify-between border-b border-default pb-3">
                                 <h3 class="text-sm font-bold text-white flex items-center gap-2">
-                                    <span>➕ Mở Cổng Tường Lửa (Open Port)</span>
+                                    <i data-lucide="plus-circle" class="w-4 h-4 text-blue-400"></i>
+                                    <span>Mở Cổng Tường Lửa (Open Port)</span>
                                 </h3>
-                                <button @click="showOpenPortModal = false" class="text-slate-400 hover:text-white text-base">✕</button>
+                                <button @click="showOpenPortModal = false" class="text-slate-400 hover:text-white inline-flex items-center"><i data-lucide="x" class="w-4 h-4"></i></button>
                             </div>
                             <div>
                                 <label class="text-slate-400 text-[11px] font-medium mb-1.5 block">Chọn Cổng Phổ Biến Nhanh:</label>
@@ -563,9 +576,10 @@
                         <div class="bg-surface rounded-xl border border-default w-full max-w-md p-5 shadow-2xl text-xs space-y-4">
                             <div class="flex items-center justify-between border-b border-default pb-3">
                                 <h3 class="text-sm font-bold text-white flex items-center gap-2">
-                                    <span>🚫 Chặn / Cho Phép Địa Chỉ IP</span>
+                                    <i data-lucide="ban" class="w-4 h-4 text-rose-400"></i>
+                                    <span>Chặn / Cho Phép Địa Chỉ IP</span>
                                 </h3>
-                                <button @click="showAddIpModal = false" class="text-slate-400 hover:text-white text-base">✕</button>
+                                <button @click="showAddIpModal = false" class="text-slate-400 hover:text-white inline-flex items-center"><i data-lucide="x" class="w-4 h-4"></i></button>
                             </div>
                             <div class="space-y-3">
                                 <div>
@@ -577,14 +591,16 @@
                                     <label class="text-slate-300 font-medium block mb-1">Hành Động:</label>
                                     <div class="grid grid-cols-2 gap-2">
                                         <button type="button" @click="ipForm.action = 'deny'"
-                                            class="py-2 rounded-lg border font-semibold transition"
+                                            class="py-2 rounded-lg border font-semibold transition inline-flex items-center justify-center gap-1.5"
                                             :class="ipForm.action === 'deny' ? 'bg-rose-500/20 text-rose-400 border-rose-500/40 shadow-sm' : 'bg-surface text-slate-400 border-default'">
-                                            <span>✖ Chặn IP (Blacklist)</span>
+                                            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                                            <span>Chặn IP (Blacklist)</span>
                                         </button>
                                         <button type="button" @click="ipForm.action = 'allow'"
-                                            class="py-2 rounded-lg border font-semibold transition"
+                                            class="py-2 rounded-lg border font-semibold transition inline-flex items-center justify-center gap-1.5"
                                             :class="ipForm.action === 'allow' ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40 shadow-sm' : 'bg-surface text-slate-400 border-default'">
-                                            <span>✔ Cho Phép (Whitelist)</span>
+                                            <i data-lucide="check" class="w-3.5 h-3.5"></i>
+                                            <span>Cho Phép (Whitelist)</span>
                                         </button>
                                     </div>
                                 </div>
@@ -609,9 +625,10 @@
                         <div class="bg-surface rounded-xl border border-default w-full max-w-md p-5 shadow-2xl text-xs space-y-4">
                             <div class="flex items-center justify-between border-b border-default pb-3">
                                 <h3 class="text-sm font-bold text-white flex items-center gap-2">
-                                    <span>➕ Thêm Nguồn Danh Sách Đen (IP Blocklist)</span>
+                                    <i data-lucide="plus-circle" class="w-4 h-4 text-blue-400"></i>
+                                    <span>Thêm Nguồn Danh Sách Đen (IP Blocklist)</span>
                                 </h3>
-                                <button @click="showAddBlocklistModal = false" class="text-slate-400 hover:text-white text-base">✕</button>
+                                <button @click="showAddBlocklistModal = false" class="text-slate-400 hover:text-white inline-flex items-center"><i data-lucide="x" class="w-4 h-4"></i></button>
                             </div>
                             <div class="space-y-3">
                                 <div>

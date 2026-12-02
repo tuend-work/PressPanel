@@ -33,52 +33,46 @@
     </div>
 
     <!-- NAVIGATION TABS -->
-    <div class="flex border-b border-slate-800 space-x-1 overflow-x-auto custom-scrollbar">
-        <button type="button" @click="cfActiveTab = 'connect'"
-            :class="['px-4 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition flex items-center gap-1.5', cfActiveTab === 'connect' ? 'border-blue-500 text-blue-400 bg-slate-900/50' : 'border-transparent text-slate-400 hover:text-white']">
-            <i data-lucide="key" class="w-3.5 h-3.5"></i>
-            <span>Kết nối API Token</span>
-        </button>
-        <button type="button" :disabled="!(cfConfig?.has_token && cfConfig?.zone_id)"
-            @click="if (cfConfig?.has_token && cfConfig?.zone_id) { cfActiveTab = 'dns'; fetchCfDns(); }"
-            :title="!(cfConfig?.has_token && cfConfig?.zone_id) ? 'Vui lòng kết nối API Token trước' : ''"
-            :class="['px-4 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition flex items-center gap-1.5',
-                !(cfConfig?.has_token && cfConfig?.zone_id) ? 'border-transparent text-slate-600 opacity-45 cursor-not-allowed' :
-                (cfActiveTab === 'dns' ? 'border-blue-500 text-blue-400 bg-slate-900/50' : 'border-transparent text-slate-400 hover:text-white')]">
-            <i data-lucide="network" class="w-3.5 h-3.5"></i>
-            <span>Quản lý DNS</span>
-            <i v-if="!(cfConfig?.has_token && cfConfig?.zone_id)" data-lucide="lock" class="w-3 h-3 text-slate-500"></i>
-        </button>
-        <button type="button" :disabled="!(cfConfig?.has_token && cfConfig?.zone_id)"
-            @click="if (cfConfig?.has_token && cfConfig?.zone_id) { cfActiveTab = 'fail2ban'; fetchCfFail2ban(); }"
-            :title="!(cfConfig?.has_token && cfConfig?.zone_id) ? 'Vui lòng kết nối API Token trước' : ''"
-            :class="['px-4 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition flex items-center gap-1.5',
-                !(cfConfig?.has_token && cfConfig?.zone_id) ? 'border-transparent text-slate-600 opacity-45 cursor-not-allowed' :
-                (cfActiveTab === 'fail2ban' ? 'border-blue-500 text-blue-400 bg-slate-900/50' : 'border-transparent text-slate-400 hover:text-white')]">
-            <i data-lucide="shield-ban" class="w-3.5 h-3.5"></i>
-            <span>Fail2ban Sync & Chặn IP</span>
-            <i v-if="!(cfConfig?.has_token && cfConfig?.zone_id)" data-lucide="lock" class="w-3 h-3 text-slate-500"></i>
-        </button>
-        <button type="button" :disabled="!(cfConfig?.has_token && cfConfig?.zone_id)"
-            @click="if (cfConfig?.has_token && cfConfig?.zone_id) { cfActiveTab = 'cache'; fetchCfZoneSettings(); }"
-            :title="!(cfConfig?.has_token && cfConfig?.zone_id) ? 'Vui lòng kết nối API Token trước' : ''"
-            :class="['px-4 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition flex items-center gap-1.5',
-                !(cfConfig?.has_token && cfConfig?.zone_id) ? 'border-transparent text-slate-600 opacity-45 cursor-not-allowed' :
-                (cfActiveTab === 'cache' ? 'border-blue-500 text-blue-400 bg-slate-900/50' : 'border-transparent text-slate-400 hover:text-white')]">
-            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-            <span>Xóa Cache</span>
-            <i v-if="!(cfConfig?.has_token && cfConfig?.zone_id)" data-lucide="lock" class="w-3 h-3 text-slate-500"></i>
-        </button>
-        <button type="button" :disabled="!(cfConfig?.has_token && cfConfig?.zone_id)"
-            @click="if (cfConfig?.has_token && cfConfig?.zone_id) { cfActiveTab = 'settings'; fetchCfZoneSettings(); }"
-            :title="!(cfConfig?.has_token && cfConfig?.zone_id) ? 'Vui lòng kết nối API Token trước' : ''"
-            :class="['px-4 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap transition flex items-center gap-1.5',
-                !(cfConfig?.has_token && cfConfig?.zone_id) ? 'border-transparent text-slate-600 opacity-45 cursor-not-allowed' :
-                (cfActiveTab === 'settings' ? 'border-blue-500 text-blue-400 bg-slate-900/50' : 'border-transparent text-slate-400 hover:text-white')]">
-            <i data-lucide="shield-alert" class="w-3.5 h-3.5"></i>
-            <span>Under Attack, DDoS, Bot & SSL</span>
-            <i v-if="!(cfConfig?.has_token && cfConfig?.zone_id)" data-lucide="lock" class="w-3 h-3 text-slate-500"></i>
-        </button>
+    <div class="ui-tabs-bar">
+        <div class="ui-tabs-list">
+            <button type="button" @click="cfActiveTab = 'connect'"
+                :class="['ui-tab', cfActiveTab === 'connect' ? 'active' : '']">
+                <i data-lucide="key"></i>
+                <span>Kết nối API Token</span>
+            </button>
+            <button type="button" :disabled="!(cfConfig?.has_token && cfConfig?.zone_id)"
+                @click="if (cfConfig?.has_token && cfConfig?.zone_id) { cfActiveTab = 'dns'; fetchCfDns(); }"
+                :title="!(cfConfig?.has_token && cfConfig?.zone_id) ? 'Vui lòng kết nối API Token trước' : ''"
+                :class="['ui-tab', cfActiveTab === 'dns' && cfConfig?.has_token && cfConfig?.zone_id ? 'active' : '']">
+                <i data-lucide="network"></i>
+                <span>Quản lý DNS</span>
+                <span v-if="!(cfConfig?.has_token && cfConfig?.zone_id)" class="inline-flex items-center opacity-70"><i data-lucide="lock" class="w-3 h-3"></i></span>
+            </button>
+            <button type="button" :disabled="!(cfConfig?.has_token && cfConfig?.zone_id)"
+                @click="if (cfConfig?.has_token && cfConfig?.zone_id) { cfActiveTab = 'fail2ban'; fetchCfFail2ban(); }"
+                :title="!(cfConfig?.has_token && cfConfig?.zone_id) ? 'Vui lòng kết nối API Token trước' : ''"
+                :class="['ui-tab', cfActiveTab === 'fail2ban' && cfConfig?.has_token && cfConfig?.zone_id ? 'active' : '']">
+                <i data-lucide="shield-ban"></i>
+                <span>Fail2ban Sync &amp; Chặn IP</span>
+                <span v-if="!(cfConfig?.has_token && cfConfig?.zone_id)" class="inline-flex items-center opacity-70"><i data-lucide="lock" class="w-3 h-3"></i></span>
+            </button>
+            <button type="button" :disabled="!(cfConfig?.has_token && cfConfig?.zone_id)"
+                @click="if (cfConfig?.has_token && cfConfig?.zone_id) { cfActiveTab = 'cache'; fetchCfZoneSettings(); }"
+                :title="!(cfConfig?.has_token && cfConfig?.zone_id) ? 'Vui lòng kết nối API Token trước' : ''"
+                :class="['ui-tab', cfActiveTab === 'cache' && cfConfig?.has_token && cfConfig?.zone_id ? 'active' : '']">
+                <i data-lucide="trash-2"></i>
+                <span>Xóa Cache</span>
+                <span v-if="!(cfConfig?.has_token && cfConfig?.zone_id)" class="inline-flex items-center opacity-70"><i data-lucide="lock" class="w-3 h-3"></i></span>
+            </button>
+            <button type="button" :disabled="!(cfConfig?.has_token && cfConfig?.zone_id)"
+                @click="if (cfConfig?.has_token && cfConfig?.zone_id) { cfActiveTab = 'settings'; fetchCfZoneSettings(); }"
+                :title="!(cfConfig?.has_token && cfConfig?.zone_id) ? 'Vui lòng kết nối API Token trước' : ''"
+                :class="['ui-tab', cfActiveTab === 'settings' && cfConfig?.has_token && cfConfig?.zone_id ? 'active' : '']">
+                <i data-lucide="shield-alert"></i>
+                <span>Under Attack, DDoS, Bot &amp; SSL</span>
+                <span v-if="!(cfConfig?.has_token && cfConfig?.zone_id)" class="inline-flex items-center opacity-70"><i data-lucide="lock" class="w-3 h-3"></i></span>
+            </button>
+        </div>
     </div>
 
     <!-- TAB 1: API TOKEN CONNECTION -->
@@ -181,8 +175,9 @@
                             <td class="px-4 py-2.5 font-mono max-w-xs truncate" :title="rec.content">{{ rec.content }}</td>
                             <td class="px-4 py-2.5 text-center">
                                 <button v-if="['A','AAAA','CNAME'].includes(rec.type)" type="button" @click="toggleCfDnsProxy(rec)"
-                                    :class="['px-2.5 py-1 rounded-full text-[11px] font-semibold border transition', rec.proxied ? 'bg-amber-500/15 text-amber-400 border-amber-500/40' : 'bg-slate-800 text-slate-400 border-slate-700']">
-                                    {{ rec.proxied ? '☁️ Proxied' : 'DNS Only' }}
+                                    :class="['px-2.5 py-1 rounded-full text-[11px] font-semibold border transition inline-flex items-center gap-1', rec.proxied ? 'bg-amber-500/15 text-amber-400 border-amber-500/40' : 'bg-slate-800 text-slate-400 border-slate-700']">
+                                    <span v-if="rec.proxied" class="inline-flex items-center"><i data-lucide="cloud" class="w-3 h-3"></i></span>
+                                    <span>{{ rec.proxied ? 'Proxied' : 'DNS Only' }}</span>
                                 </button>
                                 <span v-else class="text-slate-500 text-[11px]">DNS Only</span>
                             </td>

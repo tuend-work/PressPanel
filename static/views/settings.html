@@ -2,7 +2,7 @@
 <div v-if="currentTab === 'tools_settings' && currentUser.role === 'admin'" class="space-y-5 max-w-7xl mx-auto">
 
     <!-- Top Header & Actions -->
-    <div class="rounded-xl p-5 border border-default bg-surface shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div class="rounded-xl p-4 border border-default bg-surface shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div class="flex items-center gap-3.5">
             <div class="w-10 h-10 rounded-xl bg-blue-600/15 border border-blue-500/30 flex items-center justify-center text-blue-400 shrink-0">
                 <i data-lucide="settings" class="w-5 h-5"></i>
@@ -27,31 +27,29 @@
     </div>
 
     <!-- Settings Sub-Tabs -->
-    <div class="flex flex-wrap items-center gap-1.5 px-5 py-2 rounded-xl bg-surface border border-default w-full">
-        <button type="button" @click="settingsSubTab = 'general'"
-            class="px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
-            :class="settingsSubTab === 'general' ? 'bg-blue-600 text-white shadow-sm' : 'text-muted hover:text-main hover:bg-surface-hover'">
-            <i data-lucide="globe" class="w-3.5 h-3.5"></i>
-            <span>General & SSL</span>
-        </button>
-        <button type="button" @click="settingsSubTab = 'preferences'"
-            class="px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
-            :class="settingsSubTab === 'preferences' ? 'bg-blue-600 text-white shadow-sm' : 'text-muted hover:text-main hover:bg-surface-hover'">
-            <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
-            <span>Panel Settings</span>
-        </button>
-        <button type="button" @click="settingsSubTab = 'security'"
-            class="px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
-            :class="settingsSubTab === 'security' ? 'bg-blue-600 text-white shadow-sm' : 'text-muted hover:text-main hover:bg-surface-hover'">
-            <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
-            <span>Security</span>
-        </button>
-        <button type="button" @click="settingsSubTab = 'whitelabel'"
-            class="px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
-            :class="settingsSubTab === 'whitelabel' ? 'bg-blue-600 text-white shadow-sm' : 'text-muted hover:text-main hover:bg-surface-hover'">
-            <i data-lucide="palette" class="w-3.5 h-3.5"></i>
-            <span>White Label</span>
-        </button>
+    <div class="ui-tabs-bar">
+        <div class="ui-tabs-list">
+            <button type="button" @click="settingsSubTab = 'general'"
+                :class="['ui-tab', settingsSubTab === 'general' ? 'active' : '']">
+                <i data-lucide="globe"></i>
+                <span>General &amp; SSL</span>
+            </button>
+            <button type="button" @click="settingsSubTab = 'preferences'"
+                :class="['ui-tab', settingsSubTab === 'preferences' ? 'active' : '']">
+                <i data-lucide="sliders-horizontal"></i>
+                <span>Panel Settings</span>
+            </button>
+            <button type="button" @click="settingsSubTab = 'security'"
+                :class="['ui-tab', settingsSubTab === 'security' ? 'active' : '']">
+                <i data-lucide="shield-check"></i>
+                <span>Security</span>
+            </button>
+            <button type="button" @click="settingsSubTab = 'whitelabel'"
+                :class="['ui-tab', settingsSubTab === 'whitelabel' ? 'active' : '']">
+                <i data-lucide="palette"></i>
+                <span>White Label</span>
+            </button>
+        </div>
     </div>
 
     <!-- Feedback Banner -->

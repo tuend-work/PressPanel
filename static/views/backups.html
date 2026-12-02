@@ -1,35 +1,41 @@
                     <!-- View: Backups & Restore (JetBackup-style 6-Tab Architecture) -->
                     <div v-if="currentTab === 'backups'" class="space-y-4 max-w-7xl mx-auto">
                         <!-- Sub Navigation 6 Tabs -->
-                        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-default pb-2.5 text-xs">
-                            <div class="flex flex-wrap gap-1.5">
+                        <div class="ui-tabs-bar">
+                            <div class="ui-tabs-list">
                                 <button @click="switchBackupTab('accounts')"
-                                    :class="backupSubTab === 'accounts' ? 'px-3.5 py-1.5 rounded-[7px] bg-blue-600 text-white font-medium shadow-sm flex items-center gap-1.5' : 'px-3.5 py-1.5 rounded-[7px] bg-surface-subtle text-slate-300 border border-default hover:bg-surface flex items-center gap-1.5 transition'">
-                                    <span>👤 Accounts</span>
-                                    <span v-if="backupAccounts.length > 0" class="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] bg-blue-600/80 text-white font-bold">{{ backupAccounts.length }}</span>
+                                    :class="['ui-tab', backupSubTab === 'accounts' ? 'active' : '']">
+                                    <i data-lucide="users"></i>
+                                    <span>Accounts</span>
+                                    <span v-if="backupAccounts.length > 0" class="ui-tab-count">{{ backupAccounts.length }}</span>
                                 </button>
                                 <button @click="switchBackupTab('destinations')"
-                                    :class="backupSubTab === 'destinations' ? 'px-3.5 py-1.5 rounded-[7px] bg-blue-600 text-white font-medium shadow-sm flex items-center gap-1.5' : 'px-3.5 py-1.5 rounded-[7px] bg-surface-subtle text-slate-300 border border-default hover:bg-surface flex items-center gap-1.5 transition'">
-                                    <span>☁️ Destinations</span>
-                                    <span v-if="backupDestinations.length > 0" class="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] bg-sky-500/20 text-sky-400 font-bold border border-sky-500/30">{{ backupDestinations.length }}</span>
+                                    :class="['ui-tab', backupSubTab === 'destinations' ? 'active' : '']">
+                                    <i data-lucide="cloud"></i>
+                                    <span>Destinations</span>
+                                    <span v-if="backupDestinations.length > 0" class="ui-tab-count">{{ backupDestinations.length }}</span>
                                 </button>
                                 <button @click="switchBackupTab('jobs')"
-                                    :class="backupSubTab === 'jobs' ? 'px-3.5 py-1.5 rounded-[7px] bg-blue-600 text-white font-medium shadow-sm flex items-center gap-1.5' : 'px-3.5 py-1.5 rounded-[7px] bg-surface-subtle text-slate-300 border border-default hover:bg-surface flex items-center gap-1.5 transition'">
-                                    <span>⏰ Backup Jobs</span>
-                                    <span v-if="backupSchedules.length > 0" class="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] bg-amber-500/20 text-amber-400 font-bold border border-amber-500/30">{{ backupSchedules.length }}</span>
+                                    :class="['ui-tab', backupSubTab === 'jobs' ? 'active' : '']">
+                                    <i data-lucide="clock"></i>
+                                    <span>Backup Jobs</span>
+                                    <span v-if="backupSchedules.length > 0" class="ui-tab-count">{{ backupSchedules.length }}</span>
                                 </button>
                                 <button @click="switchBackupTab('queue')"
-                                    :class="backupSubTab === 'queue' ? 'px-3.5 py-1.5 rounded-[7px] bg-blue-600 text-white font-medium shadow-sm flex items-center gap-1.5' : 'px-3.5 py-1.5 rounded-[7px] bg-surface-subtle text-slate-300 border border-default hover:bg-surface flex items-center gap-1.5 transition'">
-                                    <span>⚡ Queue</span>
-                                    <span v-if="activeQueueCount > 0" class="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] bg-sky-500 text-white font-bold animate-pulse">{{ activeQueueCount }}</span>
+                                    :class="['ui-tab', backupSubTab === 'queue' ? 'active' : '']">
+                                    <i data-lucide="activity"></i>
+                                    <span>Queue</span>
+                                    <span v-if="activeQueueCount > 0" class="ui-tab-count">{{ activeQueueCount }}</span>
                                 </button>
                                 <button @click="switchBackupTab('logs')"
-                                    :class="backupSubTab === 'logs' ? 'px-3.5 py-1.5 rounded-[7px] bg-blue-600 text-white font-medium shadow-sm flex items-center gap-1.5' : 'px-3.5 py-1.5 rounded-[7px] bg-surface-subtle text-slate-300 border border-default hover:bg-surface flex items-center gap-1.5 transition'">
-                                    <span>📄 Logs</span>
+                                    :class="['ui-tab', backupSubTab === 'logs' ? 'active' : '']">
+                                    <i data-lucide="file-text"></i>
+                                    <span>Logs</span>
                                 </button>
                                 <button v-if="currentUser.role === 'admin'" @click="switchBackupTab('settings')"
-                                    :class="backupSubTab === 'settings' ? 'px-3.5 py-1.5 rounded-[7px] bg-blue-600 text-white font-medium shadow-sm flex items-center gap-1.5' : 'px-3.5 py-1.5 rounded-[7px] bg-surface-subtle text-slate-300 border border-default hover:bg-surface flex items-center gap-1.5 transition'">
-                                    <span>⚙️ Settings</span>
+                                    :class="['ui-tab', backupSubTab === 'settings' ? 'active' : '']">
+                                    <i data-lucide="settings"></i>
+                                    <span>Settings</span>
                                 </button>
                             </div>
                             <button @click="refreshCurrentBackupTab" class="ui-btn ui-btn-outline ui-btn-sm shrink-0" title="Làm mới dữ liệu">
@@ -42,21 +48,21 @@
                         <!-- TAB 1: ACCOUNTS (MỖI ACCOUNT 1 DÒNG + OWNER) -->
                         <!-- ========================================== -->
                         <div v-if="backupSubTab === 'accounts'" class="space-y-4">
-                            <div class="flex flex-wrap items-center justify-between gap-3 bg-surface-subtle px-4 py-3 rounded-xl border border-default text-xs">
+                            <div class="ui-toolbar">
                                 <div class="flex flex-wrap items-center gap-2">
-                                    <button @click="openCreateBackupModal"
-                                        class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition shadow-sm flex items-center gap-1.5">
-                                        <span>➕ Tạo Bản Sao Lưu</span>
+                                    <button @click="openCreateBackupModal" class="ui-btn ui-btn-primary ui-btn-sm">
+                                        <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                                        <span>Tạo Bản Sao Lưu</span>
                                     </button>
                                     <input type="text" v-model="accountSearch" placeholder="Tìm website, user, owner..."
-                                        class="px-3 py-1.5 rounded-lg bg-canvas border border-default text-slate-200 text-xs w-48 focus:outline-none focus:border-blue-500">
+                                        class="ui-input ui-input-sm w-48">
                                     <select v-if="currentUser.role === 'admin'" v-model="accountOwnerFilter"
-                                        class="px-3 py-1.5 rounded-lg bg-canvas border border-default text-slate-200 text-xs focus:outline-none focus:border-blue-500">
+                                        class="ui-select ui-select-sm w-auto cursor-pointer">
                                         <option value="">Tất cả Owners</option>
                                         <option v-for="u in backupHostingUsers" :key="u.id" :value="u.username">{{ u.username }} ({{ u.role }})</option>
                                     </select>
                                     <label class="flex items-center gap-1.5 text-slate-300 cursor-pointer ml-1">
-                                        <input type="checkbox" v-model="showDeletedAccounts" class="accent-blue-500">
+                                        <input type="checkbox" v-model="showDeletedAccounts" class="ui-checkbox">
                                         <span>Hiện tài khoản đã xóa</span>
                                     </label>
                                 </div>
@@ -66,20 +72,19 @@
                                 </div>
                             </div>
 
-                            <div class="bg-surface-subtle rounded-xl border border-default overflow-hidden shadow-xl w-full">
-                                <div class="overflow-x-auto">
-                                    <table class="w-full text-left text-xs min-w-[780px]">
+                            <div class="ui-table-wrap">
+                                    <table class="ui-table min-w-[780px]">
                                         <thead>
-                                            <tr class="border-b border-default text-slate-400 font-medium text-[11.5px] bg-surface-subtle">
-                                                <th class="py-3 px-4">Account (Website / Isolated User)</th>
-                                                <th v-if="!isWebUser" class="py-3 px-3">Owner (Hosting User)</th>
-                                                <th class="py-3 px-3 text-center">Số Bản Backup</th>
-                                                <th class="py-3 px-3 text-right">Tổng Dung Lượng</th>
-                                                <th class="py-3 px-3">Lần Sao Lưu Cuối</th>
-                                                <th class="py-3 px-4 text-right">Thao Tác</th>
+                                            <tr>
+                                                <th>Account (Website / Isolated User)</th>
+                                                <th v-if="!isWebUser">Owner (Hosting User)</th>
+                                                <th class="text-center">Số Bản Backup</th>
+                                                <th class="text-right">Tổng Dung Lượng</th>
+                                                <th>Lần Sao Lưu Cuối</th>
+                                                <th class="text-right">Thao Tác</th>
                                             </tr>
                                         </thead>
-                                        <tbody class="divide-y divide-[#1e232d] text-xs">
+                                        <tbody>
                                             <template v-for="acc in filteredBackupAccounts" :key="acc.account_key">
                                                 <tr @click="toggleAccountExpand(acc)" class="hover:bg-surface cursor-pointer transition">
                                                     <td class="py-3 px-4">
@@ -175,7 +180,7 @@
                                                                         <td class="py-2 px-3 text-right space-x-1.5 whitespace-nowrap">
                                                                             <button v-if="b.status === 'success'" @click="openRestoreModal(b)"
                                                                                 class="px-2.5 py-1 rounded bg-blue-600/25 hover:bg-blue-600/40 text-blue-300 border border-blue-500/30 font-semibold">
-                                                                                🔄 Khôi phục
+                                                                                <i data-lucide="refresh-cw" class="w-3.5 h-3.5 inline-block mr-1"></i>Khôi phục
                                                                             </button>
                                                                             <button v-if="b.status === 'success' && (currentUser.role === 'admin' || b.created_by_role !== 'admin')" @click="downloadBackupFile(b)"
                                                                                 class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700">
@@ -195,13 +200,12 @@
                                             </template>
                                             <tr v-if="filteredBackupAccounts.length === 0">
                                                 <td :colspan="isWebUser ? 5 : 6" class="py-12 text-center text-slate-500">
-                                                    <div class="text-3xl mb-2">📦</div>
+                                                    <div class="text-3xl mb-2"><i data-lucide="package" class="w-5 h-5"></i></div>
                                                     <div class="font-medium text-slate-400">Không có tài khoản hoặc bản sao lưu phù hợp</div>
                                                 </td>
                                             </tr>
                                         </tbody>
                                     </table>
-                                </div>
                             </div>
                         </div>
 
@@ -214,10 +218,10 @@
                                     <div class="flex flex-wrap items-center gap-2">
                                         <span class="font-bold text-white text-sm">Điểm Lưu Trữ Backup (Destinations)</span>
                                         <span v-if="rcloneInstalled" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/15 text-blue-300 border border-blue-500/30">
-                                            ✓ Rclone sẵn sàng ({{ rcloneVersion || 'installed' }})
+                                            <i data-lucide="check" class="w-3.5 h-3.5 inline-block mr-1 text-emerald-400"></i>Rclone sẵn sàng ({{ rcloneVersion || 'installed' }})
                                         </span>
                                         <span v-else class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                                            ⚠️ Chưa cài Rclone (chỉ dùng được Local &amp; Google Drive)
+                                            <i data-lucide="alert-triangle" class="w-3.5 h-3.5 inline-block mr-1 text-amber-400"></i>Chưa cài Rclone (chỉ dùng được Local &amp; Google Drive)
                                         </span>
                                     </div>
                                     <p class="text-[11px] text-slate-400">
@@ -231,19 +235,19 @@
                                 <div class="flex flex-wrap items-center gap-2">
                                     <button v-if="!rcloneInstalled && currentUser.role === 'admin'" @click="installRcloneFromBackupTab" :disabled="installingRclone"
                                         class="px-3 py-1.5 rounded-lg bg-amber-600/25 hover:bg-amber-600/40 text-amber-300 border border-amber-500/35 font-semibold transition">
-                                        {{ installingRclone ? 'Đang cài Rclone...' : '☁️ Cài Rclone (App Store)' }}
+                                        {{ installingRclone ? 'Đang cài Rclone...' : '<i data-lucide="cloud" class="w-3.5 h-3.5 inline-block mr-1 text-sky-400"></i>Cài Rclone (App Store)' }}
                                     </button>
                                     <button @click="openImportDestModal"
                                         class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-medium transition">
-                                        📥 Nhập JSON
+                                        <i data-lucide="download" class="w-3.5 h-3.5 inline-block mr-1"></i>Nhập JSON
                                     </button>
                                     <button @click="openExportDestModal()" :disabled="backupDestinations.length === 0"
                                         class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-medium transition disabled:opacity-50">
-                                        📤 Xuất JSON
+                                        <i data-lucide="upload" class="w-3.5 h-3.5 inline-block mr-1"></i>Xuất JSON
                                     </button>
                                     <button @click="openAddDestModal"
                                         class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition shadow-sm">
-                                        ➕ Thêm Destination
+                                        <i data-lucide="plus" class="w-3.5 h-3.5 inline-block mr-1"></i>Thêm Destination
                                     </button>
                                 </div>
                             </div>
@@ -253,12 +257,12 @@
                                     class="bg-surface-subtle p-4 rounded-xl border border-default shadow-xl space-y-2.5">
                                     <div class="flex items-center justify-between border-b border-default pb-2">
                                         <div class="flex items-center gap-2 min-w-0">
-                                            <span class="text-lg">{{ d.storage_type === 'local' ? '💾' : (['sftp','ssh','ftp','ftps','rsync_ssh'].includes(d.storage_type) ? '🖥️' : '☁️') }}</span>
+                                            <span class="text-lg">{{ d.storage_type === 'local' ? '<i data-lucide="hard-drive" class="w-4 h-4"></i>' : (['sftp','ssh','ftp','ftps','rsync_ssh'].includes(d.storage_type) ? '<i data-lucide="monitor" class="w-3.5 h-3.5 inline-block mr-1"></i>️' : '<i data-lucide="cloud" class="w-4 h-4"></i>') }}</span>
                                             <span class="font-bold text-slate-100 text-sm truncate">{{ d.name }}</span>
                                         </div>
                                         <div class="flex items-center gap-1 shrink-0">
                                             <span v-if="d.is_default" class="px-1.5 py-0.5 rounded text-[9.5px] font-bold uppercase bg-blue-500/20 text-blue-300 border border-blue-500/30">Mặc định</span>
-                                            <span v-if="d.is_default && isWebUser" class="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">🔒 Cố định</span>
+                                            <span v-if="d.is_default && isWebUser" class="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30"><i data-lucide="lock" class="w-3.5 h-3.5 inline-block mr-1"></i>Cố định</span>
                                             <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-sky-500/20 text-sky-300 border border-sky-500/30">
                                                 {{ d.storage_type === 'rsync_ssh' ? 'RSYNC/SSH' : d.storage_type }}
                                             </span>
@@ -353,7 +357,7 @@
                                 </div>
 
                                 <div v-if="backupDestinations.length === 0" class="col-span-full py-10 text-center text-slate-500 bg-surface-subtle rounded-xl border border-default">
-                                    <div class="text-3xl mb-2">☁️</div>
+                                    <div class="text-3xl mb-2"><i data-lucide="cloud" class="w-4 h-4"></i></div>
                                     <div class="font-medium text-slate-300">Chưa cấu hình Destination nào</div>
                                     <div class="text-[11px] text-slate-500 mt-1">Bấm "Thêm Destination" hoặc "Nhập JSON" để thêm kho lưu trữ.</div>
                                 </div>
@@ -364,34 +368,33 @@
                         <!-- TAB 3: BACKUP JOBS (ADMIN & USER CRONJOB)  -->
                         <!-- ========================================== -->
                         <div v-if="backupSubTab === 'jobs'" class="space-y-4">
-                            <div class="flex flex-wrap items-center justify-between gap-3 bg-surface-subtle px-4 py-3 rounded-xl border border-default text-xs">
+                            <div class="ui-toolbar">
                                 <div>
                                     <span class="font-bold text-white text-sm">Backup Jobs (Lịch Sao Lưu Tự Động Đa Đích)</span>
                                     <p class="text-[11px] text-slate-400 mt-0.5">
                                         {{ currentUser.role === 'admin' ? 'Hỗ trợ nhiều Destination cùng lúc, lọc theo Hosting User / Website / Loại trừ, chọn thành phần và xoay vòng Retention.' : 'Tạo cronjob sao lưu tự động cho website của bạn và đẩy trực tiếp lên các Destination riêng.' }}
                                     </p>
                                 </div>
-                                <button @click="openAddScheduleModal"
-                                    class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition shadow-sm flex items-center gap-1.5">
-                                    <span>➕ Tạo Backup Job</span>
+                                <button @click="openAddScheduleModal" class="ui-btn ui-btn-primary ui-btn-sm">
+                                    <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                                    <span>Tạo Backup Job</span>
                                 </button>
                             </div>
 
-                            <div class="bg-surface-subtle rounded-xl border border-default overflow-hidden shadow-xl w-full">
-                                <div class="overflow-x-auto">
-                                    <table class="w-full text-left text-xs min-w-[840px]">
+                            <div class="ui-table-wrap">
+                                    <table class="ui-table min-w-[840px]">
                                         <thead>
-                                            <tr class="border-b border-default text-slate-400 font-medium text-[11.5px] bg-surface-subtle">
-                                                <th class="py-3 px-4">Tên Job / Phạm Vi</th>
-                                                <th class="py-3 px-3">Chế Độ</th>
-                                                <th class="py-3 px-3">Lịch Chạy</th>
-                                                <th class="py-3 px-3">Retention</th>
-                                                <th class="py-3 px-3">Destinations</th>
-                                                <th class="py-3 px-3">Lần Cuối</th>
-                                                <th class="py-3 px-4 text-right">Thao Tác</th>
+                                            <tr>
+                                                <th>Tên Job / Phạm Vi</th>
+                                                <th>Chế Độ</th>
+                                                <th>Lịch Chạy</th>
+                                                <th>Retention</th>
+                                                <th>Destinations</th>
+                                                <th>Lần Cuối</th>
+                                                <th class="text-right">Thao Tác</th>
                                             </tr>
                                         </thead>
-                                        <tbody class="divide-y divide-[#1e232d] text-xs">
+                                        <tbody>
                                             <tr v-for="s in backupSchedules" :key="s.id" class="hover:bg-surface-subtle transition">
                                                 <td class="py-3 px-4">
                                                     <div class="flex items-center gap-1.5 flex-wrap">
@@ -399,7 +402,7 @@
                                                         <span class="font-bold text-slate-100">{{ s.name }}</span>
                                                         <span v-if="currentUser.role === 'admin' && s.owner_label && s.owner_label !== 'Hệ thống'"
                                                             class="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-[10px] font-medium">
-                                                            👤 {{ s.owner_label }}
+                                                            <i data-lucide="user" class="w-3.5 h-3.5 inline-block mr-1 text-indigo-400"></i>{{ s.owner_label }}
                                                         </span>
                                                     </div>
                                                     <div class="text-[10.5px] text-slate-400">{{ s.target_label }}</div>
@@ -437,13 +440,14 @@
                                             </tr>
                                             <tr v-if="backupSchedules.length === 0">
                                                 <td colspan="7" class="py-12 text-center text-slate-500">
-                                                    <div class="text-3xl mb-2">⏰</div>
+                                                    <div class="w-12 h-12 rounded-xl bg-surface-subtle border border-default flex items-center justify-center mx-auto mb-3 text-slate-400">
+                                                        <i data-lucide="clock" class="w-6 h-6"></i>
+                                                    </div>
                                                     <div class="font-medium text-slate-400">Chưa có Backup Job nào</div>
                                                 </td>
                                             </tr>
                                         </tbody>
                                     </table>
-                                </div>
                             </div>
                         </div>
 
@@ -451,11 +455,11 @@
                         <!-- TAB 4: QUEUE (2-LEVEL + RETRY FAILED ITEMS) -->
                         <!-- ========================================== -->
                         <div v-if="backupSubTab === 'queue'" class="space-y-4">
-                            <div class="flex flex-wrap items-center justify-between gap-3 bg-surface-subtle px-4 py-3 rounded-xl border border-default text-xs">
+                            <div class="ui-toolbar">
                                 <div class="flex flex-wrap items-center gap-2">
                                     <span class="font-bold text-white text-sm">Hàng Đợi Tiến Trình (Queue)</span>
                                     <select v-model="queueStatusFilter" @change="fetchBackupQueue"
-                                        class="px-2.5 py-1.5 rounded-lg bg-canvas border border-default text-slate-200 text-xs">
+                                        class="ui-select ui-select-sm w-auto cursor-pointer">
                                         <option value="all">Tất cả trạng thái</option>
                                         <option value="running">Đang chạy</option>
                                         <option value="completed">Hoàn tất</option>
@@ -470,20 +474,19 @@
                                 </div>
                             </div>
 
-                            <div class="bg-surface-subtle rounded-xl border border-default overflow-hidden shadow-xl w-full">
-                                <div class="overflow-x-auto">
-                                    <table class="w-full text-left text-xs min-w-[820px]">
+                            <div class="ui-table-wrap">
+                                    <table class="ui-table min-w-[820px]">
                                         <thead>
-                                            <tr class="border-b border-default text-slate-400 font-medium text-[11.5px] bg-surface-subtle">
-                                                <th class="py-3 px-4">Tiến Trình</th>
-                                                <th class="py-3 px-3">Loại</th>
-                                                <th class="py-3 px-3">Kết Quả (Thành công / Lỗi)</th>
-                                                <th class="py-3 px-3 text-center">Trạng Thái</th>
-                                                <th class="py-3 px-3">Thời Gian</th>
-                                                <th class="py-3 px-4 text-right">Thao Tác</th>
+                                            <tr>
+                                                <th>Tiến Trình</th>
+                                                <th>Loại</th>
+                                                <th>Kết Quả (Thành công / Lỗi)</th>
+                                                <th class="text-center">Trạng Thái</th>
+                                                <th>Thời Gian</th>
+                                                <th class="text-right">Thao Tác</th>
                                             </tr>
                                         </thead>
-                                        <tbody class="divide-y divide-[#1e232d] text-xs">
+                                        <tbody>
                                             <template v-for="r in backupQueueRuns" :key="r.id">
                                                 <tr @click="toggleQueueExpand(r)" class="hover:bg-surface cursor-pointer transition">
                                                     <td class="py-3 px-4">
@@ -497,9 +500,9 @@
                                                     </td>
                                                     <td class="py-3 px-3 uppercase font-mono text-[10.5px] text-sky-300">{{ r.run_type }}</td>
                                                     <td class="py-3 px-3 whitespace-nowrap">
-                                                        <span class="text-sky-400 font-bold">✓ {{ r.success_items }}</span>
+                                                        <span class="text-sky-400 font-bold"><i data-lucide="check" class="w-3.5 h-3.5 inline-block mr-1 text-emerald-400"></i>{{ r.success_items }}</span>
                                                         <span class="text-slate-500 mx-1">/</span>
-                                                        <span :class="r.failed_items > 0 ? 'text-rose-400 font-bold' : 'text-slate-400'">✗ {{ r.failed_items }}</span>
+                                                        <span :class="r.failed_items > 0 ? 'text-rose-400 font-bold' : 'text-slate-400'"><i data-lucide="x" class="w-3.5 h-3.5 inline-block mr-1 text-rose-400"></i>{{ r.failed_items }}</span>
                                                         <span class="text-slate-500 ml-1">(Tổng {{ r.total_items }})</span>
                                                     </td>
                                                     <td class="py-3 px-3 text-center whitespace-nowrap">
@@ -514,11 +517,11 @@
                                                     <td class="py-3 px-4 text-right space-x-1.5 whitespace-nowrap" @click.stop>
                                                         <button v-if="r.has_retryable && r.status !== 'running'" @click="retryQueueRunFailed(r)"
                                                             class="px-2.5 py-1 rounded bg-amber-600/25 hover:bg-amber-600/40 text-amber-300 border border-amber-500/35 text-[11px] font-semibold">
-                                                            🔁 Retry Failed Items
+                                                            <i data-lucide="rotate-cw" class="w-3.5 h-3.5 inline-block mr-1"></i>Retry Failed Items
                                                         </button>
                                                         <button @click="openLogViewer(r.id)"
                                                             class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px]">
-                                                            📄 Log
+                                                            <i data-lucide="file-text" class="w-3.5 h-3.5 inline-block mr-1 text-slate-400"></i>Log
                                                         </button>
                                                         <button v-if="r.status === 'running' || r.status === 'queued'" @click="cancelQueueRun(r)"
                                                             class="px-2 py-1 rounded bg-rose-600/20 hover:bg-rose-600/35 text-rose-300 border border-rose-500/30 text-[11px]">
@@ -553,12 +556,12 @@
                                                                         <td class="py-2 px-3 text-slate-300">{{ it.current_step || '-' }}</td>
                                                                         <td class="py-2 px-3 text-center font-mono text-sky-300">{{ it.progress_pct || 0 }}%</td>
                                                                         <td class="py-2 px-3 text-center">
-                                                                            <span v-if="it.status === 'success'" class="text-sky-400 font-semibold">✓ Thành công</span>
+                                                                            <span v-if="it.status === 'success'" class="text-sky-400 font-semibold"><i data-lucide="check" class="w-3.5 h-3.5 inline-block mr-1 text-emerald-400"></i>Thành công</span>
                                                                             <span v-else-if="it.status === 'running'" class="text-sky-400 animate-pulse font-semibold">● Đang chạy</span>
                                                                             <span v-else-if="it.status === 'pending'" class="text-slate-400">Chờ</span>
                                                                             <span v-else-if="it.status === 'interrupted'" class="text-violet-400 font-semibold">Gián đoạn</span>
                                                                             <span v-else-if="it.status === 'cancelled'" class="text-slate-400">Đã hủy</span>
-                                                                            <span v-else class="text-rose-400 font-semibold">✗ Lỗi</span>
+                                                                            <span v-else class="text-rose-400 font-semibold"><i data-lucide="x" class="w-3.5 h-3.5 inline-block mr-1 text-rose-400"></i>Lỗi</span>
                                                                         </td>
                                                                         <td class="py-2 px-3 text-rose-300 font-mono max-w-[260px] truncate" :title="it.error_msg">{{ it.error_msg || '-' }}</td>
                                                                     </tr>
@@ -570,13 +573,12 @@
                                             </template>
                                             <tr v-if="backupQueueRuns.length === 0">
                                                 <td colspan="6" class="py-12 text-center text-slate-500">
-                                                    <div class="text-3xl mb-2">⚡</div>
+                                                    <div class="text-3xl mb-2"><i data-lucide="zap" class="w-5 h-5"></i></div>
                                                     <div class="font-medium text-slate-400">Hàng đợi Queue đang trống</div>
                                                 </td>
                                             </tr>
                                         </tbody>
                                     </table>
-                                </div>
                             </div>
                         </div>
 
@@ -584,20 +586,19 @@
                         <!-- TAB 5: LOGS (FILE LOG TỪNG LẦN CHẠY)       -->
                         <!-- ========================================== -->
                         <div v-if="backupSubTab === 'logs'" class="space-y-4">
-                            <div class="bg-surface-subtle rounded-xl border border-default overflow-hidden shadow-xl w-full">
-                                <div class="overflow-x-auto">
-                                    <table class="w-full text-left text-xs min-w-[760px]">
+                            <div class="ui-table-wrap">
+                                    <table class="ui-table min-w-[760px]">
                                         <thead>
-                                            <tr class="border-b border-default text-slate-400 font-medium text-[11.5px] bg-surface-subtle">
-                                                <th class="py-3 px-4">File Log / Tiến Trình</th>
-                                                <th class="py-3 px-3">Loại</th>
-                                                <th class="py-3 px-3 text-center">Trạng Thái</th>
-                                                <th class="py-3 px-3 text-right">Kích Thước</th>
-                                                <th class="py-3 px-3">Thời Gian</th>
-                                                <th class="py-3 px-4 text-right">Thao Tác</th>
+                                            <tr>
+                                                <th>File Log / Tiến Trình</th>
+                                                <th>Loại</th>
+                                                <th class="text-center">Trạng Thái</th>
+                                                <th class="text-right">Kích Thước</th>
+                                                <th>Thời Gian</th>
+                                                <th class="text-right">Thao Tác</th>
                                             </tr>
                                         </thead>
-                                        <tbody class="divide-y divide-[#1e232d] text-xs">
+                                        <tbody>
                                             <tr v-for="l in backupLogs" :key="l.run_id" class="hover:bg-surface-subtle transition">
                                                 <td class="py-3 px-4">
                                                     <div class="font-bold text-slate-100">#{{ l.run_id }} · {{ l.title }}</div>
@@ -610,20 +611,19 @@
                                                 <td class="py-3 px-3 text-right font-mono text-slate-300">{{ l.size_kb }} KB</td>
                                                 <td class="py-3 px-3 text-[11px] text-slate-400">{{ l.created_at }}</td>
                                                 <td class="py-3 px-4 text-right space-x-2 whitespace-nowrap">
-                                                    <button @click="openLogViewer(l.run_id)" class="px-2.5 py-1 rounded bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 border border-blue-500/30 text-[11px] font-semibold">👁️ Xem Log</button>
+                                                    <button @click="openLogViewer(l.run_id)" class="px-2.5 py-1 rounded bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 border border-blue-500/30 text-[11px] font-semibold"><i data-lucide="eye" class="w-3.5 h-3.5 inline-block mr-1"></i>Xem Log</button>
                                                     <button v-if="l.exists" @click="downloadBackupLog(l.run_id)" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[11px]">Tải</button>
                                                     <button v-if="currentUser.role === 'admin'" @click="deleteBackupLog(l.run_id)" class="px-2 py-1 rounded bg-rose-600/15 hover:bg-rose-600/30 text-rose-400 border border-rose-500/25 text-[11px]">Xóa</button>
                                                 </td>
                                             </tr>
                                             <tr v-if="backupLogs.length === 0">
                                                 <td colspan="6" class="py-12 text-center text-slate-500">
-                                                    <div class="text-3xl mb-2">📄</div>
+                                                    <div class="text-3xl mb-2"><i data-lucide="file-text" class="w-5 h-5"></i></div>
                                                     <div class="font-medium text-slate-400">Chưa có file log nào</div>
                                                 </td>
                                             </tr>
                                         </tbody>
                                     </table>
-                                </div>
                             </div>
                         </div>
 
@@ -636,7 +636,7 @@
                                 <div class="bg-surface-subtle p-4 rounded-xl border border-default space-y-3">
                                     <div class="flex items-center justify-between border-b border-default pb-2">
                                         <div>
-                                            <h3 class="font-bold text-white text-sm">🛡️ Giới Hạn Tài Nguyên cgroupv2</h3>
+                                            <h3 class="font-bold text-white text-sm"><i data-lucide="shield-check" class="w-3.5 h-3.5"></i> Giới Hạn Tài Nguyên cgroupv2</h3>
                                             <p class="text-[11px] text-slate-400">Áp dụng cho tar, mysqldump, rclone qua <code>presspanel-backup.slice</code>.</p>
                                         </div>
                                         <label class="flex items-center gap-1.5 cursor-pointer">
@@ -675,7 +675,7 @@
                                 <!-- Card 2: Compression & Network -->
                                 <div class="bg-surface-subtle p-4 rounded-xl border border-default space-y-3">
                                     <div class="border-b border-default pb-2">
-                                        <h3 class="font-bold text-white text-sm">⚡ Hiệu Năng &amp; Mạng</h3>
+                                        <h3 class="font-bold text-white text-sm"><i data-lucide="zap" class="w-3.5 h-3.5 inline-block mr-1 text-amber-400"></i>Hiệu Năng &amp; Mạng</h3>
                                         <p class="text-[11px] text-slate-400">Cấu hình số luồng chạy song song trong Queue và băng thông Rclone (thuật toán nén được cấu hình riêng trong từng Destination).</p>
                                     </div>
                                     <div class="grid grid-cols-2 gap-3">
@@ -697,7 +697,7 @@
                                 <!-- Card 3: System Safety & Temp Dir -->
                                 <div class="bg-surface-subtle p-4 rounded-xl border border-default space-y-3">
                                     <div class="border-b border-default pb-2">
-                                        <h3 class="font-bold text-white text-sm">🛟 An Toàn Hệ Thống &amp; Thư Mục Tạm</h3>
+                                        <h3 class="font-bold text-white text-sm"><i data-lucide="life-buoy" class="w-3.5 h-3.5 inline-block mr-1"></i> An Toàn Hệ Thống &amp; Thư Mục Tạm</h3>
                                         <p class="text-[11px] text-slate-400">Ngăn đầy ổ đĩa hoặc quá tải CPU khi backup chạy.</p>
                                     </div>
                                     <div class="grid grid-cols-2 gap-3">
@@ -724,7 +724,7 @@
                                 <div class="bg-surface-subtle p-4 rounded-xl border border-default space-y-3">
                                     <div class="flex items-center justify-between border-b border-default pb-2">
                                         <div>
-                                            <h3 class="font-bold text-white text-sm">🚫 Global Exclude &amp; Thông Báo</h3>
+                                            <h3 class="font-bold text-white text-sm"><i data-lucide="ban" class="w-3.5 h-3.5 inline-block mr-1"></i> Global Exclude &amp; Thông Báo</h3>
                                             <p class="text-[11px] text-slate-400">Loại trừ cache/rác tự động và cấu hình Log/Telegram.</p>
                                         </div>
                                         <label class="flex items-center gap-1.5 cursor-pointer">
@@ -763,7 +763,7 @@
                             <div class="flex justify-end">
                                 <button @click="saveBackupSettings" :disabled="savingBackupSettings"
                                     class="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs shadow-lg transition disabled:opacity-60">
-                                    {{ savingBackupSettings ? 'Đang Lưu...' : '💾 Lưu Cấu Hình Settings' }}
+                                    {{ savingBackupSettings ? 'Đang Lưu...' : '<i data-lucide="hard-drive" class="w-3.5 h-3.5 inline-block mr-1 text-slate-400"></i>Lưu Cấu Hình Settings' }}
                                 </button>
                             </div>
                         </div>
@@ -775,14 +775,14 @@
                     <div v-if="showCreateBackupModal" class="fixed inset-0 z-modal flex items-center justify-center bg-black/65 backdrop-blur-xs p-4">
                         <div class="bg-surface rounded-xl border border-default w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl text-xs">
                             <div class="flex items-center justify-between border-b border-default p-4">
-                                <h3 class="text-sm font-bold text-white">➕ Tạo Bản Sao Lưu Website</h3>
-                                <button @click="showCreateBackupModal = false" class="text-slate-400 hover:text-white text-base">✕</button>
+                                <h3 class="text-sm font-bold text-white"><i data-lucide="plus" class="w-3.5 h-3.5 inline-block mr-1"></i>Tạo Bản Sao Lưu Website</h3>
+                                <button @click="showCreateBackupModal = false" class="text-slate-400 hover:text-white text-base"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
                             </div>
                             <div class="p-4 overflow-y-auto space-y-3 flex-1">
                                 <div>
                                     <label class="text-slate-300 font-medium block mb-1">Phạm Vi Đối Tượng:</label>
                                     <div v-if="isWebUser" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-sky-300 font-mono truncate">
-                                        🌐 {{ currentUser.domain_name }}
+                                        <i data-lucide="globe" class="w-3.5 h-3.5 inline-block mr-1 text-sky-400"></i>{{ currentUser.domain_name }}
                                     </div>
                                     <select v-else v-model="newBackupForm.target_type" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 text-xs">
                                         <option value="all">{{ currentUser.role === 'admin' ? 'Tất cả Websites' : 'Tất cả Websites của tôi' }}</option>
@@ -960,17 +960,17 @@
                                     <div class="space-y-1.5 max-h-36 overflow-y-auto bg-canvas p-2.5 rounded-lg border border-default">
                                         <label v-if="currentUser.role !== 'admin'" class="flex items-center gap-2 text-slate-200 cursor-pointer">
                                             <input type="checkbox" :value="0" v-model="newBackupForm.destination_ids" class="accent-blue-500">
-                                            <span>💾 Local Server Storage</span>
+                                            <span><i data-lucide="hard-drive" class="w-3.5 h-3.5 inline-block mr-1 text-slate-400"></i>Local Server Storage</span>
                                         </label>
                                         <label v-for="dest in backupDestinations" :key="dest.id" class="flex items-center gap-2 text-slate-200 cursor-pointer">
                                             <input type="checkbox" :value="dest.id" v-model="newBackupForm.destination_ids" class="accent-blue-500">
-                                            <span>{{ dest.storage_type === 'local' ? '💾' : '☁️' }} {{ dest.name }} ({{ dest.storage_type.toUpperCase() }})</span>
+                                            <span><i :data-lucide="dest.storage_type === 'local' ? 'hard-drive' : 'cloud'" class="w-3.5 h-3.5 inline-block mr-1 text-sky-400"></i> {{ dest.name }} ({{ dest.storage_type.toUpperCase() }})</span>
                                         </label>
                                         <div v-if="backupDestinations.length === 0" class="text-[11px] text-amber-300 space-y-1.5 py-1">
                                             <div>Bạn chưa có Destination riêng nào. Hãy tạo Destination (Google Drive, S3/R2, FTP/SFTP...) trước khi sao lưu!</div>
                                             <button type="button" @click="showCreateBackupModal = false; switchBackupTab('destinations'); openAddDestModal();"
                                                 class="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white font-semibold">
-                                                ➕ Tạo Destination riêng
+                                                <i data-lucide="plus" class="w-3.5 h-3.5 inline-block mr-1"></i>Tạo Destination riêng
                                             </button>
                                         </div>
                                     </div>
@@ -993,14 +993,14 @@
                         <div class="bg-surface rounded-xl border border-default w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl text-xs">
                             <div class="flex items-center justify-between border-b border-default p-4">
                                 <div>
-                                    <h3 class="text-sm font-bold text-white">🔄 Khôi Phục Bản Sao Lưu (Granular Restore)</h3>
+                                    <h3 class="text-sm font-bold text-white"><i data-lucide="refresh-cw" class="w-3.5 h-3.5 inline-block mr-1"></i>Khôi Phục Bản Sao Lưu (Granular Restore)</h3>
                                     <p class="text-[11px] text-slate-400 mt-0.5" v-if="restoreTargetBackup">
                                         Website: <b class="text-sky-400">{{ restoreTargetBackup.domain_name }}</b> ·
                                         Thời điểm: <span class="text-slate-300">{{ restoreTargetBackup.created_at }}</span> ·
                                         <span class="text-sky-300">{{ restoreTargetBackup.destination_name }}</span>
                                     </p>
                                 </div>
-                                <button @click="showRestoreModal = false" class="text-slate-400 hover:text-white text-base">✕</button>
+                                <button @click="showRestoreModal = false" class="text-slate-400 hover:text-white text-base"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
                             </div>
 
                             <div class="p-4 overflow-y-auto space-y-3.5 flex-1">
@@ -1010,7 +1010,7 @@
                                 <template v-else>
                                     <!-- Chọn Destination nguồn để khôi phục nếu có nhiều bản lưu -->
                                     <div v-if="restoreCopies.length > 1" class="p-3 rounded-lg bg-sky-950/25 border border-sky-500/35 space-y-2">
-                                        <label class="font-bold text-sky-200 block">☁️ Chọn Destination Nguồn Để Khôi Phục:</label>
+                                        <label class="font-bold text-sky-200 block"><i data-lucide="cloud" class="w-3.5 h-3.5 inline-block mr-1 text-sky-400"></i>Chọn Destination Nguồn Để Khôi Phục:</label>
                                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                             <label v-for="cp in restoreCopies" :key="cp.backup_id"
                                                 @click="switchRestoreCopy(cp)"
@@ -1031,7 +1031,7 @@
 
                                     <!-- Chọn Hosting User đích (Admin only) -->
                                     <div v-if="currentUser.role === 'admin'" class="p-3 rounded-lg bg-indigo-950/25 border border-indigo-500/35 space-y-1.5">
-                                        <label class="font-bold text-indigo-200 block">👤 Hosting User Đích (Owner quản lý website sau khôi phục):</label>
+                                        <label class="font-bold text-indigo-200 block"><i data-lucide="user" class="w-3.5 h-3.5 inline-block mr-1 text-indigo-400"></i>Hosting User Đích (Owner quản lý website sau khôi phục):</label>
                                         <select v-model="restoreForm.target_user_id" class="w-full px-3 py-1.5 rounded-lg bg-canvas border border-indigo-500/40 text-slate-100 text-xs">
                                             <option v-for="hu in backupHostingUsers" :key="hu.id" :value="hu.id">{{ hu.username }} ({{ hu.role }})</option>
                                         </select>
@@ -1042,7 +1042,7 @@
 
                                     <!-- Chuỗi Incremental nếu đây là bản lũy tiến -->
                                     <div v-if="restoreChainSteps.length > 1" class="p-3 rounded-lg bg-violet-950/30 border border-violet-500/30 text-[11px] text-violet-200">
-                                        <div class="font-bold mb-1">🔗 Bản sao lưu Lũy tiến — Hệ thống tự động ghép {{ restoreChainSteps.length }} mốc:</div>
+                                        <div class="font-bold mb-1"><i data-lucide="link-2" class="w-3.5 h-3.5 inline-block mr-1 text-violet-400"></i>Bản sao lưu Lũy tiến — Hệ thống tự động ghép {{ restoreChainSteps.length }} mốc:</div>
                                         <div class="flex flex-wrap items-center gap-1.5">
                                             <span v-for="(st, idx) in restoreChainSteps" :key="st.id" class="inline-flex items-center gap-1">
                                                 <span class="px-2 py-0.5 rounded bg-violet-600/30 border border-violet-500/40 font-mono">
@@ -1058,20 +1058,20 @@
                                         <div class="flex gap-2">
                                             <button type="button" @click="selectAllRestoreComponents(true)"
                                                 class="px-3 py-1 rounded-lg bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 border border-blue-500/30 font-semibold">
-                                                ✓ Chọn Toàn Bộ
+                                                <i data-lucide="check" class="w-3.5 h-3.5 inline-block mr-1 text-emerald-400"></i>Chọn Toàn Bộ
                                             </button>
                                             <button type="button" @click="selectAllRestoreComponents(false)"
                                                 class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 font-medium">
                                                 Bỏ chọn tất cả
                                             </button>
                                         </div>
-                                        <span class="text-[11px] text-amber-400">⚠️ Các thành phần được chọn sẽ ghi đè dữ liệu hiện tại</span>
+                                        <span class="text-[11px] text-amber-400"><i data-lucide="alert-triangle" class="w-3.5 h-3.5 inline-block mr-1 text-amber-400"></i>Các thành phần được chọn sẽ ghi đè dữ liệu hiện tại</span>
                                     </div>
 
                                     <label v-if="currentUser.role === 'admin'" class="flex items-start gap-3 p-3 rounded-lg bg-surface border border-default hover:border-blue-500/40 cursor-pointer">
                                         <input type="checkbox" v-model="restoreForm.package_config" class="mt-0.5 rounded accent-blue-500">
                                         <div class="flex-1">
-                                            <div class="font-bold text-slate-100">⚙️ Cấu hình Gói &amp; Giới hạn Tài nguyên</div>
+                                            <div class="font-bold text-slate-100"><i data-lucide="settings" class="w-3.5 h-3.5 inline-block mr-1 text-slate-400"></i>Cấu hình Gói &amp; Giới hạn Tài nguyên</div>
                                             <div class="text-[11px] text-slate-400 mt-0.5">
                                                 Gói: <b class="text-slate-200">{{ restoreManifest?.components?.package_config?.package_name || 'Mặc định' }}</b>
                                             </div>
@@ -1081,7 +1081,7 @@
                                     <label v-if="currentUser.role === 'admin'" class="flex items-start gap-3 p-3 rounded-lg bg-surface border border-default hover:border-blue-500/40 cursor-pointer">
                                         <input type="checkbox" v-model="restoreForm.domain_config" class="mt-0.5 rounded accent-blue-500">
                                         <div class="flex-1">
-                                            <div class="font-bold text-slate-100">🌐 Cấu hình Tên miền, PHP &amp; VHost</div>
+                                            <div class="font-bold text-slate-100"><i data-lucide="globe" class="w-3.5 h-3.5 inline-block mr-1 text-sky-400"></i>Cấu hình Tên miền, PHP &amp; VHost</div>
                                             <div class="text-[11px] text-slate-400 mt-0.5">
                                                 Webserver: <b class="text-slate-200 uppercase">{{ restoreManifest?.components?.domain_config?.webserver || 'OLS' }}</b> ·
                                                 PHP: <b class="text-sky-300">{{ restoreManifest?.components?.domain_config?.php_version || '8.2' }}</b>
@@ -1093,7 +1093,7 @@
                                         <label class="flex items-start gap-3 cursor-pointer">
                                             <input type="checkbox" v-model="restoreForm.files" class="mt-0.5 rounded accent-blue-500">
                                             <div class="flex-1">
-                                                <div class="font-bold text-slate-100">📁 Mã nguồn &amp; Tệp tin (Document Root)</div>
+                                                <div class="font-bold text-slate-100"><i data-lucide="folder" class="w-3.5 h-3.5 inline-block mr-1 text-amber-400"></i>Mã nguồn &amp; Tệp tin (Document Root)</div>
                                                 <div class="text-[11px] text-slate-400 mt-0.5 font-mono truncate">
                                                     {{ restoreManifest?.components?.files?.document_root || 'Thư mục gốc website' }}
                                                 </div>
@@ -1117,7 +1117,7 @@
                                             </label>
                                             <div v-if="restoreForm.files_mode === 'selected'" class="space-y-2">
                                                 <div class="flex flex-wrap items-center gap-1.5 bg-surface px-2.5 py-1.5 rounded border border-default text-[11px]">
-                                                    <button type="button" @click="browseBackupFiles('')" class="text-sky-400 hover:underline font-semibold">🏠 /</button>
+                                                    <button type="button" @click="browseBackupFiles('')" class="text-sky-400 hover:underline font-semibold"><i data-lucide="home" class="w-3.5 h-3.5 inline-block mr-1 text-sky-400"></i>/</button>
                                                     <template v-for="seg in restoreBrowseSegments" :key="seg.path">
                                                         <span class="text-slate-600">/</span>
                                                         <button type="button" @click="browseBackupFiles(seg.path)" class="text-sky-300 hover:underline font-mono">{{ seg.name }}</button>
@@ -1129,8 +1129,8 @@
                                                         class="flex items-center justify-between gap-1.5 px-1.5 py-1 rounded hover:bg-surface text-[11px] text-slate-300">
                                                         <label class="flex items-center gap-1.5 cursor-pointer truncate flex-1">
                                                             <input type="checkbox" :value="entry.path" v-model="restoreForm.selected_paths" class="accent-blue-500">
-                                                            <span v-if="!entry.is_dir" class="truncate">📄 {{ entry.name }}</span>
-                                                            <span v-else class="truncate text-amber-300 font-medium">📁 {{ entry.name }}</span>
+                                                            <span v-if="!entry.is_dir" class="truncate"><i data-lucide="file-text" class="w-3.5 h-3.5 inline-block mr-1 text-slate-400"></i>{{ entry.name }}</span>
+                                                            <span v-else class="truncate text-amber-300 font-medium"><i data-lucide="folder" class="w-3.5 h-3.5 inline-block mr-1 text-amber-400"></i>{{ entry.name }}</span>
                                                         </label>
                                                         <button v-if="entry.is_dir" type="button" @click="browseBackupFiles(entry.path)"
                                                             class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-sky-600/30 text-sky-300 text-[10px] shrink-0">Mở →</button>
@@ -1140,7 +1140,7 @@
                                                     <span v-for="sp in restoreForm.selected_paths" :key="sp"
                                                         class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-600/20 border border-blue-500/40 text-blue-300 font-mono text-[10.5px]">
                                                         <span>/{{ sp }}</span>
-                                                        <button type="button" @click="removeSelectedRestorePath(sp)" class="text-rose-400 font-bold">✕</button>
+                                                        <button type="button" @click="removeSelectedRestorePath(sp)" class="text-rose-400 font-bold"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
                                                     </span>
                                                 </div>
                                             </div>
@@ -1151,7 +1151,7 @@
                                         <label class="flex items-start gap-3 cursor-pointer">
                                             <input type="checkbox" v-model="restoreForm.databases" :disabled="(restoreManifest?.components?.databases || []).length === 0" class="mt-0.5 rounded accent-blue-500">
                                             <div class="flex-1">
-                                                <div class="font-bold text-slate-100">🗄️ Cơ sở dữ liệu (MySQL / MariaDB)</div>
+                                                <div class="font-bold text-slate-100"><i data-lucide="database" class="w-3.5 h-3.5 inline-block mr-1 text-sky-400"></i>Cơ sở dữ liệu (MySQL / MariaDB)</div>
                                                 <div class="text-[11px] text-slate-400 mt-0.5">
                                                     {{ (restoreManifest?.components?.databases || []).length > 0 ? ('Tìm thấy ' + restoreManifest.components.databases.length + ' cơ sở dữ liệu') : 'Không có cơ sở dữ liệu.' }}
                                                 </div>
@@ -1178,7 +1178,7 @@
                                         <label class="flex items-start gap-3 cursor-pointer">
                                             <input type="checkbox" v-model="restoreForm.db_users" :disabled="(restoreManifest?.components?.db_users || []).length === 0" class="mt-0.5 rounded accent-blue-500">
                                             <div class="flex-1">
-                                                <div class="font-bold text-slate-100">👤 Người dùng CSDL (Database Users)</div>
+                                                <div class="font-bold text-slate-100"><i data-lucide="user" class="w-3.5 h-3.5 inline-block mr-1 text-indigo-400"></i>Người dùng CSDL (Database Users)</div>
                                             </div>
                                         </label>
                                         <div v-if="restoreForm.db_users && (restoreManifest?.components?.db_users || []).length > 0" class="pl-6 space-y-1.5 border-t border-default pt-2">
@@ -1196,14 +1196,14 @@
                                     <label v-if="currentUser.role === 'admin'" class="flex items-start gap-3 p-3 rounded-lg bg-surface border border-default cursor-pointer">
                                         <input type="checkbox" v-model="restoreForm.certificates" :disabled="!restoreManifest?.components?.certificates?.available" class="mt-0.5 rounded accent-blue-500">
                                         <div class="flex-1">
-                                            <div class="font-bold text-slate-100">🔒 Chứng chỉ SSL</div>
+                                            <div class="font-bold text-slate-100"><i data-lucide="lock" class="w-3.5 h-3.5 inline-block mr-1"></i>Chứng chỉ SSL</div>
                                         </div>
                                     </label>
 
                                     <label class="flex items-start gap-3 p-3 rounded-lg bg-surface border border-default cursor-pointer">
                                         <input type="checkbox" v-model="restoreForm.crons" :disabled="!restoreManifest?.components?.crons?.available" class="mt-0.5 rounded accent-blue-500">
                                         <div class="flex-1">
-                                            <div class="font-bold text-slate-100">⏰ Cronjobs ({{ restoreManifest?.components?.crons?.count || 0 }})</div>
+                                            <div class="font-bold text-slate-100"><i data-lucide="clock" class="w-3.5 h-3.5 inline-block mr-1 text-amber-400"></i>Cronjobs ({{ restoreManifest?.components?.crons?.count || 0 }})</div>
                                         </div>
                                     </label>
                                 </template>
@@ -1225,8 +1225,8 @@
                     <div v-if="showAddDestModal" class="fixed inset-0 z-modal flex items-center justify-center bg-black/65 backdrop-blur-xs p-4">
                         <div class="bg-surface rounded-xl border border-default w-full max-w-lg max-h-[90vh] flex flex-col shadow-2xl text-xs">
                             <div class="flex items-center justify-between border-b border-default p-4">
-                                <h3 class="text-sm font-bold text-white">☁️ {{ destEditId ? 'Cập Nhật Destination' : 'Thêm Điểm Lưu Trữ (Destination)' }}</h3>
-                                <button @click="showAddDestModal = false" class="text-slate-400 hover:text-white text-base">✕</button>
+                                <h3 class="text-sm font-bold text-white"><i data-lucide="cloud" class="w-3.5 h-3.5 inline-block mr-1 text-sky-400"></i>{{ destEditId ? 'Cập Nhật Destination' : 'Thêm Điểm Lưu Trữ (Destination)' }}</h3>
+                                <button @click="showAddDestModal = false" class="text-slate-400 hover:text-white text-base"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
                             </div>
                             <div class="p-4 overflow-y-auto space-y-3 flex-1">
                                 <div class="grid grid-cols-2 gap-3">
@@ -1263,7 +1263,7 @@
                                         :disabled="destEditIsDefault && currentUser.role !== 'admin'"
                                         class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200 font-mono disabled:opacity-60 disabled:cursor-not-allowed">
                                     <p v-if="destEditIsDefault && currentUser.role !== 'admin'" class="text-[11px] text-amber-300 mt-1">
-                                        🔒 Đường dẫn Local Storage mặc định của Website User là cố định và không thể thay đổi.
+                                        <i data-lucide="lock" class="w-3.5 h-3.5 inline-block mr-1"></i>Đường dẫn Local Storage mặc định của Website User là cố định và không thể thay đổi.
                                     </p>
                                 </div>
 
@@ -1388,7 +1388,7 @@
                                 <!-- FTP / FTPS / SFTP / SSH / Rsync-SSH -->
                                 <template v-else-if="['ftp','ftps','sftp','ssh','rsync_ssh'].includes(destForm.storage_type)">
                                     <div v-if="destForm.storage_type === 'rsync_ssh'" class="p-2.5 rounded-lg bg-sky-950/35 border border-sky-500/30 text-[11px] text-sky-200">
-                                        🔄 <b>Rsync / SSH (Transfer Data):</b> Tự động kiểm tra và cài đặt <code>rsync</code> trên server đích qua SSH nếu chưa có, sau đó đẩy dữ liệu trực tiếp. Khuyên dùng chế độ <b>Không nén</b> bên dưới để đồng bộ nhanh nhất.
+                                        <i data-lucide="refresh-cw" class="w-3.5 h-3.5 inline-block mr-1"></i><b>Rsync / SSH (Transfer Data):</b> Tự động kiểm tra và cài đặt <code>rsync</code> trên server đích qua SSH nếu chưa có, sau đó đẩy dữ liệu trực tiếp. Khuyên dùng chế độ <b>Không nén</b> bên dưới để đồng bộ nhanh nhất.
                                     </div>
                                     <div class="grid grid-cols-3 gap-2">
                                         <div class="col-span-2">
@@ -1491,8 +1491,8 @@
                     <div v-if="showExportDestModal" class="fixed inset-0 z-modal flex items-center justify-center bg-black/65 backdrop-blur-xs p-4">
                         <div class="bg-surface rounded-xl border border-default w-full max-w-md p-5 shadow-2xl text-xs space-y-3.5">
                             <div class="flex items-center justify-between border-b border-default pb-2">
-                                <h3 class="text-sm font-bold text-white">📤 Xuất Cấu Hình Destination (JSON)</h3>
-                                <button @click="showExportDestModal = false" class="text-slate-400 hover:text-white">✕</button>
+                                <h3 class="text-sm font-bold text-white"><i data-lucide="upload" class="w-3.5 h-3.5 inline-block mr-1"></i>Xuất Cấu Hình Destination (JSON)</h3>
+                                <button @click="showExportDestModal = false" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
                             </div>
                             <div class="space-y-2">
                                 <label class="text-slate-300 font-medium block">Chọn các Destination muốn xuất:</label>
@@ -1518,8 +1518,8 @@
                     <div v-if="showImportDestModal" class="fixed inset-0 z-modal flex items-center justify-center bg-black/65 backdrop-blur-xs p-4">
                         <div class="bg-surface rounded-xl border border-default w-full max-w-md p-5 shadow-2xl text-xs space-y-3.5">
                             <div class="flex items-center justify-between border-b border-default pb-2">
-                                <h3 class="text-sm font-bold text-white">📥 Nhập Cấu Hình Destination (JSON)</h3>
-                                <button @click="showImportDestModal = false" class="text-slate-400 hover:text-white">✕</button>
+                                <h3 class="text-sm font-bold text-white"><i data-lucide="download" class="w-3.5 h-3.5 inline-block mr-1"></i>Nhập Cấu Hình Destination (JSON)</h3>
+                                <button @click="showImportDestModal = false" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
                             </div>
                             <div class="space-y-2.5">
                                 <div>
@@ -1552,8 +1552,8 @@
                     <div v-if="showAddScheduleModal" class="fixed inset-0 z-modal flex items-center justify-center bg-black/65 backdrop-blur-xs p-4">
                         <div class="bg-surface rounded-xl border border-default w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl text-xs">
                             <div class="flex items-center justify-between border-b border-default p-4">
-                                <h3 class="text-sm font-bold text-white">⏰ {{ scheduleEditId ? 'Cập Nhật Backup Job' : 'Tạo Backup Job Tự Động' }}</h3>
-                                <button @click="showAddScheduleModal = false" class="text-slate-400 hover:text-white text-base">✕</button>
+                                <h3 class="text-sm font-bold text-white"><i data-lucide="clock" class="w-3.5 h-3.5 inline-block mr-1 text-amber-400"></i>{{ scheduleEditId ? 'Cập Nhật Backup Job' : 'Tạo Backup Job Tự Động' }}</h3>
+                                <button @click="showAddScheduleModal = false" class="text-slate-400 hover:text-white text-base"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
                             </div>
                             <div class="p-4 overflow-y-auto space-y-3 flex-1">
                                 <div>
@@ -1564,7 +1564,7 @@
                                     <div>
                                         <label class="text-slate-300 font-medium block mb-1">Phạm Vi Đối Tượng:</label>
                                         <div v-if="isWebUser" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-sky-300 font-mono truncate">
-                                            🌐 {{ currentUser.domain_name }}
+                                            <i data-lucide="globe" class="w-3.5 h-3.5 inline-block mr-1 text-sky-400"></i>{{ currentUser.domain_name }}
                                         </div>
                                         <select v-else v-model="scheduleForm.target_type" class="w-full px-3 py-2 rounded-lg bg-canvas border border-default text-slate-200">
                                             <option value="all">{{ currentUser.role === 'admin' ? 'Tất cả Websites' : 'Tất cả Websites của tôi' }}</option>
@@ -1783,13 +1783,13 @@
                                     <div class="bg-canvas p-2.5 rounded-lg border border-default max-h-32 overflow-y-auto space-y-1.5">
                                         <label v-for="dest in backupDestinations" :key="dest.id" class="flex items-center gap-2 text-slate-200 cursor-pointer">
                                             <input type="checkbox" :value="dest.id" v-model="scheduleForm.destination_ids" class="accent-blue-500">
-                                            <span>{{ dest.storage_type === 'local' ? '💾' : '☁️' }} {{ dest.name }} ({{ dest.storage_type.toUpperCase() }})</span>
+                                            <span><i :data-lucide="dest.storage_type === 'local' ? 'hard-drive' : 'cloud'" class="w-3.5 h-3.5 inline-block mr-1 text-sky-400"></i> {{ dest.name }} ({{ dest.storage_type.toUpperCase() }})</span>
                                         </label>
                                         <div v-if="backupDestinations.length === 0" class="text-[11px] text-amber-300 space-y-1.5 py-1">
                                             <div>Bạn chưa có Destination nào. Hãy tạo Destination riêng trước khi tạo lịch sao lưu!</div>
                                             <button type="button" @click="showAddScheduleModal = false; switchBackupTab('destinations'); openAddDestModal();"
                                                 class="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white font-semibold">
-                                                ➕ Đi tới tab Destinations
+                                                <i data-lucide="plus" class="w-3.5 h-3.5 inline-block mr-1"></i>Đi tới tab Destinations
                                             </button>
                                         </div>
                                     </div>
@@ -1817,13 +1817,13 @@
                         <div class="bg-surface rounded-xl border border-default w-full max-w-4xl max-h-[88vh] flex flex-col shadow-2xl text-xs">
                             <div class="flex items-center justify-between border-b border-default p-4">
                                 <div>
-                                    <h3 class="text-sm font-bold text-white">📄 Log Queue #{{ logViewerRunId }} · {{ logViewerTitle }}</h3>
+                                    <h3 class="text-sm font-bold text-white"><i data-lucide="file-text" class="w-3.5 h-3.5 inline-block mr-1 text-slate-400"></i>Log Queue #{{ logViewerRunId }} · {{ logViewerTitle }}</h3>
                                     <span class="text-[11px] text-slate-400">Trạng thái: <b class="text-sky-300 uppercase">{{ logViewerStatus }}</b></span>
                                 </div>
                                 <div class="flex items-center gap-2">
-                                    <button @click="fetchBackupLogContent(logViewerRunId)" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">🔄 Tải lại</button>
-                                    <button @click="downloadBackupLog(logViewerRunId)" class="px-2.5 py-1 rounded bg-blue-600/25 hover:bg-blue-600/40 text-blue-300 border border-blue-500/30">⬇️ Tải .log</button>
-                                    <button @click="showBackupLogModal = false" class="text-slate-400 hover:text-white text-base ml-1">✕</button>
+                                    <button @click="fetchBackupLogContent(logViewerRunId)" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"><i data-lucide="refresh-cw" class="w-3.5 h-3.5 inline-block mr-1"></i>Tải lại</button>
+                                    <button @click="downloadBackupLog(logViewerRunId)" class="px-2.5 py-1 rounded bg-blue-600/25 hover:bg-blue-600/40 text-blue-300 border border-blue-500/30"><i data-lucide="download" class="w-3.5 h-3.5 inline-block mr-1"></i>Tải .log</button>
+                                    <button @click="showBackupLogModal = false" class="text-slate-400 hover:text-white text-base ml-1"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
                                 </div>
                             </div>
                             <div class="flex flex-wrap items-center gap-2 px-4 py-2.5 border-b border-default bg-surface-subtle">

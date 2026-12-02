@@ -4,132 +4,128 @@
                     <!-- ========================================================================= -->
                     <template v-if="!isWebUser">
 <!-- Top Navigation Tabs (Modern Pill Bar) -->
-                        <div class="flex flex-wrap items-center gap-1.5 px-4 py-2 rounded-2xl bg-surface-subtle border border-default text-xs font-semibold">
-                            <button @click="domainCategoryFilter = 'all'"
-                                :class="domainCategoryFilter === 'all' ? 'bg-primary text-white shadow-sm' : 'text-sub hover:text-main hover:bg-surface-hover'"
-                                class="px-3 py-1.5 rounded-lg transition whitespace-nowrap flex items-center gap-1.5">
-                                <span>Tất cả</span>
-                                <span class="px-1.5 py-0.2 rounded-full text-[10px] font-mono"
-                                    :class="domainCategoryFilter === 'all' ? 'bg-white/20 text-white' : 'bg-surface text-sub border border-default'">{{ domains.length }}</span>
-                            </button>
+                        <div class="ui-tabs-bar">
+                            <div class="ui-tabs-list">
+                                <button @click="domainCategoryFilter = 'all'"
+                                    :class="['ui-tab', domainCategoryFilter === 'all' ? 'active' : '']">
+                                    <span>Tất cả</span>
+                                    <span class="ui-tab-count">{{ domains.length }}</span>
+                                </button>
 
-                            <button @click="domainCategoryFilter = 'php'"
-                                :class="domainCategoryFilter === 'php' ? 'bg-primary text-white shadow-sm' : 'text-sub hover:text-main hover:bg-surface-hover'"
-                                class="px-3 py-1.5 rounded-lg transition whitespace-nowrap">
-                                PHP Project
-                            </button>
+                                <button @click="domainCategoryFilter = 'php'"
+                                    :class="['ui-tab', domainCategoryFilter === 'php' ? 'active' : '']">
+                                    <span>PHP Project</span>
+                                </button>
 
-                            <button @click="showComingSoonModal('Node.js Project')"
-                                class="px-3 py-1.5 rounded-lg text-muted hover:text-main hover:bg-surface-hover transition whitespace-nowrap">
-                                Node.js Project
-                            </button>
-                            <button @click="showComingSoonModal('Proxy Project')"
-                                class="px-3 py-1.5 rounded-lg text-muted hover:text-main hover:bg-surface-hover transition whitespace-nowrap">
-                                Proxy Project
-                            </button>
-                            <button @click="showComingSoonModal('Go Project')"
-                                class="px-3 py-1.5 rounded-lg text-muted hover:text-main hover:bg-surface-hover transition whitespace-nowrap">
-                                Go Project
-                            </button>
-                            <button @click="showComingSoonModal('Python Project')"
-                                class="px-3 py-1.5 rounded-lg text-muted hover:text-main hover:bg-surface-hover transition whitespace-nowrap">
-                                Python Project
-                            </button>
-                            <button @click="domainCategoryFilter = 'system'; fetchDomains();"
-                                :class="domainCategoryFilter === 'system' ? 'bg-primary text-white shadow-sm' : 'text-sub hover:text-main hover:bg-surface-hover'"
-                                class="px-3 py-1.5 rounded-lg transition whitespace-nowrap flex items-center gap-1.5">
-                                <i data-lucide="zap" class="w-3.5 h-3.5 text-amber-400"></i>
-                                <span>App Hệ Thống</span>
-                                <span class="px-1.5 py-0.2 rounded-full text-[10px] font-mono"
-                                    :class="domainCategoryFilter === 'system' ? 'bg-white/20 text-white' : 'bg-emerald-500/10 text-emerald-500'">{{ domains.filter(d => d.is_system === 1 || d.is_system === true).length }}</span>
-                            </button>
+                                <button @click="showComingSoonModal('Node.js Project')"
+                                    class="ui-tab opacity-75">
+                                    <span>Node.js Project</span>
+                                </button>
+                                <button @click="showComingSoonModal('Proxy Project')"
+                                    class="ui-tab opacity-75">
+                                    <span>Proxy Project</span>
+                                </button>
+                                <button @click="showComingSoonModal('Go Project')"
+                                    class="ui-tab opacity-75">
+                                    <span>Go Project</span>
+                                </button>
+                                <button @click="showComingSoonModal('Python Project')"
+                                    class="ui-tab opacity-75">
+                                    <span>Python Project</span>
+                                </button>
+                                <button @click="domainCategoryFilter = 'system'; fetchDomains();"
+                                    :class="['ui-tab', domainCategoryFilter === 'system' ? 'active' : '']">
+                                    <i data-lucide="zap" class="text-amber-400"></i>
+                                    <span>App Hệ Thống</span>
+                                    <span class="ui-tab-count">{{ domains.filter(d => d.is_system === 1 || d.is_system === true).length }}</span>
+                                </button>
+                            </div>
                         </div>
 
                         <div class="space-y-4">
                         <!-- Clean Toolbar (Buttons + Filters + Search Box) -->
-                        <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-slate-900/60 border border-slate-800/80 shadow-sm">
+                        <div class="ui-toolbar">
                             <div class="flex flex-wrap items-center gap-2">
-                                <!-- Nút Add Site màu xanh lá đặc trưng -->
+                                <!-- Nút Add Site -->
                                 <button v-if="(currentUser.role === 'reseller' || isHostingUser) && !isWebUser" @click="showAddDomainModal = true"
-                                    class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 font-medium text-xs text-white shadow-sm transition flex items-center space-x-1.5">
-                                    <i data-lucide="plus" class="w-4 h-4 mr-1"></i><span>Thêm Website</span>
+                                    class="ui-btn ui-btn-primary ui-btn-sm">
+                                    <i data-lucide="plus" class="w-3.5 h-3.5"></i><span>Thêm Website</span>
                                 </button>
                                 <button v-if="currentUser.role === 'admin'" @click="showAddCustomerModal = true; fetchServicePlans();"
-                                    class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 font-medium text-xs text-white shadow-sm transition flex items-center space-x-1.5">
-                                    <i data-lucide="plus" class="w-4 h-4 mr-1"></i><span>Thêm Website & Khách Hàng</span>
+                                    class="ui-btn ui-btn-primary ui-btn-sm">
+                                    <i data-lucide="plus" class="w-3.5 h-3.5"></i><span>Thêm Website &amp; Khách Hàng</span>
                                 </button>
 
                                 <!-- Server Webserver Badge (Tầng Server) -->
-                                <div class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800/80 text-slate-300 border border-slate-700/80 text-xs font-mono font-medium">
+                                <div class="hidden sm:inline-flex items-center gap-1.5 px-3 h-8 rounded-lg bg-surface-subtle text-slate-300 border border-default text-xs font-mono font-medium">
                                     <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
                                     <span>{{ activeSystemWebserver === 'ols' ? 'OpenLiteSpeed' : 'Nginx OpenResty' }}</span>
                                 </div>
 
                                 <button v-if="!isWebUser && selectedDomainIds.length > 0" @click="handleBatchDeleteDomains()"
-                                    class="px-3 py-2 rounded-xl text-xs font-semibold bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 transition flex items-center space-x-1.5">
-                                    <i data-lucide="trash-2" class="w-4 h-4 mr-1"></i><span>Xóa ({{ selectedDomainIds.length }})</span>
+                                    class="ui-btn ui-btn-soft-danger ui-btn-sm">
+                                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i><span>Xóa ({{ selectedDomainIds.length }})</span>
                                 </button>
                             </div>
 
                             <!-- Right: Category Filter + Search Box -->
                             <div class="flex items-center gap-2">
-                                <select v-model="domainCategoryFilter"
-                                    class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-800/80 dark:border-slate-700 text-slate-300 dark:text-slate-200 text-xs focus:outline-none font-medium">
+                                <select v-model="domainCategoryFilter" class="ui-select ui-select-sm w-auto font-medium">
                                     <option value="all">All categories ({{ domains.filter(d => !d.is_system).length }})</option>
                                     <option value="active">Active websites</option>
                                     <option value="suspended">Suspended websites</option>
                                     <option value="system">App Hệ Thống ({{ domains.filter(d => d.is_system === 1 || d.is_system === true).length }})</option>
                                 </select>
 
-                                <div class="relative">
+                                <div class="relative w-52 sm:w-64">
                                     <input type="text" v-model="domainSearchQuery" placeholder="Tìm tên miền, alias domain, user..."
-                                        class="w-52 sm:w-64 px-3 py-2 pr-8 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-800/80 dark:border-slate-700 text-slate-300 dark:text-slate-200 text-xs focus:outline-none focus:border-blue-500 font-mono">
-                                    <i data-lucide="search" class="w-3.5 h-3.5 absolute right-2.5 top-2.5 text-slate-400"></i>
+                                        class="ui-input ui-input-sm pr-8 font-mono">
+                                    <i data-lucide="search" class="w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"></i>
                                 </div>
                             </div>
                         </div>
 
                         <!-- Empty State khi chưa có website -->
-                        <div v-if="filteredDomains.length === 0" class="wp-card p-12 text-center border border-slate-800/80 dark:bg-surface rounded-2xl shadow-sm">
-                            <div class="w-12 h-12 mx-auto rounded-xl bg-slate-800/80 border border-slate-700/80 text-slate-400 flex items-center justify-center mb-3"><i data-lucide="globe" class="w-6 h-6"></i></div>
+                        <div v-if="filteredDomains.length === 0" class="ui-card p-12 text-center">
+                            <div class="w-12 h-12 mx-auto rounded-xl bg-surface-subtle border border-default text-slate-400 flex items-center justify-center mb-3"><i data-lucide="globe" class="w-6 h-6"></i></div>
                             <h3 class="text-base font-bold text-white">{{ domainCategoryFilter === 'system' ? 'Chưa Có App Hệ Thống Nào' : 'Chưa Có Website Nào' }}</h3>
-                            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1.5 max-w-sm mx-auto leading-relaxed">
+                            <p class="text-xs text-slate-400 mt-1.5 max-w-sm mx-auto leading-relaxed">
                                 {{ domainCategoryFilter === 'system' ? 'Cài đặt App Hệ Thống (như phpMyAdmin, Roundcube) từ App Store để quản lý tại đây.' : 'Hãy bắt đầu bằng cách thêm website đầu tiên hoặc kiểm tra bộ lọc tìm kiếm.' }}
                             </p>
-                            <button v-if="domainCategoryFilter !== 'system'" @click="showAddDomainModal = true" class="mt-4 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 font-bold text-xs text-white shadow-sm">
-                                + Thêm Website Ngay
+                            <button v-if="domainCategoryFilter !== 'system'" @click="showAddDomainModal = true" class="mt-4 ui-btn ui-btn-primary ui-btn-sm">
+                                <i data-lucide="plus" class="w-3.5 h-3.5"></i><span>Thêm Website Ngay</span>
                             </button>
-                            <button v-else @click="currentTab = 'apps'" class="mt-4 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 font-bold text-xs text-white shadow-sm">
-                                ⚡ Đến Cửa Hàng Ứng Dụng (App Store)
+                            <button v-else @click="currentTab = 'apps'" class="mt-4 ui-btn ui-btn-primary ui-btn-sm">
+                                <i data-lucide="zap" class="w-3.5 h-3.5"></i><span>Đến Cửa Hàng Ứng Dụng (App Store)</span>
                             </button>
                         </div>
 
-                        <!-- BẢNG DANH SÁCH DOMAIN CLEAN TABLE (Chuẩn phong cách Modern Dark Table như ảnh tham chiếu) -->
-                        <div v-else class="overflow-x-auto rounded-2xl border border-slate-800/80 bg-slate-900/60 shadow-sm">
-                        <table class="w-full text-left border-collapse text-xs">
+                        <!-- BẢNG DANH SÁCH DOMAIN CLEAN TABLE -->
+                        <div v-else class="ui-table-wrap">
+                        <table class="ui-table">
                             <thead>
-                                <tr class="bg-slate-900/80 border-b border-slate-800/80 text-[11px] font-bold text-slate-500 dark:text-slate-400 tracking-wider">
-                                    <th class="py-2.5 pl-4 pr-2 w-10 text-left">
-                                        <input type="checkbox" @change="toggleSelectAllDomains" :checked="isAllDomainsSelected" class="rounded text-blue-400 border-slate-300 dark:border-slate-700 bg-slate-900/60 dark:bg-slate-800 cursor-pointer">
+                                <tr>
+                                    <th class="w-10 text-left">
+                                        <input type="checkbox" @change="toggleSelectAllDomains" :checked="isAllDomainsSelected" class="ui-checkbox">
                                     </th>
-                                    <th class="py-2.5 px-2">Site name ↓</th>
-                                    <th class="py-2.5 px-1 w-20 text-center">Login</th>
-                                    <th class="py-2.5 px-1 w-20 text-center">Status ↓</th>
-                                    <th class="py-2.5 px-1 w-24 text-center">Package</th>
-                                    <th class="py-2.5 px-1 w-[70px] text-center">CPU</th>
-                                    <th class="py-2.5 px-1 w-[70px] text-center">RAM</th>
-                                    <th class="py-2.5 px-1 w-[70px] text-center">Disk</th>
-                                    <th class="py-2.5 px-1 w-14 text-center">SSL</th>
-                                    <th class="py-2.5 px-1 w-20 text-center">Backend</th>
-                                    <th class="py-2.5 px-1 w-12 text-center">DB</th>
-                                    <th class="py-2.5 px-2 w-36 text-right">Operate</th>
+                                    <th>Site name ↓</th>
+                                    <th class="w-20 text-center">Login</th>
+                                    <th class="w-20 text-center">Status ↓</th>
+                                    <th class="w-24 text-center">Package</th>
+                                    <th class="w-[70px] text-center">CPU</th>
+                                    <th class="w-[70px] text-center">RAM</th>
+                                    <th class="w-[70px] text-center">Disk</th>
+                                    <th class="w-14 text-center">SSL</th>
+                                    <th class="w-20 text-center">Backend</th>
+                                    <th class="w-12 text-center">DB</th>
+                                    <th class="w-36 text-right">Operate</th>
                                 </tr>
                             </thead>
-                            <tbody class="divide-y divide-slate-100 dark:divide-[#181f2c]">
-                                <tr v-for="(d, idx) in filteredDomains" :key="d.id" class="hover:bg-slate-900/60 dark:hover:bg-slate-800/30 transition">
+                            <tbody>
+                                <tr v-for="(d, idx) in filteredDomains" :key="d.id">
                                     <!-- Checkbox -->
-                                    <td class="py-2.5 pl-4 pr-2 text-left w-10">
-                                        <input type="checkbox" :value="d.id" v-model="selectedDomainIds" class="rounded text-blue-400 border-slate-300 dark:border-slate-700 bg-slate-900/60 dark:bg-slate-800 cursor-pointer">
+                                    <td class="text-left w-10">
+                                        <input type="checkbox" :value="d.id" v-model="selectedDomainIds" class="ui-checkbox">
                                     </td>
 
                                     <!-- Site name -->
@@ -361,7 +357,7 @@
                     <template v-else>
                         <!-- Khi chưa load được thông tin website -->
                         <div v-if="domains.length === 0" class="wp-card p-12 text-center border border-slate-800/80 dark:bg-surface rounded-2xl shadow-sm">
-                            <div class="w-16 h-16 mx-auto rounded-2xl bg-cyan-500/10 text-cyan-400 flex items-center justify-center text-3xl mb-3">🌐</div>
+                            <div class="w-16 h-16 mx-auto rounded-2xl bg-cyan-500/10 text-cyan-400 flex items-center justify-center mb-3"><i data-lucide="globe" class="w-8 h-8"></i></div>
                             <h3 class="text-base font-bold text-white">Đang tải Web Application...</h3>
                             <p class="text-xs text-slate-500 dark:text-slate-400 mt-1.5">Vui lòng đợi trong giây lát hoặc làm mới trang.</p>
                         </div>
@@ -394,8 +390,8 @@
                                         <!-- Mockup Preview Screen -->
                                         <div class="aspect-[4/3] bg-gradient-to-br from-slate-100 to-slate-200 dark:from-[#151c2a] dark:to-[#0d121a] flex flex-col items-center justify-center p-6 text-center group cursor-pointer"
                                             @click="domains[0] && window.open('http://' + domains[0].domain_name, '_blank')">
-                                            <div class="w-16 h-16 rounded-2xl bg-slate-800/80 border border-slate-700/80 flex items-center justify-center text-3xl shadow-sm group-hover:scale-105 transition">
-                                                🌐
+                                            <div class="w-16 h-16 rounded-2xl bg-slate-800/80 border border-slate-700/80 flex items-center justify-center text-blue-400 shadow-sm group-hover:scale-105 transition">
+                                                <i data-lucide="globe" class="w-8 h-8"></i>
                                             </div>
                                             <div class="mt-3 font-semibold text-xs text-slate-300 dark:text-slate-300 truncate max-w-full px-2">{{ domains[0]?.domain_name }}</div>
                                             <span class="text-[10px] text-slate-400 mt-1">Bấm để truy cập trang web</span>
@@ -661,9 +657,11 @@
                                                 </div>
                                                 <div class="min-w-0">
                                                     <h4 class="font-bold text-slate-100 group-hover:text-blue-400 transition truncate">SSL/TLS Certificates</h4>
-                                                    <p class="text-[11px] font-semibold mt-0.5 truncate"
+                                                    <p class="text-[11px] font-semibold mt-0.5 truncate inline-flex items-center gap-1"
                                                         :class="domains[0]?.ssl_enabled ? 'text-emerald-500' : 'text-rose-400'">
-                                                        {{ domains[0]?.ssl_enabled ? '🔒 SSL Active (Let\'s Encrypt)' : '⚠️ Domain not secured' }}
+                                                        <span v-if="domains[0]?.ssl_enabled" class="inline-flex items-center"><i data-lucide="lock" class="w-3 h-3"></i></span>
+                                                        <span v-else class="inline-flex items-center"><i data-lucide="alert-triangle" class="w-3 h-3"></i></span>
+                                                        <span>{{ domains[0]?.ssl_enabled ? 'SSL Active (Let\'s Encrypt)' : 'Domain not secured' }}</span>
                                                     </p>
                                                 </div>
                                             </div>
