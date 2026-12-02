@@ -2354,116 +2354,114 @@
                     <!-- Body: 2 Columns Layout -->
                     <div class="flex-1 flex min-h-0 bg-surface">
                         <!-- Left Sidebar Tabs -->
-                        <div class="w-52 bg-surface-subtle border-r border-default p-2.5 space-y-1 shrink-0 text-xs font-medium overflow-y-auto custom-scrollbar">
-                            <!-- 1. Service Manager (Includes Load Status) -->
-                            <button type="button" @click="appSettingTab = 'service'; fetchAppLoadStatus(selectedSettingApp.id)"
-                                class="w-full text-left px-3 py-2 rounded-[7px] transition flex items-center gap-2"
-                                :class="appSettingTab === 'service' ? 'bg-primary text-white font-semibold shadow-sm' : 'text-sub hover:text-main hover:bg-surface-hover'">
-                                <i data-lucide="activity" class="w-3.5 h-3.5 shrink-0"></i>
-                                <span>Service Manager</span>
-                            </button>
-
-                            <!-- 2. Web server / Database (Only for non-user apps) -->
-                            <template v-if="!isUserIsolatedApp(selectedSettingApp)">
-                                <button type="button" v-if="['ols', 'nginx', 'apache'].includes(selectedSettingApp?.id)"
-                                    @click="appSettingTab = 'server_config'"
-                                    class="w-full text-left px-3 py-2 rounded-[7px] transition flex items-center gap-2"
-                                    :class="appSettingTab === 'server_config' ? 'bg-primary text-white font-semibold shadow-sm' : 'text-sub hover:text-main hover:bg-surface-hover'">
-                                    <i data-lucide="globe" class="w-3.5 h-3.5 shrink-0"></i>
-                                    <span>Web server</span>
-                                </button>
-                                <button type="button" v-else-if="['mysql', 'mariadb', 'pgsql', 'mongodb', 'sqlserver'].includes(selectedSettingApp?.id)"
-                                    @click="appSettingTab = 'db_settings'"
-                                    class="w-full text-left px-3 py-2 rounded-[7px] transition flex items-center gap-2"
-                                    :class="appSettingTab === 'db_settings' ? 'bg-primary text-white font-semibold shadow-sm' : 'text-sub hover:text-main hover:bg-surface-hover'">
-                                    <i data-lucide="database" class="w-3.5 h-3.5 shrink-0"></i>
-                                    <span>Database</span>
+                        <div class="w-52 bg-surface-subtle border-r border-default p-2.5 shrink-0 overflow-y-auto custom-scrollbar">
+                            <div class="ui-vtabs">
+                                <!-- 1. Service Manager (Includes Version Manager & Load Status) -->
+                                <button type="button" @click="appSettingTab = 'service'; fetchAppLoadStatus(selectedSettingApp.id)"
+                                    :class="['ui-vtab', appSettingTab === 'service' ? 'active' : '']">
+                                    <span class="ui-vtab-main">
+                                        <i data-lucide="activity"></i>
+                                        <span>Service Manager</span>
+                                    </span>
                                 </button>
 
-                                <!-- 3. Config file -->
-                                <button type="button" @click="appSettingTab = 'config'; loadAppConfig(selectedSettingApp.id, 'main')"
-                                    class="w-full text-left px-3 py-2 rounded-[7px] transition flex items-center gap-2"
-                                    :class="appSettingTab === 'config' ? 'bg-primary text-white font-semibold shadow-sm' : 'text-sub hover:text-main hover:bg-surface-hover'">
-                                    <i data-lucide="file-code" class="w-3.5 h-3.5 shrink-0"></i>
-                                    <span>Config file</span>
+                                <!-- 2. Web server / Database (Only for non-user apps) -->
+                                <template v-if="!isUserIsolatedApp(selectedSettingApp)">
+                                    <button type="button" v-if="['ols', 'nginx', 'apache'].includes(selectedSettingApp?.id)"
+                                        @click="appSettingTab = 'server_config'"
+                                        :class="['ui-vtab', appSettingTab === 'server_config' ? 'active' : '']">
+                                        <span class="ui-vtab-main">
+                                            <i data-lucide="globe"></i>
+                                            <span>Web server</span>
+                                        </span>
+                                    </button>
+                                    <button type="button" v-else-if="['mysql', 'mariadb', 'pgsql', 'mongodb', 'sqlserver'].includes(selectedSettingApp?.id)"
+                                        @click="appSettingTab = 'db_settings'"
+                                        :class="['ui-vtab', appSettingTab === 'db_settings' ? 'active' : '']">
+                                        <span class="ui-vtab-main">
+                                            <i data-lucide="database"></i>
+                                            <span>Database</span>
+                                        </span>
+                                    </button>
+
+                                    <!-- 3. Config file -->
+                                    <button type="button" @click="appSettingTab = 'config'; loadAppConfig(selectedSettingApp.id, 'main')"
+                                        :class="['ui-vtab', appSettingTab === 'config' ? 'active' : '']">
+                                        <span class="ui-vtab-main">
+                                            <i data-lucide="file-code"></i>
+                                            <span>Config file</span>
+                                        </span>
+                                    </button>
+                                </template>
+
+                                <!-- 4. Switch version (All apps) -->
+                                <button type="button" @click="appSettingTab = 'switch_version'"
+                                    :class="['ui-vtab', appSettingTab === 'switch_version' ? 'active' : '']">
+                                    <span class="ui-vtab-main">
+                                        <i data-lucide="git-branch"></i>
+                                        <span>Switch version</span>
+                                    </span>
                                 </button>
-                            </template>
 
-                            <!-- 4. Switch version (All apps) -->
-                            <button type="button" @click="appSettingTab = 'switch_version'"
-                                class="w-full text-left px-3 py-2 rounded-[7px] transition flex items-center gap-2"
-                                :class="appSettingTab === 'switch_version' ? 'bg-primary text-white font-semibold shadow-sm' : 'text-sub hover:text-main hover:bg-surface-hover'">
-                                <i data-lucide="git-branch" class="w-3.5 h-3.5 shrink-0"></i>
-                                <span>Switch version</span>
-                            </button>
+                                <!-- 5. Logs (All apps - Multi-file viewer) -->
+                                <button type="button" @click="appSettingTab = 'error_log'; fetchAppLogFiles(selectedSettingApp.id)"
+                                    :class="['ui-vtab', appSettingTab === 'error_log' ? 'active' : '']">
+                                    <span class="ui-vtab-main">
+                                        <i data-lucide="file-text"></i>
+                                        <span>Logs</span>
+                                    </span>
+                                </button>
 
-                            <!-- 5. Logs (All apps - Multi-file viewer) -->
-                            <button type="button" @click="appSettingTab = 'error_log'; fetchAppLogFiles(selectedSettingApp.id)"
-                                class="w-full text-left px-3 py-2 rounded-[7px] transition flex items-center gap-2"
-                                :class="appSettingTab === 'error_log' ? 'bg-primary text-white font-semibold shadow-sm' : 'text-sub hover:text-main hover:bg-surface-hover'">
-                                <i data-lucide="file-text" class="w-3.5 h-3.5 shrink-0"></i>
-                                <span>Logs</span>
-                            </button>
-
-                            <!-- 6. Build settings for source build -->
-                            <button type="button" v-if="!isUserIsolatedApp(selectedSettingApp)" @click="openAppBuildSettings(selectedSettingApp.id)"
-                                class="w-full text-left px-3 py-2 rounded-[7px] transition flex items-center gap-2 mt-2 pt-2 border-t border-default"
-                                :class="appSettingTab === 'build_settings' ? 'bg-primary text-white font-semibold shadow-sm' : 'text-sub hover:text-main hover:bg-surface-hover'">
-                                <i data-lucide="wrench" class="w-3.5 h-3.5 shrink-0"></i>
-                                <span>Build settings</span>
-                            </button>
+                                <!-- 6. Build settings for source build -->
+                                <button type="button" v-if="!isUserIsolatedApp(selectedSettingApp)" @click="openAppBuildSettings(selectedSettingApp.id)"
+                                    :class="['ui-vtab', appSettingTab === 'build_settings' ? 'active' : '', 'mt-1.5 pt-2 border-t border-default']">
+                                    <span class="ui-vtab-main">
+                                        <i data-lucide="wrench"></i>
+                                        <span>Build settings</span>
+                                    </span>
+                                </button>
+                            </div>
                         </div>
 
                         <!-- Right Content Area -->
                         <div class="flex-1 p-5 overflow-y-auto custom-scrollbar flex flex-col justify-between text-xs min-w-0">
                             <!-- TAB: WEBSERVER SERVER CONFIGURATION -->
                             <div v-if="appSettingTab === 'server_config'" class="space-y-4 flex-1 flex flex-col min-h-0">
-                                <div class="space-y-3">
-                                    <div class="flex items-center justify-between gap-2 flex-wrap">
-                                        <div class="flex items-center gap-2 text-sm font-semibold text-main">
-                                            <i data-lucide="settings-2" class="w-4 h-4 text-primary"></i>
-                                            <span>Server Configuration</span>
-                                            <span class="text-muted">&rsaquo;</span>
-                                            <span class="text-primary capitalize">{{ wsServerTab.replace('_', ' ') }}</span>
-                                        </div>
-                                        <div class="flex items-center gap-2">
-                                            <button type="button" @click="handleRewriteWebserverConfig(selectedSettingApp?.id)" :disabled="rewritingConfig"
-                                                class="ui-btn ui-btn-soft-warning ui-btn-xs">
-                                                <span v-if="rewritingConfig" class="inline-flex items-center"><i data-lucide="loader" class="w-3.5 h-3.5 animate-spin"></i></span>
-                                                <span v-else class="inline-flex items-center"><i data-lucide="wrench" class="w-3.5 h-3.5"></i></span>
-                                                <span>{{ rewritingConfig ? 'Đang Tái Tạo...' : 'Rewrite All VHosts' }}</span>
-                                            </button>
-                                            <button type="button" @click="loadAppConfig(selectedSettingApp.id, 'main')" class="ui-btn ui-btn-outline ui-btn-xs" title="Làm mới">
-                                                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
-                                            </button>
-                                        </div>
+                                <!-- Unified Flush Subtabs Bar (No Redundant Header) -->
+                                <div class="ui-subtabs-bar ui-subtabs-flush">
+                                    <div class="ui-subtabs-list">
+                                        <button type="button" v-for="tab in (selectedSettingApp?.id === 'nginx' ? [
+                                            { id: 'general', label: 'General' },
+                                            { id: 'protocols', label: 'Giao Thức (HTTP/1,2,3)' },
+                                            { id: 'rate_limiting', label: 'Rate Limit' },
+                                            { id: 'tuning', label: 'Tuning' },
+                                            { id: 'security', label: 'Security' },
+                                            { id: 'log', label: 'Log' }
+                                        ] : [
+                                            { id: 'general', label: 'General' },
+                                            { id: 'log', label: 'Log' },
+                                            { id: 'tuning', label: 'Tuning' },
+                                            { id: 'security', label: 'Security' },
+                                            { id: 'external_app', label: 'External App' },
+                                            { id: 'script_handler', label: 'Script Handler' },
+                                            { id: 'app_server', label: 'App Server' },
+                                            { id: 'modules', label: 'Modules' }
+                                        ])" :key="tab.id"
+                                            @click="wsServerTab = tab.id"
+                                            :class="['ui-subtab', wsServerTab === tab.id ? 'active' : '']">
+                                            <span>{{ tab.label }}</span>
+                                        </button>
                                     </div>
-
-                                    <!-- Unified Subtabs Bar -->
-                                    <div class="ui-subtabs-bar">
-                                        <div class="ui-subtabs-list">
-                                            <button type="button" v-for="tab in (selectedSettingApp?.id === 'nginx' ? [
-                                                { id: 'general', label: 'General' },
-                                                { id: 'protocols', label: 'Giao Thức (HTTP/1,2,3)' },
-                                                { id: 'rate_limiting', label: 'Rate Limit' },
-                                                { id: 'tuning', label: 'Tuning' },
-                                                { id: 'security', label: 'Security' },
-                                                { id: 'log', label: 'Log' }
-                                            ] : [
-                                                { id: 'general', label: 'General' },
-                                                { id: 'log', label: 'Log' },
-                                                { id: 'tuning', label: 'Tuning' },
-                                                { id: 'security', label: 'Security' },
-                                                { id: 'external_app', label: 'External App' },
-                                                { id: 'script_handler', label: 'Script Handler' },
-                                                { id: 'app_server', label: 'App Server' },
-                                                { id: 'modules', label: 'Modules' }
-                                            ])" :key="tab.id"
-                                                @click="wsServerTab = tab.id"
-                                                :class="['ui-subtab', wsServerTab === tab.id ? 'active' : '']">
-                                                <span>{{ tab.label }}</span>
-                                            </button>
-                                        </div>
+                                    <div class="flex items-center gap-1.5 shrink-0 pl-2">
+                                        <button type="button" @click="handleRewriteWebserverConfig(selectedSettingApp?.id)" :disabled="rewritingConfig"
+                                            class="ui-btn ui-btn-soft-warning ui-btn-xs">
+                                            <span v-if="rewritingConfig" class="inline-flex items-center"><i data-lucide="loader" class="w-3.5 h-3.5 animate-spin"></i></span>
+                                            <span v-else class="inline-flex items-center"><i data-lucide="wrench" class="w-3.5 h-3.5"></i></span>
+                                            <span>{{ rewritingConfig ? 'Đang Tái Tạo...' : 'Rewrite All VHosts' }}</span>
+                                        </button>
+                                        <button type="button" @click="loadAppConfig(selectedSettingApp.id, 'main')" class="ui-btn ui-btn-outline ui-btn-xs" title="Làm mới">
+                                            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                                        </button>
                                     </div>
                                 </div>
 
@@ -2471,7 +2469,6 @@
                                 <div class="flex-1 overflow-y-auto custom-scrollbar space-y-4 pr-1">
                                     <!-- TAB: GENERAL -->
                                     <div v-if="wsServerTab === 'general'" class="ui-card p-4 space-y-3">
-                                        <h4 class="font-semibold text-main text-sm">Server Process &amp; General Settings</h4>
                                         <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                                             <div>
                                                 <label class="ui-label">Server Name</label>
@@ -2505,14 +2502,7 @@
 
                                     <!-- TAB: PROTOCOLS -->
                                     <div v-if="wsServerTab === 'protocols'" class="ui-card p-4 space-y-4">
-                                        <div class="flex items-center justify-between border-b border-default pb-3 gap-2">
-                                            <div>
-                                                <h4 class="font-semibold text-main text-sm flex items-center gap-2">
-                                                    <i data-lucide="globe" class="w-4 h-4 text-primary"></i>
-                                                    <span>Cấu Hình Giao Thức Truyền Tải &amp; Tính Năng Hiện Đại</span>
-                                                </h4>
-                                                <p class="text-[11px] text-muted mt-0.5">Bật/tắt các giao thức HTTP/1.1, HTTP/2, HTTP/3 QUIC và các công nghệ tăng tốc Nginx 1.26 - 1.31</p>
-                                            </div>
+                                        <div class="flex items-center justify-end">
                                             <span class="ui-badge ui-badge-info font-mono shrink-0">Nginx 1.30+ Native</span>
                                         </div>
 
@@ -2588,14 +2578,8 @@
                                     <!-- TAB: DYNAMIC RATE LIMITING -->
                                     <div v-if="wsServerTab === 'rate_limiting'" class="ui-card p-4 space-y-4">
                                         <div class="flex items-center justify-between border-b border-default pb-3 gap-2">
-                                            <div>
-                                                <h4 class="font-semibold text-main text-sm flex items-center gap-2">
-                                                    <i data-lucide="zap" class="w-4 h-4 text-amber-400"></i>
-                                                    <span>Rate Limit &amp; Giới Hạn Băng Thông Theo Nhóm User</span>
-                                                </h4>
-                                                <p class="text-[11px] text-muted mt-0.5">Truyền biến vào <code>fastcgi_limit_rate</code> &amp; <code>proxy_limit_rate</code> (Nginx 1.28+)</p>
-                                            </div>
-                                            <label class="flex items-center gap-2 cursor-pointer">
+                                            <span class="text-[11px] text-muted">Truyền biến vào <code>fastcgi_limit_rate</code> &amp; <code>proxy_limit_rate</code> (Nginx 1.28+)</span>
+                                            <label class="flex items-center gap-2 cursor-pointer shrink-0">
                                                 <span class="text-xs text-sub font-semibold">Kích hoạt</span>
                                                 <input type="checkbox" v-model="wsServerConfig.dynamicRateLimitEnabled" class="ui-checkbox">
                                             </label>
@@ -2664,7 +2648,6 @@
 
                                     <!-- TAB: LOG -->
                                     <div v-if="wsServerTab === 'log'" class="ui-card p-4 space-y-3">
-                                        <h4 class="font-semibold text-main text-sm">Server Logging Configuration</h4>
                                         <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                                             <div>
                                                 <label class="ui-label">Server Error Log</label>
@@ -2696,7 +2679,6 @@
 
                                     <!-- TAB: TUNING -->
                                     <div v-if="wsServerTab === 'tuning'" class="ui-card p-4 space-y-3">
-                                        <h4 class="font-semibold text-main text-sm">Performance Tuning &amp; Concurrency Limits</h4>
                                         <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                                             <div>
                                                 <label class="ui-label">Max Connections</label>
@@ -2729,7 +2711,6 @@
 
                                     <!-- TAB: SECURITY -->
                                     <div v-if="wsServerTab === 'security'" class="ui-card p-4 space-y-3">
-                                        <h4 class="font-semibold text-main text-sm">Server Security Hardening</h4>
                                         <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                                             <div>
                                                 <label class="ui-label">FollowSymLinks / allowSymbolLink</label>
@@ -2821,7 +2802,6 @@
 
                                     <!-- TAB: APP SERVER -->
                                     <div v-if="wsServerTab === 'app_server'" class="ui-card p-4 space-y-3">
-                                        <h4 class="font-semibold text-main text-sm">Application Server &amp; Reverse Proxy Clusters</h4>
                                         <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                                             <div class="p-3.5 rounded-[7px] bg-surface-subtle border border-default space-y-1.5">
                                                 <div class="flex items-center justify-between">
@@ -2848,7 +2828,6 @@
 
                                     <!-- TAB: MODULES -->
                                     <div v-if="wsServerTab === 'modules'" class="ui-card p-4 space-y-3">
-                                        <h4 class="font-semibold text-main text-sm">Webserver Dynamic Modules</h4>
                                         <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                                             <div class="p-3.5 rounded-[7px] bg-surface-subtle border border-default space-y-1.5">
                                                 <div class="flex items-center justify-between gap-2">
@@ -3010,42 +2989,39 @@
                                     </div>
                                 </div>
 
-                                <!-- B. GLOBAL SYSTEM APP: SERVICE CONTROLS + MERGED LOAD STATUS -->
+                                <!-- B. GLOBAL SYSTEM APP: SERVICE CONTROLS + VERSION MANAGER + MERGED LOAD STATUS -->
                                 <div v-else class="space-y-4">
                                     <!-- Service Controls Card -->
                                     <div class="ui-card p-4 space-y-4">
-                                        <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-default">
+                                        <div class="flex flex-wrap items-center justify-between gap-2">
+                                            <div class="flex flex-wrap items-center gap-2">
+                                                <button type="button" @click="handleAppAction(selectedSettingApp.id, selectedSettingApp.running ? 'stop' : 'start')"
+                                                    class="ui-btn ui-btn-sm"
+                                                    :class="selectedSettingApp.running ? 'ui-btn-soft-danger' : 'ui-btn-primary'">
+                                                    <span v-if="selectedSettingApp.running" class="inline-flex items-center"><i data-lucide="square" class="w-3.5 h-3.5"></i></span>
+                                                    <span v-else class="inline-flex items-center"><i data-lucide="play" class="w-3.5 h-3.5"></i></span>
+                                                    <span>{{ selectedSettingApp.running ? 'Stop' : 'Start' }}</span>
+                                                </button>
+                                                <button type="button" @click="handleAppAction(selectedSettingApp.id, 'restart')" class="ui-btn ui-btn-secondary ui-btn-sm">
+                                                    <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i>
+                                                    <span>Restart</span>
+                                                </button>
+                                                <button type="button" @click="handleAppAction(selectedSettingApp.id, 'reload')" class="ui-btn ui-btn-secondary ui-btn-sm">
+                                                    <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                                                    <span>Reload</span>
+                                                </button>
+                                                <button type="button" @click="showAppSettingModal = false; handleAppAction(selectedSettingApp.id, 'reinstall')"
+                                                    class="ui-btn ui-btn-soft-warning ui-btn-sm">
+                                                    <i data-lucide="download-cloud" class="w-3.5 h-3.5"></i>
+                                                    <span>Reinstall</span>
+                                                </button>
+                                            </div>
                                             <div class="flex items-center gap-2">
-                                                <i data-lucide="power" class="w-4 h-4 text-primary"></i>
-                                                <span class="font-semibold text-main text-sm">Service Control</span>
+                                                <span class="text-[11px] font-mono text-muted">{{ appLoadStatus?.service || selectedSettingApp?.service || selectedSettingApp?.id }}</span>
                                                 <span class="ui-badge font-mono" :class="selectedSettingApp?.running ? 'ui-badge-success' : 'ui-badge-warning'">
                                                     {{ selectedSettingApp?.running ? 'Running' : 'Stopped' }}
                                                 </span>
                                             </div>
-                                            <span class="text-[11px] font-mono text-muted">{{ appLoadStatus?.service || selectedSettingApp?.service || selectedSettingApp?.id }}</span>
-                                        </div>
-
-                                        <div class="flex flex-wrap items-center gap-2">
-                                            <button type="button" @click="handleAppAction(selectedSettingApp.id, selectedSettingApp.running ? 'stop' : 'start')"
-                                                class="ui-btn ui-btn-sm"
-                                                :class="selectedSettingApp.running ? 'ui-btn-soft-danger' : 'ui-btn-primary'">
-                                                <span v-if="selectedSettingApp.running" class="inline-flex items-center"><i data-lucide="square" class="w-3.5 h-3.5"></i></span>
-                                                <span v-else class="inline-flex items-center"><i data-lucide="play" class="w-3.5 h-3.5"></i></span>
-                                                <span>{{ selectedSettingApp.running ? 'Stop' : 'Start' }}</span>
-                                            </button>
-                                            <button type="button" @click="handleAppAction(selectedSettingApp.id, 'restart')" class="ui-btn ui-btn-secondary ui-btn-sm">
-                                                <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i>
-                                                <span>Restart</span>
-                                            </button>
-                                            <button type="button" @click="handleAppAction(selectedSettingApp.id, 'reload')" class="ui-btn ui-btn-secondary ui-btn-sm">
-                                                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
-                                                <span>Reload</span>
-                                            </button>
-                                            <button type="button" @click="showAppSettingModal = false; handleAppAction(selectedSettingApp.id, 'reinstall')"
-                                                class="ui-btn ui-btn-soft-warning ui-btn-sm">
-                                                <i data-lucide="download-cloud" class="w-3.5 h-3.5"></i>
-                                                <span>Reinstall</span>
-                                            </button>
                                         </div>
 
                                         <div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
@@ -3105,6 +3081,62 @@
                                         </div>
 
                                         <pre class="p-3 rounded-[7px] bg-[#0a0f1a] border border-default text-slate-200 font-mono text-[11px] overflow-auto whitespace-pre-wrap leading-relaxed max-h-48 custom-scrollbar">{{ appLoadStatus?.raw_status || 'Đang lấy trạng thái dịch vụ...' }}</pre>
+                                    </div>
+                                </div>
+
+                                <!-- Version Manager Card (All Apps) -->
+                                <div class="ui-card p-4 space-y-3">
+                                    <div class="flex flex-wrap items-center justify-between gap-2">
+                                        <div class="flex flex-wrap items-center gap-2">
+                                            <span class="text-xs font-semibold text-main inline-flex items-center gap-1.5">
+                                                <i data-lucide="tag" class="w-3.5 h-3.5 text-primary"></i>
+                                                <span>Version Manager</span>
+                                            </span>
+                                            <span class="ui-badge ui-badge-info font-mono">
+                                                v{{ appUpdatePolicy.current_version || selectedSettingApp?.exact_version || selectedSettingApp?.default_version || 'latest' }}
+                                            </span>
+                                            <span v-if="appUpdatePolicy.has_update" class="ui-badge ui-badge-warning font-mono">
+                                                Có bản mới: {{ appUpdatePolicy.latest_version }}
+                                            </span>
+                                            <span v-else-if="appUpdatePolicy.last_checked_at" class="ui-badge ui-badge-success">
+                                                Mới nhất
+                                            </span>
+                                            <span v-if="appUpdatePolicy.last_checked_at" class="text-[11px] text-muted font-mono">
+                                                ({{ appUpdatePolicy.last_checked_at }})
+                                            </span>
+                                        </div>
+                                        <div class="flex items-center gap-2">
+                                            <button type="button" @click="handleManualCheckAppUpdate(selectedSettingApp)" :disabled="checkingAppUpdate"
+                                                class="ui-btn ui-btn-secondary ui-btn-xs">
+                                                <span v-if="checkingAppUpdate" class="inline-flex items-center"><i data-lucide="loader" class="w-3 h-3 animate-spin"></i></span>
+                                                <span v-else class="inline-flex items-center"><i data-lucide="search" class="w-3 h-3"></i></span>
+                                                <span>{{ checkingAppUpdate ? 'Đang kiểm tra...' : 'Check Update' }}</span>
+                                            </button>
+                                            <button type="button" v-if="appUpdatePolicy.has_update"
+                                                @click="showAppSettingModal = false; handleAppAction(selectedSettingApp?.id, 'update')"
+                                                class="ui-btn ui-btn-primary ui-btn-xs">
+                                                <i data-lucide="arrow-up-circle" class="w-3 h-3"></i>
+                                                <span>Update Now</span>
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                        <label class="p-3 rounded-[7px] bg-surface-subtle border border-default flex items-center justify-between gap-2 cursor-pointer">
+                                            <div class="min-w-0">
+                                                <div class="font-medium text-main text-xs">Tự động check update</div>
+                                                <div class="text-[11px] text-muted">Kiểm tra phiên bản mới định kỳ hàng ngày</div>
+                                            </div>
+                                            <input type="checkbox" v-model="appUpdatePolicy.auto_check" @change="saveAppUpdatePolicy(selectedSettingApp?.id)" class="ui-checkbox shrink-0">
+                                        </label>
+
+                                        <label class="p-3 rounded-[7px] bg-surface-subtle border border-default flex items-center justify-between gap-2 cursor-pointer">
+                                            <div class="min-w-0">
+                                                <div class="font-medium text-main text-xs">Tự động update mỗi 2h sáng</div>
+                                                <div class="text-[11px] text-muted">Tự nâng cấp gói lúc 02:00 AM khi có bản mới</div>
+                                            </div>
+                                            <input type="checkbox" v-model="appUpdatePolicy.auto_update_2am" @change="saveAppUpdatePolicy(selectedSettingApp?.id)" class="ui-checkbox shrink-0">
+                                        </label>
                                     </div>
                                 </div>
                             </div>
@@ -3278,11 +3310,6 @@
                             <!-- TAB: SWITCH VERSION -->
                             <div v-if="appSettingTab === 'switch_version'" class="space-y-4">
                                 <div class="ui-card p-4 space-y-4">
-                                    <div class="border-b border-default pb-3">
-                                        <h4 class="font-semibold text-main text-sm">Chi Tiết &amp; Quản Lý Phiên Bản (Switch Version)</h4>
-                                        <p class="text-[11px] text-muted mt-0.5">Xem phiên bản hiện tại, kiểm tra cập nhật hoặc chuyển đổi sang phiên bản khác</p>
-                                    </div>
-
                                     <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5 text-xs">
                                         <div>
                                             <span class="ui-label">Phiên bản đang hoạt động</span>
@@ -3367,12 +3394,11 @@
                                     <div v-else-if="appLogFiles.length === 0" class="py-8 text-center text-muted text-xs">
                                         Không tìm thấy tệp log cho ứng dụng này.
                                     </div>
-                                    <div v-else class="flex-1 overflow-y-auto custom-scrollbar space-y-1">
+                                    <div v-else class="flex-1 overflow-y-auto custom-scrollbar ui-vtabs">
                                         <button v-for="f in appLogFiles" :key="f.id" type="button"
                                             @click="selectedAppLogFile = f.path; fetchAppLogContent(selectedSettingApp.id, f.path);"
-                                            :class="selectedAppLogFile === f.path ? 'bg-primary/10 text-primary font-semibold border-l-2 border-primary' : 'text-sub hover:bg-surface-hover hover:text-main'"
-                                            class="w-full text-left px-2.5 py-2 rounded-[7px] text-xs transition flex items-center justify-between gap-2">
-                                            <div class="min-w-0">
+                                            :class="['ui-vtab', selectedAppLogFile === f.path ? 'active' : '']">
+                                            <div class="min-w-0 flex-1">
                                                 <div class="truncate flex items-center gap-1.5">
                                                     <span v-if="f.kind === 'journal'" class="inline-flex items-center"><i data-lucide="terminal" class="w-3.5 h-3.5 shrink-0"></i></span>
                                                     <span v-else class="inline-flex items-center"><i data-lucide="file-text" class="w-3.5 h-3.5 shrink-0"></i></span>
@@ -3380,7 +3406,7 @@
                                                 </div>
                                                 <div class="text-[10px] font-mono text-muted truncate mt-0.5">{{ f.path }}</div>
                                             </div>
-                                            <span class="text-[10.5px] font-mono text-muted shrink-0">{{ f.kind === 'journal' ? 'Journal' : f.size_mb + ' MB' }}</span>
+                                            <span class="ui-vtab-meta">{{ f.kind === 'journal' ? 'Journal' : f.size_mb + ' MB' }}</span>
                                         </button>
                                     </div>
                                 </div>
@@ -3445,10 +3471,6 @@
                             <!-- TAB: DATABASE / CACHE SPECIFIC SETTINGS -->
                             <div v-if="appSettingTab === 'db_settings'" class="space-y-4">
                                 <div class="ui-card p-4 space-y-4 text-xs">
-                                    <div class="border-b border-default pb-2.5">
-                                        <h4 class="font-semibold text-main text-sm">Database &amp; Storage Engine Settings</h4>
-                                        <p class="text-[11px] text-muted mt-0.5">Cấu hình kết nối và bộ nhớ đệm cho cơ sở dữ liệu</p>
-                                    </div>
                                     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                                         <div>
                                             <label class="ui-label">Cổng kết nối (Port)</label>
@@ -3479,27 +3501,16 @@
                             <!-- TAB: BUILD SETTINGS -->
                             <div v-if="appSettingTab === 'build_settings'" class="flex-1 flex flex-col space-y-3 min-h-[420px]">
                                 <div class="ui-card p-4 space-y-3.5">
-                                    <div class="flex items-center justify-between border-b border-default pb-2.5 gap-2 flex-wrap">
-                                        <div>
-                                            <h4 class="font-semibold text-main text-sm flex items-center gap-2">
-                                                <i data-lucide="wrench" class="w-4 h-4 text-amber-400"></i>
-                                                <span>Build Settings &amp; Configure Arguments</span>
-                                            </h4>
-                                            <p class="text-[11px] text-muted mt-0.5">
-                                                Tùy biến các đối số biên dịch (configure flags) khi build <b>{{ selectedSettingApp?.name }}</b> từ mã nguồn.
-                                            </p>
-                                        </div>
-                                        <div class="flex items-center gap-2 flex-wrap">
-                                            <span v-if="['nginx', 'openresty'].includes(selectedSettingApp?.id) && appBuildInfo?.has_http3"
-                                                class="ui-badge ui-badge-success font-mono">
-                                                QUIC/HTTP3 (ngx_http_v3_module): ĐÃ HỖ TRỢ
-                                            </span>
-                                            <span v-else-if="['nginx', 'openresty'].includes(selectedSettingApp?.id)"
-                                                class="ui-badge ui-badge-warning font-mono">
-                                                Chưa có ngx_http_v3_module (Cần Rebuild)
-                                            </span>
-                                            <span class="ui-badge font-mono">Source Build</span>
-                                        </div>
+                                    <div class="flex items-center justify-end gap-2 flex-wrap">
+                                        <span v-if="['nginx', 'openresty'].includes(selectedSettingApp?.id) && appBuildInfo?.has_http3"
+                                            class="ui-badge ui-badge-success font-mono">
+                                            QUIC/HTTP3 (ngx_http_v3_module): ĐÃ HỖ TRỢ
+                                        </span>
+                                        <span v-else-if="['nginx', 'openresty'].includes(selectedSettingApp?.id)"
+                                            class="ui-badge ui-badge-warning font-mono">
+                                            Chưa có ngx_http_v3_module (Cần Rebuild)
+                                        </span>
+                                        <span class="ui-badge font-mono">Source Build</span>
                                     </div>
 
                                     <div class="space-y-1.5">
@@ -4214,124 +4225,118 @@
                 </div>
             </div>
 
-            <!-- MODAL: CẤU HÌNH VIRTUAL HOST CHO TỪNG DOMAIN (IMAGE 2 STYLE: REGISTRATION, GENERAL, LOG, SECURITY, EXTERNAL APP, SCRIPT HANDLER, REWRITE, CONTEXT, SSL, WEBSOCKET, MODULES, RAW CONFIG) -->
-            <div v-if="showDomainVhostModal" class="fixed inset-0 bg-black/85 backdrop-blur-md z-50 flex items-center justify-center p-3 sm:p-4">
-                <div class="bg-surface rounded-2xl max-w-5xl w-full shadow-2xl overflow-hidden flex flex-col border border-default h-[700px] text-xs text-slate-300">
-                    <!-- Header matching Image 2 -->
-                    <div class="h-12 px-5 border-b border-default flex items-center justify-between bg-surface shrink-0">
-                        <div class="flex items-center space-x-2.5">
-                            <span class="text-emerald-400 text-lg">🗂️</span>
-                            <div class="flex items-center space-x-2 text-sm font-bold text-white">
-                                <span>Virtual Host {{ selectedVhostDomain?.domain_name }}</span>
-                                <span class="text-slate-500">&gt;</span>
-                                <span class="text-emerald-400 capitalize">{{ (getDomainVhostTab(selectedVhostDomain?.id) || 'registration').replace('_', ' ') }}</span>
+            <!-- MODAL: CẤU HÌNH VIRTUAL HOST CHO TỪNG DOMAIN -->
+            <div v-if="showDomainVhostModal" class="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-3 sm:p-4" @click.self="showDomainVhostModal = false">
+                <div class="ui-card rounded-[7px] max-w-5xl w-full shadow-2xl overflow-hidden flex flex-col border border-default h-[680px] max-h-[90vh] text-xs text-main" @click.stop>
+                    <!-- Header -->
+                    <div class="h-12 px-4 border-b border-default flex items-center justify-between bg-surface-subtle shrink-0 gap-2">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <div class="w-7 h-7 rounded-[7px] bg-surface border border-default flex items-center justify-center text-primary shrink-0">
+                                <i data-lucide="server" class="w-3.5 h-3.5"></i>
                             </div>
-                            <span class="text-[10px] px-2 py-0.5 rounded font-mono font-bold uppercase"
-                                :class="selectedVhostDomain?.webserver === 'ols' ? 'bg-amber-500/15 text-amber-400 border border-amber-500/30' : 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'">
-                                {{ selectedVhostDomain?.webserver === 'ols' ? '⚡ OpenLiteSpeed' : '🌐 Nginx' }}
+                            <span class="text-sm font-semibold text-main shrink-0">Virtual Host</span>
+                            <span class="text-sm font-mono font-semibold text-primary truncate">{{ selectedVhostDomain?.domain_name }}</span>
+                            <span class="ui-badge font-mono uppercase text-[10px] shrink-0"
+                                :class="selectedVhostDomain?.webserver === 'ols' ? 'ui-badge-warning' : 'ui-badge-success'">
+                                <span v-if="selectedVhostDomain?.webserver === 'ols'" class="inline-flex items-center gap-1"><i data-lucide="zap" class="w-3 h-3"></i><span>OpenLiteSpeed</span></span>
+                                <span v-else class="inline-flex items-center gap-1"><i data-lucide="globe" class="w-3 h-3"></i><span>Nginx</span></span>
                             </span>
-                            <span class="text-[10px] px-2 py-0.5 rounded font-mono bg-blue-500/15 text-blue-300 border border-blue-500/30">
+                            <span class="ui-badge ui-badge-info font-mono text-[10px] shrink-0">
                                 PHP {{ selectedVhostDomain?.php_version || '8.2' }}
                             </span>
                         </div>
-                        <div class="flex items-center space-x-3">
-                            <button @click="saveDomainVhostSettings(selectedVhostDomain)" :disabled="savingVhostConfig"
-                                class="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-600 font-bold text-white text-xs flex items-center space-x-1.5 shadow-lg shadow-emerald-500/20 transition">
-                                <span v-if="savingVhostConfig" class="animate-spin">⏳</span>
-                                <span v-else>💾</span>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <button type="button" @click="saveDomainVhostSettings(selectedVhostDomain)" :disabled="savingVhostConfig" class="ui-btn ui-btn-primary ui-btn-xs">
+                                <span v-if="savingVhostConfig" class="inline-flex items-center"><i data-lucide="loader" class="w-3.5 h-3.5 animate-spin"></i></span>
+                                <span v-else class="inline-flex items-center"><i data-lucide="save" class="w-3.5 h-3.5"></i></span>
                                 <span>{{ savingVhostConfig ? 'Đang lưu...' : 'Lưu Thay Đổi' }}</span>
                             </button>
-                            <button @click="fetchDomainVhostConfig(selectedVhostDomain)" 
-                                :disabled="loadingVhostConfig"
-                                class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition"
-                                title="Tải lại thông tin VHost">
-                                <span :class="{'animate-spin': loadingVhostConfig}">🔄</span>
+                            <button type="button" @click="fetchDomainVhostConfig(selectedVhostDomain)" :disabled="loadingVhostConfig"
+                                class="ui-btn ui-btn-outline ui-btn-xs" title="Tải lại thông tin VHost">
+                                <i data-lucide="refresh-cw" class="w-3.5 h-3.5" :class="{'animate-spin': loadingVhostConfig}"></i>
                             </button>
-                            <button @click="showDomainVhostModal = false" class="text-slate-400 hover:text-white text-2xl p-1 leading-none">&times;</button>
+                            <button type="button" @click="showDomainVhostModal = false" class="ui-btn ui-btn-ghost ui-btn-xs" aria-label="Đóng">
+                                <i data-lucide="x" class="w-4 h-4"></i>
+                            </button>
                         </div>
                     </div>
 
-                    <!-- Body: 2 Columns Layout (aaPanel-style Left Menu + Content) -->
+                    <!-- Body: 2 Columns Layout -->
                     <div class="flex-1 flex min-h-0 bg-surface">
-                        <!-- Left Sidebar Menu (7 Essential Tabs) -->
-                        <div class="w-48 bg-surface border-r border-default p-2 space-y-1 shrink-0 text-xs font-medium overflow-y-auto custom-scrollbar">
-                            <button type="button" v-for="tab in [
-                                { id: 'registration', label: 'Tổng quan', icon: '📋' },
-                                { id: 'general', label: 'Cấu hình chung', icon: '⚙️' },
-                                { id: 'rewrite', label: 'URL Rewrite', icon: '🔀' },
-                                { id: 'security', label: 'Bảo mật', icon: '🛡️' },
-                                { id: 'ssl', label: 'SSL / HTTPS', icon: '🔒' },
-                                { id: 'log', label: 'Nhật ký (Log)', icon: '📜' },
-                                { id: 'raw_config', label: 'File Config', icon: '📝' }
-                            ]" :key="tab.id"
-                                @click="setDomainVhostTab(selectedVhostDomain?.id, tab.id)"
-                                :class="getDomainVhostTab(selectedVhostDomain?.id) === tab.id ? 'bg-surface text-emerald-400 font-bold border-l-2 border-emerald-400' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/40'"
-                                class="w-full text-left px-3 py-2.5 rounded-xl transition flex items-center space-x-2">
-                                <span>{{ tab.icon }}</span>
-                                <span>{{ tab.label }}</span>
-                            </button>
+                        <!-- Left Sidebar Menu (Unified .ui-vtabs) -->
+                        <div class="w-52 bg-surface-subtle border-r border-default p-2.5 shrink-0 overflow-y-auto custom-scrollbar">
+                            <div class="ui-vtabs">
+                                <button type="button" v-for="tab in [
+                                    { id: 'registration', label: 'Tổng quan', icon: 'layout-dashboard' },
+                                    { id: 'general', label: 'Cấu hình chung', icon: 'sliders-horizontal' },
+                                    { id: 'rewrite', label: 'URL Rewrite', icon: 'git-fork' },
+                                    { id: 'security', label: 'Bảo mật', icon: 'shield-check' },
+                                    { id: 'ssl', label: 'SSL / HTTPS', icon: 'lock' },
+                                    { id: 'log', label: 'Nhật ký (Log)', icon: 'file-text' },
+                                    { id: 'raw_config', label: 'File Config', icon: 'file-code' }
+                                ]" :key="tab.id"
+                                    @click="setDomainVhostTab(selectedVhostDomain?.id, tab.id)"
+                                    :class="['ui-vtab', getDomainVhostTab(selectedVhostDomain?.id) === tab.id ? 'active' : '']">
+                                    <span class="ui-vtab-main">
+                                        <i :data-lucide="tab.icon"></i>
+                                        <span>{{ tab.label }}</span>
+                                    </span>
+                                </button>
+                            </div>
                         </div>
 
-                        <!-- Tab Contents Area -->
-                        <div class="flex-1 p-5 overflow-y-auto custom-scrollbar space-y-4">
+                        <!-- Tab Contents Area (No Redundant Per-Tab Headers) -->
+                        <div class="flex-1 p-5 overflow-y-auto custom-scrollbar space-y-4 min-w-0">
                         <!-- TAB 1: REGISTRATION -->
                         <div v-if="getDomainVhostTab(selectedVhostDomain?.id) === 'registration'" class="space-y-4">
-                            <div class="p-4 rounded-xl bg-surface-subtle border border-default space-y-3">
-                                <h4 class="font-bold text-white text-sm flex items-center gap-2">
-                                    <span>📋</span>
-                                    <span>Thông Tin Đăng Ký VirtualHost</span>
-                                </h4>
+                            <div class="ui-card p-4 space-y-3">
                                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                                     <div>
-                                        <span class="text-slate-400 text-[11px]">Virtual Host Name:</span>
-                                        <span class="font-mono font-bold text-white block mt-0.5">{{ selectedVhostDomain?.domain_name }}</span>
+                                        <span class="ui-label">Virtual Host Name</span>
+                                        <span class="font-mono font-semibold text-main block">{{ selectedVhostDomain?.domain_name }}</span>
                                     </div>
                                     <div>
-                                        <span class="text-slate-400 text-[11px] block">Webserver Engine (Port 80/443):</span>
-                                        <div class="flex flex-wrap items-center gap-2 mt-1">
-                                            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border"
-                                                :class="(selectedVhostDomain?.webserver === 'nginx' || primaryWebserver === 'nginx') ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30' : 'bg-amber-500/15 text-amber-400 border-amber-500/30'">
-                                                <span>{{ (selectedVhostDomain?.webserver === 'nginx' || primaryWebserver === 'nginx') ? '🌐 Nginx Web Server' : '⚡ OpenLiteSpeed (LSWS)' }}</span>
-                                                <span class="text-[10px] opacity-75 font-normal">● Toàn hệ thống</span>
+                                        <span class="ui-label">Webserver Engine (Port 80/443)</span>
+                                        <div class="flex flex-wrap items-center gap-2 mt-0.5">
+                                            <span class="ui-badge font-mono"
+                                                :class="(selectedVhostDomain?.webserver === 'nginx' || primaryWebserver === 'nginx') ? 'ui-badge-success' : 'ui-badge-warning'">
+                                                {{ (selectedVhostDomain?.webserver === 'nginx' || primaryWebserver === 'nginx') ? 'Nginx Web Server' : 'OpenLiteSpeed (LSWS)' }}
                                             </span>
                                             <button type="button" @click="showDomainVhostModal = false; currentTab = 'apps'; appsCategory = 'webserver'"
-                                                class="px-2 py-1 rounded-lg text-[11px] font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-600 transition flex items-center gap-1"
+                                                class="ui-btn ui-btn-outline ui-btn-xs"
                                                 title="Đổi máy chủ Web chiếm giữ Port 80/443 tại App Store">
-                                                <span>🏪 Đổi trong App Store</span>
+                                                <i data-lucide="store" class="w-3 h-3"></i>
+                                                <span>Đổi trong App Store</span>
                                             </button>
                                         </div>
                                     </div>
                                     <div>
-                                        <span class="text-slate-400 text-[11px]">Document Root:</span>
-                                        <span class="font-mono text-cyan-300 block mt-0.5 truncate">{{ selectedVhostDomain?.document_root || ('/home/' + (selectedVhostDomain?.domain_name?.replace(/[^a-zA-Z0-9]/g, '')?.slice(0, 16)) + '/domains/' + selectedVhostDomain?.domain_name + '/public_html') }}</span>
+                                        <span class="ui-label">Document Root</span>
+                                        <span class="font-mono text-primary block truncate">{{ selectedVhostDomain?.document_root || ('/home/' + (selectedVhostDomain?.domain_name?.replace(/[^a-zA-Z0-9]/g, '')?.slice(0, 16)) + '/domains/' + selectedVhostDomain?.domain_name + '/public_html') }}</span>
                                     </div>
                                     <div>
-                                        <span class="text-slate-400 text-[11px]">Config File Path:</span>
-                                        <span class="font-mono text-amber-300 block mt-0.5 truncate">{{ domainVhostConfigPath || (selectedVhostDomain?.webserver === 'ols' ? '/usr/local/lsws/conf/vhosts/' + selectedVhostDomain?.domain_name + '/vhconf.conf' : '/etc/nginx/conf.d/' + selectedVhostDomain?.domain_name + '.conf') }}</span>
+                                        <span class="ui-label">Config File Path</span>
+                                        <span class="font-mono text-amber-400 block truncate">{{ domainVhostConfigPath || (selectedVhostDomain?.webserver === 'ols' ? '/usr/local/lsws/conf/vhosts/' + selectedVhostDomain?.domain_name + '/vhconf.conf' : '/etc/nginx/conf.d/' + selectedVhostDomain?.domain_name + '.conf') }}</span>
                                     </div>
                                     <div>
-                                        <span class="text-slate-400 text-[11px]">Isolated Linux User:</span>
-                                        <span class="font-mono font-bold text-blue-400 block mt-0.5">{{ selectedVhostDomain?.domain_name?.replace(/[^a-zA-Z0-9]/g, '')?.slice(0, 16) }}</span>
+                                        <span class="ui-label">Isolated Linux User</span>
+                                        <span class="font-mono font-semibold text-primary block">{{ selectedVhostDomain?.domain_name?.replace(/[^a-zA-Z0-9]/g, '')?.slice(0, 16) }}</span>
                                     </div>
                                     <div>
-                                        <span class="text-slate-400 text-[11px]">Status:</span>
-                                        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 mt-0.5">
-                                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                                            <span>Active (Đang phục vụ truy cập)</span>
-                                        </span>
+                                        <span class="ui-label">Status</span>
+                                        <span class="ui-badge ui-badge-success">Active (Đang phục vụ truy cập)</span>
                                     </div>
                                 </div>
                             </div>
 
-                            <div class="p-4 rounded-xl bg-surface-subtle border border-default flex flex-wrap items-center justify-between gap-3">
+                            <div class="ui-card p-4 flex flex-wrap items-center justify-between gap-3">
                                 <div>
-                                    <h5 class="font-bold text-white">Tái tạo cấu hình VirtualHost từ Template</h5>
-                                    <p class="text-[11px] text-slate-400 mt-0.5">Build lại toàn bộ file vhconf.conf / nginx.conf cho domain này chuẩn theo kiến trúc bảo mật suEXEC & isolated cgroup.</p>
+                                    <div class="font-semibold text-main">Tái tạo cấu hình VirtualHost từ Template</div>
+                                    <p class="text-[11px] text-muted mt-0.5">Build lại toàn bộ file vhconf.conf / nginx.conf cho domain này chuẩn theo kiến trúc bảo mật suEXEC &amp; isolated cgroup.</p>
                                 </div>
-                                <button @click="rebuildDomainVhost(selectedVhostDomain)" :disabled="rebuildingVhost"
-                                    class="px-4 py-2 rounded-xl bg-amber-600/30 text-amber-300 hover:bg-amber-600/40 border border-amber-500/40 font-bold transition flex items-center space-x-1.5 shadow">
-                                    <span v-if="rebuildingVhost" class="animate-spin">⏳</span>
-                                    <span v-else>🛠️</span>
+                                <button type="button" @click="rebuildDomainVhost(selectedVhostDomain)" :disabled="rebuildingVhost" class="ui-btn ui-btn-soft-warning ui-btn-sm">
+                                    <span v-if="rebuildingVhost" class="inline-flex items-center"><i data-lucide="loader" class="w-3.5 h-3.5 animate-spin"></i></span>
+                                    <span v-else class="inline-flex items-center"><i data-lucide="wrench" class="w-3.5 h-3.5"></i></span>
                                     <span>{{ rebuildingVhost ? 'Đang tái tạo...' : 'Tái Tạo VirtualHost' }}</span>
                                 </button>
                             </div>
@@ -4339,73 +4344,62 @@
 
                         <!-- TAB 2: GENERAL -->
                         <div v-if="getDomainVhostTab(selectedVhostDomain?.id) === 'general'" class="space-y-4">
-                            <div class="p-4 rounded-xl bg-surface-subtle border border-default space-y-4">
-                                <div class="flex items-center justify-between border-b border-default pb-2">
-                                    <h4 class="font-bold text-white text-sm">Cấu Hình Chung (General Settings)</h4>
-                                    <span class="text-[11px] text-emerald-400">✏️ Cho phép chỉnh sửa trực tiếp</span>
-                                </div>
+                            <div class="ui-card p-4 space-y-4">
                                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                                     <div>
-                                        <label class="text-slate-400 text-[11px] block mb-1">Primary Domain (Tên miền chính):</label>
-                                        <input type="text" :value="selectedVhostDomain?.domain_name" readonly
-                                            class="w-full px-3 py-2 rounded-lg bg-slate-950/60 border border-slate-800 text-slate-400 font-mono text-xs cursor-not-allowed">
+                                        <label class="ui-label">Primary Domain (Tên miền chính)</label>
+                                        <input type="text" :value="selectedVhostDomain?.domain_name" readonly class="ui-input ui-input-sm font-mono opacity-75 cursor-not-allowed">
                                     </div>
                                     <div>
-                                        <label class="text-slate-400 text-[11px] block mb-1">Domain Aliases (Tên miền phụ/bí danh, phân cách bằng dấu phẩy):</label>
-                                        <input type="text" v-model="getDomainVhostSettings(selectedVhostDomain?.id).aliases" placeholder="www.domain.com, sub.domain.com"
-                                            class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 font-mono text-xs focus:border-emerald-500 focus:outline-none">
+                                        <label class="ui-label">Domain Aliases (phân cách bằng dấu phẩy)</label>
+                                        <input type="text" v-model="getDomainVhostSettings(selectedVhostDomain?.id).aliases" placeholder="www.domain.com, sub.domain.com" class="ui-input ui-input-sm font-mono">
                                     </div>
                                     <div>
-                                        <label class="text-slate-400 text-[11px] block mb-1">Administrator Email:</label>
-                                        <input type="email" v-model="getDomainVhostSettings(selectedVhostDomain?.id).adminEmail" placeholder="admin@domain.com"
-                                            class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 font-mono text-xs focus:border-emerald-500 focus:outline-none">
+                                        <label class="ui-label">Administrator Email</label>
+                                        <input type="email" v-model="getDomainVhostSettings(selectedVhostDomain?.id).adminEmail" placeholder="admin@domain.com" class="ui-input ui-input-sm font-mono">
                                     </div>
                                     <div>
-                                        <label class="text-slate-400 text-[11px] block mb-1">Index Files (Thứ tự file mặc định):</label>
-                                        <input type="text" v-model="getDomainVhostSettings(selectedVhostDomain?.id).indexFiles" placeholder="index.php, index.html, index.htm"
-                                            class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 font-mono text-xs focus:border-emerald-500 focus:outline-none">
+                                        <label class="ui-label">Index Files (Thứ tự file mặc định)</label>
+                                        <input type="text" v-model="getDomainVhostSettings(selectedVhostDomain?.id).indexFiles" placeholder="index.php, index.html, index.htm" class="ui-input ui-input-sm font-mono">
                                     </div>
                                     <div class="md:col-span-2">
-                                        <label class="text-slate-400 text-[11px] block mb-1">Client Max Body Size (Giới hạn dung lượng tải lên tối đa):</label>
+                                        <label class="ui-label">Client Max Body Size (Giới hạn dung lượng tải lên tối đa)</label>
                                         <div class="flex items-center gap-2">
-                                            <input type="text" v-model="getDomainVhostSettings(selectedVhostDomain?.id).clientMaxBodySize" placeholder="128M"
-                                                class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 font-mono text-xs focus:border-emerald-500 focus:outline-none">
+                                            <input type="text" v-model="getDomainVhostSettings(selectedVhostDomain?.id).clientMaxBodySize" placeholder="128M" class="ui-input ui-input-sm font-mono">
                                             <div class="flex gap-1 shrink-0">
-                                                <button type="button" @click="getDomainVhostSettings(selectedVhostDomain?.id).clientMaxBodySize = '64M'" class="px-2 py-1 bg-slate-800 hover:bg-slate-700 rounded text-[10px]">64M</button>
-                                                <button type="button" @click="getDomainVhostSettings(selectedVhostDomain?.id).clientMaxBodySize = '128M'" class="px-2 py-1 bg-slate-800 hover:bg-slate-700 rounded text-[10px]">128M</button>
-                                                <button type="button" @click="getDomainVhostSettings(selectedVhostDomain?.id).clientMaxBodySize = '256M'" class="px-2 py-1 bg-slate-800 hover:bg-slate-700 rounded text-[10px]">256M</button>
-                                                <button type="button" @click="getDomainVhostSettings(selectedVhostDomain?.id).clientMaxBodySize = '512M'" class="px-2 py-1 bg-slate-800 hover:bg-slate-700 rounded text-[10px]">512M</button>
-                                                <button type="button" @click="getDomainVhostSettings(selectedVhostDomain?.id).clientMaxBodySize = '1G'" class="px-2 py-1 bg-slate-800 hover:bg-slate-700 rounded text-[10px]">1G</button>
+                                                <button type="button" v-for="sz in ['64M', '128M', '256M', '512M', '1G']" :key="sz"
+                                                    @click="getDomainVhostSettings(selectedVhostDomain?.id).clientMaxBodySize = sz"
+                                                    :class="getDomainVhostSettings(selectedVhostDomain?.id).clientMaxBodySize === sz ? 'ui-btn-primary' : 'ui-btn-secondary'"
+                                                    class="ui-btn ui-btn-xs font-mono">{{ sz }}</button>
                                             </div>
                                         </div>
                                     </div>
                                 </div>
                                 <div class="pt-3 border-t border-default flex flex-wrap gap-4">
-                                    <label class="flex items-center space-x-2 cursor-pointer">
-                                        <input type="checkbox" v-model="getDomainVhostSettings(selectedVhostDomain?.id).enableGzip" class="rounded text-emerald-500 bg-slate-950 border-slate-700">
-                                        <span class="text-slate-300">Bật Gzip Compression (enableGzip 1)</span>
+                                    <label class="flex items-center gap-2 cursor-pointer">
+                                        <input type="checkbox" v-model="getDomainVhostSettings(selectedVhostDomain?.id).enableGzip" class="ui-checkbox">
+                                        <span class="text-sub">Bật Gzip Compression (enableGzip 1)</span>
                                     </label>
-                                    <label class="flex items-center space-x-2 cursor-pointer" :class="(selectedVhostDomain?.webserver === 'nginx' || primaryWebserver === 'nginx') ? 'opacity-60 cursor-not-allowed' : ''">
+                                    <label class="flex items-center gap-2 cursor-pointer" :class="(selectedVhostDomain?.webserver === 'nginx' || primaryWebserver === 'nginx') ? 'opacity-60 cursor-not-allowed' : ''">
                                         <input type="checkbox" v-model="getDomainVhostSettings(selectedVhostDomain?.id).enableBr"
                                             :disabled="selectedVhostDomain?.webserver === 'nginx' || primaryWebserver === 'nginx'"
-                                            class="rounded text-emerald-500 bg-slate-950 border-slate-700">
-                                        <span class="text-slate-300">
+                                            class="ui-checkbox">
+                                        <span class="text-sub">
                                             Bật Brotli Compression (enableBr 1)
                                             <span v-if="selectedVhostDomain?.webserver === 'nginx' || primaryWebserver === 'nginx'" class="text-[10px] text-amber-400 font-medium block">
                                                 (Chỉ hỗ trợ trên OpenLiteSpeed, Nginx cần module ngx_brotli)
                                             </span>
                                         </span>
                                     </label>
-                                    <label class="flex items-center space-x-2 cursor-pointer">
-                                        <input type="checkbox" v-model="getDomainVhostSettings(selectedVhostDomain?.id).autoFixPerms" class="rounded text-emerald-500 bg-slate-950 border-slate-700">
-                                        <span class="text-slate-300">Tự động chuẩn hóa phân quyền (0755 / 0644 / 0640)</span>
+                                    <label class="flex items-center gap-2 cursor-pointer">
+                                        <input type="checkbox" v-model="getDomainVhostSettings(selectedVhostDomain?.id).autoFixPerms" class="ui-checkbox">
+                                        <span class="text-sub">Tự động chuẩn hóa phân quyền (0755 / 0644 / 0640)</span>
                                     </label>
                                 </div>
                                 <div class="pt-3 border-t border-default flex justify-end">
-                                    <button @click="saveDomainVhostSettings(selectedVhostDomain)" :disabled="savingVhostConfig"
-                                        class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-600 font-bold text-white text-xs flex items-center space-x-1.5 shadow transition">
-                                        <span v-if="savingVhostConfig" class="animate-spin">⏳</span>
-                                        <span v-else>💾</span>
+                                    <button type="button" @click="saveDomainVhostSettings(selectedVhostDomain)" :disabled="savingVhostConfig" class="ui-btn ui-btn-primary ui-btn-sm">
+                                        <span v-if="savingVhostConfig" class="inline-flex items-center"><i data-lucide="loader" class="w-3.5 h-3.5 animate-spin"></i></span>
+                                        <span v-else class="inline-flex items-center"><i data-lucide="save" class="w-3.5 h-3.5"></i></span>
                                         <span>Lưu Thiết Lập General</span>
                                     </button>
                                 </div>
@@ -4414,25 +4408,21 @@
 
                         <!-- TAB 3: LOG -->
                         <div v-if="getDomainVhostTab(selectedVhostDomain?.id) === 'log'" class="space-y-4">
-                            <div class="p-4 rounded-xl bg-surface-subtle border border-default space-y-4">
-                                <div class="flex items-center justify-between border-b border-default pb-2">
-                                    <h4 class="font-bold text-white text-sm">Cấu Hình Nhật Ký (Virtual Host Logs)</h4>
-                                    <span class="text-[11px] text-emerald-400">✏️ Cho phép chỉnh sửa mức ghi log và lưu trữ</span>
-                                </div>
+                            <div class="ui-card p-4 space-y-4">
                                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                                     <div>
-                                        <label class="text-slate-400 text-[11px] block mb-1">Access Log File:</label>
+                                        <label class="ui-label">Access Log File</label>
                                         <input type="text" :value="'/home/' + selectedVhostDomain?.domain_name?.replace(/[^a-zA-Z0-9]/g, '')?.slice(0, 16) + '/domains/' + selectedVhostDomain?.domain_name + '/logs/access.log'" readonly
-                                            class="w-full px-3 py-2 rounded-lg bg-slate-950/60 border border-slate-800 text-slate-400 font-mono text-xs cursor-not-allowed">
+                                            class="ui-input ui-input-sm font-mono opacity-75 cursor-not-allowed">
                                     </div>
                                     <div>
-                                        <label class="text-slate-400 text-[11px] block mb-1">Error Log File:</label>
+                                        <label class="ui-label">Error Log File</label>
                                         <input type="text" :value="'/home/' + selectedVhostDomain?.domain_name?.replace(/[^a-zA-Z0-9]/g, '')?.slice(0, 16) + '/domains/' + selectedVhostDomain?.domain_name + '/logs/error.log'" readonly
-                                            class="w-full px-3 py-2 rounded-lg bg-slate-950/60 border border-slate-800 text-slate-400 font-mono text-xs cursor-not-allowed">
+                                            class="ui-input ui-input-sm font-mono opacity-75 cursor-not-allowed">
                                     </div>
                                     <div>
-                                        <label class="text-slate-400 text-[11px] block mb-1">Log Level:</label>
-                                        <select v-model="getDomainVhostSettings(selectedVhostDomain?.id).logLevel" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 font-mono text-xs focus:border-emerald-500 focus:outline-none">
+                                        <label class="ui-label">Log Level</label>
+                                        <select v-model="getDomainVhostSettings(selectedVhostDomain?.id).logLevel" class="ui-select ui-input-sm font-mono">
                                             <option value="DEBUG">DEBUG (Chi tiết nhất)</option>
                                             <option value="INFO">INFO (Thông tin chuẩn)</option>
                                             <option value="WARN">WARN (Cảnh báo)</option>
@@ -4440,18 +4430,17 @@
                                         </select>
                                     </div>
                                     <div>
-                                        <label class="text-slate-400 text-[11px] block mb-1">Rolling Size & Retention (Dung lượng cuộn & Số ngày lưu):</label>
-                                        <div class="flex space-x-2">
-                                            <input type="text" v-model="getDomainVhostSettings(selectedVhostDomain?.id).rollingSize" placeholder="10M" class="w-1/2 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 font-mono text-xs focus:border-emerald-500 focus:outline-none">
-                                            <input type="number" v-model="getDomainVhostSettings(selectedVhostDomain?.id).keepDays" placeholder="30" class="w-1/2 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 font-mono text-xs focus:border-emerald-500 focus:outline-none">
+                                        <label class="ui-label">Rolling Size &amp; Retention (Dung lượng cuộn &amp; Số ngày lưu)</label>
+                                        <div class="flex gap-2">
+                                            <input type="text" v-model="getDomainVhostSettings(selectedVhostDomain?.id).rollingSize" placeholder="10M" class="ui-input ui-input-sm font-mono w-1/2">
+                                            <input type="number" v-model="getDomainVhostSettings(selectedVhostDomain?.id).keepDays" placeholder="30" class="ui-input ui-input-sm font-mono w-1/2">
                                         </div>
                                     </div>
                                 </div>
                                 <div class="pt-3 border-t border-default flex justify-end">
-                                    <button @click="saveDomainVhostSettings(selectedVhostDomain)" :disabled="savingVhostConfig"
-                                        class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-600 font-bold text-white text-xs flex items-center space-x-1.5 shadow transition">
-                                        <span v-if="savingVhostConfig" class="animate-spin">⏳</span>
-                                        <span v-else>💾</span>
+                                    <button type="button" @click="saveDomainVhostSettings(selectedVhostDomain)" :disabled="savingVhostConfig" class="ui-btn ui-btn-primary ui-btn-sm">
+                                        <span v-if="savingVhostConfig" class="inline-flex items-center"><i data-lucide="loader" class="w-3.5 h-3.5 animate-spin"></i></span>
+                                        <span v-else class="inline-flex items-center"><i data-lucide="save" class="w-3.5 h-3.5"></i></span>
                                         <span>Lưu Thiết Lập Log</span>
                                     </button>
                                 </div>
@@ -4460,56 +4449,46 @@
 
                         <!-- TAB 4: SECURITY -->
                         <div v-if="getDomainVhostTab(selectedVhostDomain?.id) === 'security'" class="space-y-4">
-                            <div class="p-4 rounded-xl bg-surface-subtle border border-default space-y-4">
-                                <div class="flex items-center justify-between border-b border-default pb-2">
-                                    <h4 class="font-bold text-white text-sm flex items-center gap-2">
-                                        <span class="text-emerald-400">🛡️</span>
-                                        <span>Thiết Lập Bảo Mật & Hardening VHost</span>
-                                    </h4>
-                                    <span class="text-[11px] text-emerald-400">Bật/Tắt các lớp bảo vệ trực tiếp</span>
-                                </div>
-                                <div class="space-y-3">
-                                    <label class="flex items-center justify-between p-3 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer hover:border-slate-700 transition">
-                                        <div>
-                                            <span class="font-bold text-white block">HTTP Security Headers (OWASP Standards)</span>
-                                            <span class="text-[11px] text-slate-400">X-Frame-Options: SAMEORIGIN, X-Content-Type-Options: nosniff, X-XSS-Protection</span>
-                                        </div>
-                                        <input type="checkbox" v-model="getDomainVhostSettings(selectedVhostDomain?.id).secHeaders" class="w-5 h-5 rounded text-emerald-500 bg-slate-900 border-slate-700">
-                                    </label>
-                                    <label class="flex items-center justify-between p-3 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer hover:border-slate-700 transition">
-                                        <div>
-                                            <span class="font-bold text-white block">Bảo vệ file cấu hình WordPress wp-config.php</span>
-                                            <span class="text-[11px] text-slate-400">Chặn tuyệt đối truy cập HTTP từ bên ngoài và phân quyền nghiêm ngặt 0640</span>
-                                        </div>
-                                        <input type="checkbox" v-model="getDomainVhostSettings(selectedVhostDomain?.id).blockWpConfig" class="w-5 h-5 rounded text-emerald-500 bg-slate-900 border-slate-700">
-                                    </label>
-                                    <label class="flex items-center justify-between p-3 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer hover:border-slate-700 transition">
-                                        <div>
-                                            <span class="font-bold text-white block">Chặn chạy mã độc PHP trong thư mục Uploads & Cache</span>
-                                            <span class="text-[11px] text-slate-400">Ngăn chặn 100% webshell / backdoor upload thông qua form người dùng</span>
-                                        </div>
-                                        <input type="checkbox" v-model="getDomainVhostSettings(selectedVhostDomain?.id).blockUploadsPhp" class="w-5 h-5 rounded text-emerald-500 bg-slate-900 border-slate-700">
-                                    </label>
-                                    <label class="flex items-center justify-between p-3 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer hover:border-slate-700 transition">
-                                        <div>
-                                            <span class="font-bold text-white block">Chặn truy cập file ẩn và Repository (.git, .env, .sql, .bak)</span>
-                                            <span class="text-[11px] text-slate-400">Chống lộ thông tin cơ sở dữ liệu và mã nguồn ứng dụng</span>
-                                        </div>
-                                        <input type="checkbox" v-model="getDomainVhostSettings(selectedVhostDomain?.id).blockDotFiles" class="w-5 h-5 rounded text-emerald-500 bg-slate-900 border-slate-700">
-                                    </label>
-                                    <label class="flex items-center justify-between p-3 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer hover:border-slate-700 transition">
-                                        <div>
-                                            <span class="font-bold text-white block">Chặn XML-RPC (xmlrpc.php)</span>
-                                            <span class="text-[11px] text-slate-400">Chống tấn công dò mật khẩu Brute-force & DDoS WordPress</span>
-                                        </div>
-                                        <input type="checkbox" v-model="getDomainVhostSettings(selectedVhostDomain?.id).blockXmlrpc" class="w-5 h-5 rounded text-emerald-500 bg-slate-900 border-slate-700">
-                                    </label>
-                                </div>
+                            <div class="ui-card p-4 space-y-3">
+                                <label class="flex items-center justify-between p-3 rounded-[7px] bg-surface-subtle border border-default cursor-pointer hover:border-strong transition">
+                                    <div>
+                                        <span class="font-semibold text-main block">HTTP Security Headers (OWASP Standards)</span>
+                                        <span class="text-[11px] text-muted">X-Frame-Options: SAMEORIGIN, X-Content-Type-Options: nosniff, X-XSS-Protection</span>
+                                    </div>
+                                    <input type="checkbox" v-model="getDomainVhostSettings(selectedVhostDomain?.id).secHeaders" class="ui-checkbox shrink-0">
+                                </label>
+                                <label class="flex items-center justify-between p-3 rounded-[7px] bg-surface-subtle border border-default cursor-pointer hover:border-strong transition">
+                                    <div>
+                                        <span class="font-semibold text-main block">Bảo vệ file cấu hình WordPress wp-config.php</span>
+                                        <span class="text-[11px] text-muted">Chặn tuyệt đối truy cập HTTP từ bên ngoài và phân quyền nghiêm ngặt 0640</span>
+                                    </div>
+                                    <input type="checkbox" v-model="getDomainVhostSettings(selectedVhostDomain?.id).blockWpConfig" class="ui-checkbox shrink-0">
+                                </label>
+                                <label class="flex items-center justify-between p-3 rounded-[7px] bg-surface-subtle border border-default cursor-pointer hover:border-strong transition">
+                                    <div>
+                                        <span class="font-semibold text-main block">Chặn chạy mã độc PHP trong thư mục Uploads &amp; Cache</span>
+                                        <span class="text-[11px] text-muted">Ngăn chặn 100% webshell / backdoor upload thông qua form người dùng</span>
+                                    </div>
+                                    <input type="checkbox" v-model="getDomainVhostSettings(selectedVhostDomain?.id).blockUploadsPhp" class="ui-checkbox shrink-0">
+                                </label>
+                                <label class="flex items-center justify-between p-3 rounded-[7px] bg-surface-subtle border border-default cursor-pointer hover:border-strong transition">
+                                    <div>
+                                        <span class="font-semibold text-main block">Chặn truy cập file ẩn và Repository (.git, .env, .sql, .bak)</span>
+                                        <span class="text-[11px] text-muted">Chống lộ thông tin cơ sở dữ liệu và mã nguồn ứng dụng</span>
+                                    </div>
+                                    <input type="checkbox" v-model="getDomainVhostSettings(selectedVhostDomain?.id).blockDotFiles" class="ui-checkbox shrink-0">
+                                </label>
+                                <label class="flex items-center justify-between p-3 rounded-[7px] bg-surface-subtle border border-default cursor-pointer hover:border-strong transition">
+                                    <div>
+                                        <span class="font-semibold text-main block">Chặn XML-RPC (xmlrpc.php)</span>
+                                        <span class="text-[11px] text-muted">Chống tấn công dò mật khẩu Brute-force &amp; DDoS WordPress</span>
+                                    </div>
+                                    <input type="checkbox" v-model="getDomainVhostSettings(selectedVhostDomain?.id).blockXmlrpc" class="ui-checkbox shrink-0">
+                                </label>
                                 <div class="pt-3 border-t border-default flex justify-end">
-                                    <button @click="saveDomainVhostSettings(selectedVhostDomain)" :disabled="savingVhostConfig"
-                                        class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-600 font-bold text-white text-xs flex items-center space-x-1.5 shadow transition">
-                                        <span v-if="savingVhostConfig" class="animate-spin">⏳</span>
-                                        <span v-else>💾</span>
+                                    <button type="button" @click="saveDomainVhostSettings(selectedVhostDomain)" :disabled="savingVhostConfig" class="ui-btn ui-btn-primary ui-btn-sm">
+                                        <span v-if="savingVhostConfig" class="inline-flex items-center"><i data-lucide="loader" class="w-3.5 h-3.5 animate-spin"></i></span>
+                                        <span v-else class="inline-flex items-center"><i data-lucide="save" class="w-3.5 h-3.5"></i></span>
                                         <span>Lưu Thiết Lập Security</span>
                                     </button>
                                 </div>
@@ -4518,50 +4497,28 @@
 
                         <!-- TAB 5: REWRITE -->
                         <div v-if="getDomainVhostTab(selectedVhostDomain?.id) === 'rewrite'" class="space-y-4">
-                            <div class="p-4 rounded-xl bg-surface-subtle border border-default space-y-4">
-                                <div class="flex items-center justify-between border-b border-default pb-2">
-                                    <div>
-                                        <h4 class="font-bold text-white text-sm">Rewrite Rules & Hardening</h4>
-                                        <p class="text-[11px] text-slate-400 mt-0.5">Quy tắc định tuyến và chặn lọc URL cho website này.</p>
+                            <div class="ui-card p-4 space-y-4">
+                                <div class="ui-toolbar">
+                                    <div class="flex flex-wrap items-center gap-1.5">
+                                        <span class="text-[11px] text-muted font-medium mr-1">Mẫu định tuyến:</span>
+                                        <button type="button" @click="applyVhostRewritePreset('wordpress')" class="ui-btn ui-btn-secondary ui-btn-xs">WordPress</button>
+                                        <button type="button" @click="applyVhostRewritePreset('laravel')" class="ui-btn ui-btn-secondary ui-btn-xs">Laravel</button>
+                                        <button type="button" @click="applyVhostRewritePreset('spa')" class="ui-btn ui-btn-secondary ui-btn-xs">Vue / React SPA</button>
+                                        <button type="button" @click="applyVhostRewritePreset('force_https')" class="ui-btn ui-btn-secondary ui-btn-xs">Bắt buộc HTTPS</button>
+                                        <button type="button" @click="applyVhostRewritePreset('force_non_www')" class="ui-btn ui-btn-secondary ui-btn-xs">Non-WWW</button>
                                     </div>
-                                    <span class="text-[10px] px-2 py-0.5 rounded font-mono font-bold"
-                                        :class="(getDomainVhostSettings(selectedVhostDomain?.id).webserver || selectedVhostDomain?.webserver) === 'ols' ? 'bg-amber-500/20 text-amber-400' : 'bg-emerald-500/20 text-emerald-400'">
-                                        {{ (getDomainVhostSettings(selectedVhostDomain?.id).webserver || selectedVhostDomain?.webserver) === 'ols' ? 'autoLoadHtaccess 1 (OLS/Apache Syntax)' : 'try_files / Directives (Nginx Syntax)' }}
+                                    <span class="ui-badge font-mono"
+                                        :class="(getDomainVhostSettings(selectedVhostDomain?.id).webserver || selectedVhostDomain?.webserver) === 'ols' ? 'ui-badge-warning' : 'ui-badge-success'">
+                                        {{ (getDomainVhostSettings(selectedVhostDomain?.id).webserver || selectedVhostDomain?.webserver) === 'ols' ? 'OLS / Apache Syntax' : 'Nginx Syntax' }}
                                     </span>
                                 </div>
 
-                                <!-- Presets Toolbar -->
-                                <div class="flex flex-wrap items-center gap-1.5 p-2 rounded-xl bg-slate-950/80 border border-slate-800">
-                                    <span class="text-[11px] text-slate-400 font-medium mr-1">Mẫu định tuyến sẵn:</span>
-                                    <button type="button" @click="applyVhostRewritePreset('wordpress')"
-                                        class="px-2.5 py-1 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/30 text-[10px] font-semibold transition">
-                                        WordPress
-                                    </button>
-                                    <button type="button" @click="applyVhostRewritePreset('laravel')"
-                                        class="px-2.5 py-1 rounded-lg bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/30 text-[10px] font-semibold transition">
-                                        Laravel
-                                    </button>
-                                    <button type="button" @click="applyVhostRewritePreset('spa')"
-                                        class="px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 text-[10px] font-semibold transition">
-                                        Vue / React SPA
-                                    </button>
-                                    <button type="button" @click="applyVhostRewritePreset('force_https')"
-                                        class="px-2.5 py-1 rounded-lg bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/30 text-[10px] font-semibold transition">
-                                        Bắt buộc HTTPS
-                                    </button>
-                                    <button type="button" @click="applyVhostRewritePreset('force_non_www')"
-                                        class="px-2.5 py-1 rounded-lg bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 border border-purple-500/30 text-[10px] font-semibold transition">
-                                        Bỏ www (Non-WWW)
-                                    </button>
-                                </div>
-
                                 <textarea v-model="getDomainVhostSettings(selectedVhostDomain?.id).rewriteRules"
-                                    class="w-full p-3 rounded-xl bg-slate-950 border border-slate-700 text-slate-200 font-mono text-[11px] h-52 custom-scrollbar resize-y leading-relaxed focus:border-emerald-500 focus:outline-none"></textarea>
-                                <div class="pt-3 border-t border-default flex justify-end">
-                                    <button @click="saveDomainVhostSettings(selectedVhostDomain)" :disabled="savingVhostConfig"
-                                        class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-600 font-bold text-white text-xs flex items-center space-x-1.5 shadow transition">
-                                        <span v-if="savingVhostConfig" class="animate-spin">⏳</span>
-                                        <span v-else>💾</span>
+                                    class="w-full p-3 rounded-[7px] bg-[#0a0f1a] border border-default text-slate-200 font-mono text-[11px] h-56 custom-scrollbar resize-y leading-relaxed focus:border-primary focus:outline-none"></textarea>
+                                <div class="pt-2 border-t border-default flex justify-end">
+                                    <button type="button" @click="saveDomainVhostSettings(selectedVhostDomain)" :disabled="savingVhostConfig" class="ui-btn ui-btn-primary ui-btn-sm">
+                                        <span v-if="savingVhostConfig" class="inline-flex items-center"><i data-lucide="loader" class="w-3.5 h-3.5 animate-spin"></i></span>
+                                        <span v-else class="inline-flex items-center"><i data-lucide="save" class="w-3.5 h-3.5"></i></span>
                                         <span>Lưu Quy Tắc Rewrite</span>
                                     </button>
                                 </div>
@@ -4570,68 +4527,54 @@
 
                         <!-- TAB 6: SSL -->
                         <div v-if="getDomainVhostTab(selectedVhostDomain?.id) === 'ssl'" class="space-y-4">
-                            <div class="p-4 rounded-xl bg-surface-subtle border border-default space-y-3">
-                                <h4 class="font-bold text-white text-sm flex items-center gap-2">
-                                    <span>🔒</span>
-                                    <span>SSL / TLS Certificate Configuration</span>
-                                </h4>
+                            <div class="ui-card p-4 space-y-3">
                                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                                     <div>
-                                        <span class="text-slate-400 text-[11px]">Chứng chỉ SSL (Certificate):</span>
-                                        <span class="font-mono text-cyan-300 block mt-0.5 truncate">{{ '/home/' + selectedVhostDomain?.domain_name?.replace(/[^a-zA-Z0-9]/g, '')?.slice(0, 16) + '/ssl/fullchain.pem' }}</span>
+                                        <span class="ui-label">Chứng chỉ SSL (Certificate)</span>
+                                        <span class="font-mono text-primary block truncate">{{ '/home/' + selectedVhostDomain?.domain_name?.replace(/[^a-zA-Z0-9]/g, '')?.slice(0, 16) + '/ssl/fullchain.pem' }}</span>
                                     </div>
                                     <div>
-                                        <span class="text-slate-400 text-[11px]">Khóa riêng tư (Private Key):</span>
-                                        <span class="font-mono text-cyan-300 block mt-0.5 truncate">{{ '/home/' + selectedVhostDomain?.domain_name?.replace(/[^a-zA-Z0-9]/g, '')?.slice(0, 16) + '/ssl/privkey.pem' }}</span>
+                                        <span class="ui-label">Khóa riêng tư (Private Key)</span>
+                                        <span class="font-mono text-primary block truncate">{{ '/home/' + selectedVhostDomain?.domain_name?.replace(/[^a-zA-Z0-9]/g, '')?.slice(0, 16) + '/ssl/privkey.pem' }}</span>
                                     </div>
                                 </div>
-                                <div class="pt-3 border-t border-default flex items-center justify-between">
-                                    <span class="text-[11px] text-slate-400">Giao thức bảo mật: TLSv1.2, TLSv1.3</span>
-                                    <button type="button" @click="installSSL(selectedVhostDomain)"
-                                        class="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 font-bold text-white text-xs transition shadow">
-                                        🔒 Cấp Phát Let's Encrypt SSL
+                                <div class="pt-3 border-t border-default flex items-center justify-between gap-2">
+                                    <span class="text-[11px] text-muted">Giao thức bảo mật: TLSv1.2, TLSv1.3</span>
+                                    <button type="button" @click="installSSL(selectedVhostDomain)" class="ui-btn ui-btn-primary ui-btn-sm">
+                                        <i data-lucide="lock" class="w-3.5 h-3.5"></i>
+                                        <span>Cấp Phát Let's Encrypt SSL</span>
                                     </button>
                                 </div>
                             </div>
 
                             <!-- Per-VHost HSTS, HTTP/2 & HTTP/3 Settings -->
-                            <div class="p-4 rounded-xl bg-surface-subtle border border-default space-y-3">
-                                <div class="flex items-center justify-between border-b border-default pb-2">
-                                    <h4 class="font-bold text-white text-sm flex items-center gap-2">
-                                        <span>⚡</span>
-                                        <span>Giao Thức & Bảo Mật HTTPS (Riêng cho Domain này)</span>
-                                    </h4>
-                                    <span class="text-[11px] text-emerald-400">Áp dụng trực tiếp vào VHost</span>
-                                </div>
-                                <div class="space-y-2.5">
-                                    <label class="flex items-center justify-between p-3 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer hover:border-slate-700 transition">
-                                        <div>
-                                            <span class="font-bold text-white block">Kích hoạt HSTS (Strict-Transport-Security)</span>
-                                            <span class="text-[11px] text-slate-400">Ép trình duyệt luôn kết nối qua HTTPS trong 1 năm (max-age=31536000; includeSubDomains)</span>
-                                        </div>
-                                        <input type="checkbox" v-model="getDomainVhostSettings(selectedVhostDomain?.id).enableHsts" class="w-5 h-5 rounded text-blue-600 bg-slate-900 border-slate-700">
-                                    </label>
-                                    <label class="flex items-center justify-between p-3 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer hover:border-slate-700 transition">
-                                        <div>
-                                            <span class="font-bold text-white block">Kích hoạt HTTP/2 (http2 on)</span>
-                                            <span class="text-[11px] text-slate-400">Ghép kênh nhiều request song song trên 1 kết nối TCP</span>
-                                        </div>
-                                        <input type="checkbox" v-model="getDomainVhostSettings(selectedVhostDomain?.id).http2Enabled" class="w-5 h-5 rounded text-blue-600 bg-slate-900 border-slate-700">
-                                    </label>
-                                    <label class="flex items-center justify-between p-3 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer hover:border-slate-700 transition">
-                                        <div>
-                                            <span class="font-bold text-white block">Kích hoạt HTTP/3 (QUIC UDP 443)</span>
-                                            <span class="text-[11px] text-slate-400">Truyền tải tốc độ cao qua QUIC, giảm độ trễ handshake và chống nghẽn gói tin</span>
-                                        </div>
-                                        <input type="checkbox" v-model="getDomainVhostSettings(selectedVhostDomain?.id).http3Enabled" class="w-5 h-5 rounded text-blue-600 bg-slate-900 border-slate-700">
-                                    </label>
-                                </div>
+                            <div class="ui-card p-4 space-y-2.5">
+                                <label class="flex items-center justify-between p-3 rounded-[7px] bg-surface-subtle border border-default cursor-pointer hover:border-strong transition">
+                                    <div>
+                                        <span class="font-semibold text-main block">Kích hoạt HSTS (Strict-Transport-Security)</span>
+                                        <span class="text-[11px] text-muted">Ép trình duyệt luôn kết nối qua HTTPS trong 1 năm (max-age=31536000; includeSubDomains)</span>
+                                    </div>
+                                    <input type="checkbox" v-model="getDomainVhostSettings(selectedVhostDomain?.id).enableHsts" class="ui-checkbox shrink-0">
+                                </label>
+                                <label class="flex items-center justify-between p-3 rounded-[7px] bg-surface-subtle border border-default cursor-pointer hover:border-strong transition">
+                                    <div>
+                                        <span class="font-semibold text-main block">Kích hoạt HTTP/2 (http2 on)</span>
+                                        <span class="text-[11px] text-muted">Ghép kênh nhiều request song song trên 1 kết nối TCP</span>
+                                    </div>
+                                    <input type="checkbox" v-model="getDomainVhostSettings(selectedVhostDomain?.id).http2Enabled" class="ui-checkbox shrink-0">
+                                </label>
+                                <label class="flex items-center justify-between p-3 rounded-[7px] bg-surface-subtle border border-default cursor-pointer hover:border-strong transition">
+                                    <div>
+                                        <span class="font-semibold text-main block">Kích hoạt HTTP/3 (QUIC UDP 443)</span>
+                                        <span class="text-[11px] text-muted">Truyền tải tốc độ cao qua QUIC, giảm độ trễ handshake và chống nghẽn gói tin</span>
+                                    </div>
+                                    <input type="checkbox" v-model="getDomainVhostSettings(selectedVhostDomain?.id).http3Enabled" class="ui-checkbox shrink-0">
+                                </label>
                                 <div class="pt-3 border-t border-default flex justify-end">
-                                    <button type="button" @click="saveDomainVhostSettings(selectedVhostDomain)" :disabled="savingVhostConfig"
-                                        class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 font-bold text-white text-xs flex items-center space-x-1.5 shadow transition">
-                                        <span v-if="savingVhostConfig" class="animate-spin">⏳</span>
-                                        <span v-else>💾</span>
-                                        <span>Lưu Thiết Lập SSL & Giao Thức</span>
+                                    <button type="button" @click="saveDomainVhostSettings(selectedVhostDomain)" :disabled="savingVhostConfig" class="ui-btn ui-btn-primary ui-btn-sm">
+                                        <span v-if="savingVhostConfig" class="inline-flex items-center"><i data-lucide="loader" class="w-3.5 h-3.5 animate-spin"></i></span>
+                                        <span v-else class="inline-flex items-center"><i data-lucide="save" class="w-3.5 h-3.5"></i></span>
+                                        <span>Lưu Thiết Lập SSL &amp; Giao Thức</span>
                                     </button>
                                 </div>
                             </div>
@@ -4639,30 +4582,33 @@
 
                         <!-- TAB 7: RAW CONFIG -->
                         <div v-if="getDomainVhostTab(selectedVhostDomain?.id) === 'raw_config'" class="flex-1 flex flex-col space-y-3 min-h-[420px]">
-                            <div class="flex items-center justify-between">
-                                <span class="text-slate-400 font-mono text-[11px] truncate max-w-md">
-                                    📁 {{ domainVhostConfigPath }}
+                            <div class="flex items-center justify-between gap-2 flex-wrap">
+                                <span class="text-sub font-mono text-[11px] truncate max-w-md inline-flex items-center gap-1.5">
+                                    <i data-lucide="folder" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
+                                    <span class="truncate">{{ domainVhostConfigPath }}</span>
                                 </span>
-                                <div class="flex items-center space-x-2">
-                                    <button @click="fetchDomainVhostConfig(selectedVhostDomain)" class="text-cyan-400 hover:underline text-[11px]">
-                                        Tải lại nội dung
+                                <div class="flex items-center gap-2">
+                                    <button type="button" @click="fetchDomainVhostConfig(selectedVhostDomain)" class="ui-btn ui-btn-outline ui-btn-xs">
+                                        <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                                        <span>Tải lại</span>
                                     </button>
-                                    <button @click="rebuildDomainVhost(selectedVhostDomain)" :disabled="rebuildingVhost"
-                                        class="px-2.5 py-1 rounded-lg bg-amber-600/20 text-amber-300 border border-amber-600/40 text-[11px] font-semibold hover:bg-amber-600/30 transition shadow">
-                                        {{ rebuildingVhost ? 'Đang tạo...' : 'Tái Tạo Từ Template' }}
+                                    <button type="button" @click="rebuildDomainVhost(selectedVhostDomain)" :disabled="rebuildingVhost" class="ui-btn ui-btn-soft-warning ui-btn-xs">
+                                        <span v-if="rebuildingVhost" class="inline-flex items-center"><i data-lucide="loader" class="w-3.5 h-3.5 animate-spin"></i></span>
+                                        <span v-else class="inline-flex items-center"><i data-lucide="wrench" class="w-3.5 h-3.5"></i></span>
+                                        <span>{{ rebuildingVhost ? 'Đang tạo...' : 'Tái Tạo Từ Template' }}</span>
                                     </button>
                                 </div>
                             </div>
                             <textarea v-model="domainVhostConfigContent"
-                                class="flex-1 w-full p-3 rounded-xl bg-slate-950 border border-slate-800 text-slate-200 font-mono text-xs focus:outline-none focus:border-cyan-500 resize-none h-96 custom-scrollbar leading-relaxed">
+                                class="flex-1 w-full p-3 rounded-[7px] bg-[#0a0f1a] border border-default text-slate-200 font-mono text-xs focus:outline-none focus:border-primary resize-none h-96 custom-scrollbar leading-relaxed">
                             </textarea>
-                            <div class="flex justify-between items-center pt-1">
-                                <span class="text-[10px] text-slate-500 italic">
-                                    💡 Sau khi lưu, webserver sẽ tự động reload để áp dụng cấu hình VirtualHost mới.
+                            <div class="flex justify-between items-center pt-1 gap-2">
+                                <span class="text-[11px] text-muted">
+                                    Sau khi lưu, webserver sẽ tự động reload để áp dụng cấu hình VirtualHost mới.
                                 </span>
-                                <button @click="saveDomainVhostConfig(selectedVhostDomain)" :disabled="savingVhostConfig"
-                                    class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-600 font-bold text-white shadow-lg shadow-emerald-500/20 flex items-center space-x-1.5">
-                                    <span v-if="savingVhostConfig" class="animate-spin">⏳</span>
+                                <button type="button" @click="saveDomainVhostConfig(selectedVhostDomain)" :disabled="savingVhostConfig" class="ui-btn ui-btn-primary ui-btn-sm">
+                                    <span v-if="savingVhostConfig" class="inline-flex items-center"><i data-lucide="loader" class="w-3.5 h-3.5 animate-spin"></i></span>
+                                    <span v-else class="inline-flex items-center"><i data-lucide="save" class="w-3.5 h-3.5"></i></span>
                                     <span>{{ savingVhostConfig ? 'Đang lưu...' : 'Lưu Cấu Hình VirtualHost' }}</span>
                                 </button>
                             </div>

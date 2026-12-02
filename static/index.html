@@ -82,7 +82,7 @@
     </script>
     <!-- Design Tokens & Core Component Styles -->
     <link rel="stylesheet" href="/static/css/tokens.css?v=0.13.1">
-    <link rel="stylesheet" href="/static/css/components.css?v=0.13.1">
+    <link rel="stylesheet" href="/static/css/components.css?v=0.14.1">
     <!-- Vue 3 CDN (Chạy trực tiếp không cần build npm) -->
     <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
     <!-- Lucide Icons -->
@@ -1242,6 +1242,99 @@
                     }
                 };
 
+                const appUpdatePolicy = ref({
+                    auto_check: false,
+                    auto_update_2am: false,
+                    last_checked_at: '',
+                    current_version: '',
+                    latest_version: '',
+                    has_update: false
+                });
+                const checkingAppUpdate = ref(false);
+                const savingAppUpdatePolicy = ref(false);
+
+                const fetchAppUpdatePolicy = async (appId) => {
+                    const id = appId || selectedSettingApp.value?.id;
+                    if (!id) return;
+                    try {
+                        const res = await fetch(`/api/v1/apps/${encodeURIComponent(id)}/update-policy`, {
+                            headers: { 'Authorization': `Bearer ${token.value}` }
+                        });
+                        if (res.ok) {
+                            const data = await res.json();
+                            appUpdatePolicy.value = {
+                                auto_check: !!data.auto_check,
+                                auto_update_2am: !!data.auto_update_2am,
+                                last_checked_at: data.last_checked_at || '',
+                                current_version: data.current_version || selectedSettingApp.value?.exact_version || selectedSettingApp.value?.default_version || '',
+                                latest_version: data.latest_version || '',
+                                has_update: !!data.has_update
+                            };
+                        }
+                    } catch (e) {}
+                };
+
+                const handleManualCheckAppUpdate = async (app) => {
+                    const target = app || selectedSettingApp.value;
+                    if (!target || !target.id) return;
+                    checkingAppUpdate.value = true;
+                    try {
+                        const res = await fetch(`/api/v1/apps/${encodeURIComponent(target.id)}/check-update`, {
+                            headers: { 'Authorization': `Bearer ${token.value}` }
+                        });
+                        const data = await res.json();
+                        if (res.ok) {
+                            appUpdatePolicy.value = {
+                                ...appUpdatePolicy.value,
+                                current_version: data.current_version || appUpdatePolicy.value.current_version,
+                                latest_version: data.latest_version || data.current_version || '',
+                                has_update: !!data.has_update,
+                                last_checked_at: data.last_checked_at || new Date().toISOString().slice(0, 19).replace('T', ' ')
+                            };
+                            if (data.has_update) {
+                                uiToast(`Có bản cập nhật mới: ${data.latest_version}`, 'info');
+                            } else {
+                                uiToast(`${target.name} đang ở phiên bản mới nhất (${data.current_version}).`, 'success');
+                            }
+                        } else {
+                            showAlert('Lỗi: ' + (data.detail || 'Không thể kiểm tra cập nhật'));
+                        }
+                    } catch (e) {
+                        showAlert('Lỗi kết nối: ' + e.message);
+                    } finally {
+                        checkingAppUpdate.value = false;
+                    }
+                };
+
+                const saveAppUpdatePolicy = async (appId) => {
+                    const id = appId || selectedSettingApp.value?.id;
+                    if (!id) return;
+                    savingAppUpdatePolicy.value = true;
+                    try {
+                        const res = await fetch(`/api/v1/apps/${encodeURIComponent(id)}/update-policy`, {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Authorization': `Bearer ${token.value}`
+                            },
+                            body: JSON.stringify({
+                                auto_check: !!appUpdatePolicy.value.auto_check,
+                                auto_update_2am: !!appUpdatePolicy.value.auto_update_2am
+                            })
+                        });
+                        const data = await res.json();
+                        if (res.ok) {
+                            uiToast(data.message || 'Đã lưu cấu hình tự động cập nhật.', 'success');
+                        } else {
+                            showAlert('Lỗi: ' + (data.detail || 'Không thể lưu cấu hình'));
+                        }
+                    } catch (e) {
+                        showAlert('Lỗi kết nối: ' + e.message);
+                    } finally {
+                        savingAppUpdatePolicy.value = false;
+                    }
+                };
+
                 const appLoadStatus = ref(null);
                 const loadingServiceStatus = ref(false);
                 const fetchAppLoadStatus = async (appId) => {
@@ -1959,6 +2052,7 @@ geo $limit_rate {
                     loadAppConfig(app.id);
                     fetchAppLogFiles(app.id);
                     fetchAppLoadStatus(app.id);
+                    fetchAppUpdatePolicy(app.id);
                     if (['ols', 'nginx'].includes(app.id)) {
                         wsServerTab.value = 'general';
                         fetchWsServerSettings(app.id);
@@ -1972,13 +2066,13 @@ geo $limit_rate {
                     }
                 };
 
-                watch([showAppSettingModal, appSettingTab, wsServerTab, showAlarmSettingModal], () => {
+                watch([showAppSettingModal, appSettingTab, wsServerTab, showAlarmSettingModal, showDomainVhostModal, activeDomainVhostTabs], () => {
                     nextTick(() => {
                         if (window.lucide && typeof window.lucide.createIcons === 'function') {
                             window.lucide.createIcons({ attrs: { 'stroke-width': 1.75 } });
                         }
                     });
-                });
+                }, { deep: true });
 
                 const loadAppConfig = async (appId, fileType = 'main') => {
                     appConfigContent.value = '# Đang tải file cấu hình...';
@@ -14958,6 +15052,7 @@ if ($host ~* ^www\\.(.*)$) {
                     appAlertOnStop, toggleAlertOnStop, appServiceLogs, appLogPath, loadingServiceLogs, fetchAppLogs,
                     appLogFiles, appLogTotalMb, selectedAppLogFile, appLogData, appLogLinesLimit, appLogKeyword, appLogLevel,
                     loadingAppLogFiles, loadingAppLogContent, fetchAppLogFiles, fetchAppLogContent, clearSelectedAppLog,
+                    appUpdatePolicy, checkingAppUpdate, savingAppUpdatePolicy, fetchAppUpdatePolicy, handleManualCheckAppUpdate, saveAppUpdatePolicy,
                     appLoadStatus, loadingServiceStatus, fetchAppLoadStatus, showAlarmSettingModal,
                     truncateText, showInstallModal, selectedAppToInstall, selectedInstallVersion, openInstallAppModal, confirmInstallApp,
                     isUserIsolatedApp, getUserAppPools, navigateToWebsiteFpm, restartAllUserAppPools,

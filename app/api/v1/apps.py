@@ -1019,67 +1019,243 @@ class AutorestartRequest(BaseModel):
     app_id: str
     enabled: bool
 
-@router.get("/{app_id}/check-update")
-async def check_app_update(app_id: str, current_user: dict = Depends(get_current_user)):
-    """Kiểm tra phiên bản mới từ kho lưu trữ repo chính thức (Remi / Ondřej PPA)"""
+APP_UPDATE_POLICY_FILE = (
+    f"{WPC_BASE}/config/app_update_policies.json"
+    if os.name != "nt"
+    else os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../tmp/app_update_policies.json"))
+)
+APP_UPDATE_CRON_FILE = "/etc/cron.d/presspanel-app-updates"
+
+APP_PACKAGE_CANDIDATES = {
+    "ols": ["openlitespeed"],
+    "nginx": ["nginx", "openresty"],
+    "apache": ["apache2", "httpd"],
+    "caddy": ["caddy"],
+    "mysql": ["mariadb-server", "mysql-server"],
+    "redis": ["valkey", "redis-server"],
+    "pgsql": ["postgresql"],
+    "fail2ban": ["fail2ban"],
+    "certbot": ["certbot"],
+    "pure-ftpd": ["pure-ftpd"],
+    "rclone": ["rclone"],
+}
+
+
+def _load_app_update_policies() -> Dict[str, Any]:
+    import json
+    try:
+        if os.path.isfile(APP_UPDATE_POLICY_FILE):
+            with open(APP_UPDATE_POLICY_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                if isinstance(data, dict):
+                    return data
+    except Exception:
+        pass
+    return {}
+
+
+def _save_app_update_policies(data: Dict[str, Any]) -> None:
+    import json
+    parent = os.path.dirname(APP_UPDATE_POLICY_FILE)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    with open(APP_UPDATE_POLICY_FILE, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+
+
+def _sync_app_update_cron(policies: Dict[str, Any]) -> None:
+    if os.name == "nt":
+        return
+    any_enabled = any(
+        isinstance(v, dict) and (v.get("auto_check") or v.get("auto_update_2am"))
+        for v in policies.values()
+    )
+    if any_enabled:
+        cron_line = (
+            "# PressPanel App Version Manager (auto-check / 2:00 AM auto-update)\n"
+            "0 2 * * * root /opt/presspanel/venv/bin/python /opt/presspanel/scripts/app_auto_update.py "
+            ">> /var/log/presspanel-app-updates.log 2>&1\n"
+        )
+        try:
+            subprocess.run(
+                ["sudo", "-n", "tee", APP_UPDATE_CRON_FILE],
+                input=cron_line,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=4,
+            )
+            subprocess.run(
+                ["sudo", "-n", "chmod", "644", APP_UPDATE_CRON_FILE],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=3,
+            )
+        except Exception as e:
+            logger.warning(f"Không thể ghi cron file {APP_UPDATE_CRON_FILE}: {e}")
+    else:
+        try:
+            subprocess.run(
+                ["sudo", "-n", "rm", "-f", APP_UPDATE_CRON_FILE],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=3,
+            )
+        except Exception:
+            pass
+
+
+class AppUpdatePolicyRequest(BaseModel):
+    auto_check: bool = False
+    auto_update_2am: bool = False
+
+
+@router.get("/{app_id}/update-policy")
+async def get_app_update_policy(app_id: str, current_user: dict = Depends(get_current_user)):
+    """Lấy chính sách kiểm tra & tự động cập nhật của ứng dụng"""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Chỉ Admin mới có quyền xem cấu hình cập nhật.")
     app = next((a for a in SUPPORTED_APPS if a["id"] == app_id), None)
     if not app:
         raise HTTPException(status_code=404, detail="Ứng dụng không tồn tại trong danh mục")
 
-    if app.get("category") == "php":
-        ver = app.get("default_version", "8.2")
-        script_path = f"{WPC_BASE}/scripts/apps/php.sh"
-        if os.name != "nt" and os.path.exists(script_path):
-            try:
-                proc = subprocess.run(
-                    ["sudo", "bash", script_path, "check-update", ver],
-                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=20
-                )
-                output = proc.stdout
-                for line in output.splitlines():
-                    if line.startswith("CHECK_RESULT_JSON:"):
-                        import json
-                        raw_json = line.replace("CHECK_RESULT_JSON:", "").strip()
-                        data = json.loads(raw_json)
-                        return {
-                            "status": "ok",
-                            "app_id": app_id,
-                            "app_name": app["name"],
-                            **data
-                        }
-            except Exception as e:
-                return {
-                    "status": "ok",
-                    "app_id": app_id,
-                    "app_name": app["name"],
-                    "has_update": False,
-                    "current_version": ver,
-                    "latest_version": ver,
-                    "repo": "Remi / Ondřej PPA",
-                    "error": str(e)
-                }
+    policies = _load_app_update_policies()
+    entry = policies.get(app_id, {}) if isinstance(policies.get(app_id), dict) else {}
+    return {
+        "status": "ok",
+        "app_id": app_id,
+        "auto_check": bool(entry.get("auto_check", False)),
+        "auto_update_2am": bool(entry.get("auto_update_2am", False)),
+        "last_checked_at": entry.get("last_checked_at", ""),
+        "current_version": entry.get("current_version", ""),
+        "latest_version": entry.get("latest_version", ""),
+        "has_update": bool(entry.get("has_update", False)),
+    }
 
-        # Fallback simulation cho môi trường Dev / NT
-        return {
-            "status": "ok",
-            "app_id": app_id,
-            "app_name": app["name"],
-            "has_update": False,
-            "current_version": f"{ver}.28",
-            "latest_version": f"{ver}.28",
-            "repo": "Remi / Ondřej PPA",
-            "message": "Hệ thống đang sử dụng phiên bản mới nhất từ kho repo."
-        }
+
+@router.post("/{app_id}/update-policy")
+async def save_app_update_policy(
+    app_id: str,
+    req: AppUpdatePolicyRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    """Lưu cấu hình Tự động check update & Tự động update mỗi 2h sáng"""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Chỉ Admin mới có quyền cấu hình tự động cập nhật.")
+    app = next((a for a in SUPPORTED_APPS if a["id"] == app_id), None)
+    if not app:
+        raise HTTPException(status_code=404, detail="Ứng dụng không tồn tại trong danh mục")
+
+    policies = _load_app_update_policies()
+    entry = policies.get(app_id, {}) if isinstance(policies.get(app_id), dict) else {}
+    entry["auto_check"] = bool(req.auto_check)
+    entry["auto_update_2am"] = bool(req.auto_update_2am)
+    policies[app_id] = entry
+    _save_app_update_policies(policies)
+    _sync_app_update_cron(policies)
 
     return {
+        "status": "ok",
+        "app_id": app_id,
+        "auto_check": entry["auto_check"],
+        "auto_update_2am": entry["auto_update_2am"],
+        "last_checked_at": entry.get("last_checked_at", ""),
+        "current_version": entry.get("current_version", ""),
+        "latest_version": entry.get("latest_version", ""),
+        "has_update": bool(entry.get("has_update", False)),
+        "message": "Đã lưu cấu hình tự động cập nhật.",
+    }
+
+
+@router.get("/{app_id}/check-update")
+async def check_app_update(app_id: str, current_user: dict = Depends(get_current_user)):
+    """Kiểm tra phiên bản mới từ kho lưu trữ repo chính thức"""
+    import datetime
+    app = next((a for a in SUPPORTED_APPS if a["id"] == app_id), None)
+    if not app:
+        raise HTTPException(status_code=404, detail="Ứng dụng không tồn tại trong danh mục")
+
+    now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    result: Dict[str, Any] = {
         "status": "ok",
         "app_id": app_id,
         "app_name": app["name"],
         "has_update": False,
         "current_version": app.get("default_version", "latest"),
         "latest_version": app.get("default_version", "latest"),
-        "repo": "Standard System Repo"
+        "repo": "Standard System Repo",
+        "last_checked_at": now_str,
     }
+
+    if app.get("category") == "php":
+        ver = app.get("default_version", "8.2")
+        script_path = f"{WPC_BASE}/scripts/apps/php.sh"
+        result["repo"] = "Remi / Ondřej PPA"
+        result["current_version"] = ver
+        result["latest_version"] = ver
+        if os.name != "nt" and os.path.exists(script_path):
+            try:
+                proc = subprocess.run(
+                    ["sudo", "bash", script_path, "check-update", ver],
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=20
+                )
+                for line in proc.stdout.splitlines():
+                    if line.startswith("CHECK_RESULT_JSON:"):
+                        import json
+                        data = json.loads(line.replace("CHECK_RESULT_JSON:", "").strip())
+                        result.update(data)
+                        break
+            except Exception as e:
+                result["error"] = str(e)
+    else:
+        checked_pkg = False
+        if os.name != "nt" and shutil.which("apt-cache"):
+            for pkg in APP_PACKAGE_CANDIDATES.get(app_id, []):
+                try:
+                    proc = subprocess.run(
+                        ["apt-cache", "policy", pkg],
+                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=8
+                    )
+                    if proc.returncode == 0 and proc.stdout:
+                        inst = ""
+                        cand = ""
+                        for line in proc.stdout.splitlines():
+                            ls = line.strip()
+                            if ls.startswith("Installed:"):
+                                inst = ls.split("Installed:", 1)[1].strip()
+                            elif ls.startswith("Candidate:"):
+                                cand = ls.split("Candidate:", 1)[1].strip()
+                        if inst and inst != "(none)":
+                            result["current_version"] = inst
+                            result["latest_version"] = cand if cand and cand != "(none)" else inst
+                            result["has_update"] = bool(cand and cand != "(none)" and inst != cand)
+                            result["repo"] = f"APT ({pkg})"
+                            checked_pkg = True
+                            break
+                except Exception:
+                    pass
+        if not checked_pkg:
+            st = check_app_status(app)
+            cur_ver = st.get("exact_version") or app.get("default_version", "latest")
+            result["current_version"] = cur_ver
+            result["latest_version"] = cur_ver
+            result["has_update"] = False
+
+    policies = _load_app_update_policies()
+    entry = policies.get(app_id, {}) if isinstance(policies.get(app_id), dict) else {}
+    entry.update({
+        "last_checked_at": now_str,
+        "current_version": str(result.get("current_version") or ""),
+        "latest_version": str(result.get("latest_version") or ""),
+        "has_update": bool(result.get("has_update", False)),
+    })
+    policies[app_id] = entry
+    try:
+        _save_app_update_policies(policies)
+    except Exception:
+        pass
+
+    return result
 
 @router.get("/service-logs")
 async def get_service_logs(app_id: str, lines: int = 100, current_user: dict = Depends(get_current_user)):

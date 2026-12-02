@@ -347,39 +347,60 @@ main {
 
 .ui-subtabs-bar {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
     justify-content: space-between;
-    gap: 0.5rem;
+    gap: 0.75rem;
     padding: 0 1rem;
     background-color: var(--bg-surface-subtle);
     border-bottom: 1px solid var(--border-default);
+}
+.ui-subtabs-bar.ui-subtabs-flush {
+    padding: 0;
+    background-color: transparent;
 }
 .ui-subtabs-list {
     display: flex;
     align-items: center;
     gap: 0.25rem;
     overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
     min-width: 0;
+    flex: 1;
+}
+.ui-subtabs-list::-webkit-scrollbar {
+    display: none;
 }
 .ui-subtab {
+    position: relative;
     display: inline-flex;
     align-items: center;
     gap: 0.4375rem;
-    height: 2.5rem;
+    height: 2.375rem;
     padding: 0 0.75rem;
+    border-radius: var(--radius-control) var(--radius-control) 0 0;
+    border: none;
     font-size: 0.75rem;
     font-weight: 600;
     color: var(--text-muted);
-    border-bottom: 2px solid transparent;
-    margin-bottom: -1px;
     white-space: nowrap;
     cursor: pointer;
     background: transparent;
     user-select: none;
     transition: color var(--duration-fast) var(--ease-standard),
-                background-color var(--duration-fast) var(--ease-standard),
-                border-color var(--duration-fast) var(--ease-standard);
+                background-color var(--duration-fast) var(--ease-standard);
+}
+.ui-subtab::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2px;
+    background-color: transparent;
+    transition: background-color var(--duration-fast) var(--ease-standard);
 }
 .ui-subtab:hover:not(.active):not(:disabled) {
     color: var(--text-primary);
@@ -387,7 +408,9 @@ main {
 }
 .ui-subtab.active {
     color: var(--color-primary);
-    border-bottom-color: var(--color-primary);
+}
+.ui-subtab.active::after {
+    background-color: var(--color-primary);
 }
 .ui-subtab:disabled {
     opacity: 0.45;
@@ -398,6 +421,70 @@ main {
     height: 0.875rem;
     flex-shrink: 0;
     display: inline-block;
+}
+
+/* Vertical Tabs / Nav List (Modal Sidebar, Log File Selector) */
+.ui-vtabs {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+.ui-vtab {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: var(--radius-control);
+    font-size: 0.75rem;
+    font-weight: 500;
+    text-align: left;
+    color: var(--text-secondary);
+    background-color: transparent;
+    border: 1px solid transparent;
+    cursor: pointer;
+    user-select: none;
+    transition: background-color var(--duration-fast) var(--ease-standard),
+                color var(--duration-fast) var(--ease-standard),
+                box-shadow var(--duration-fast) var(--ease-standard);
+}
+.ui-vtab:hover:not(.active):not(:disabled) {
+    background-color: var(--bg-tab-hover);
+    color: var(--text-primary);
+}
+.ui-vtab.active {
+    background-color: var(--color-primary);
+    color: #ffffff !important;
+    font-weight: 600;
+    box-shadow: 0 1px 3px rgba(37, 99, 235, 0.35);
+}
+html.light .ui-vtab.active {
+    color: #ffffff !important;
+}
+.ui-vtab.active .ui-vtab-meta,
+.ui-vtab.active .text-muted,
+.ui-vtab.active .text-sub {
+    color: rgba(255, 255, 255, 0.82) !important;
+}
+.ui-vtab svg {
+    width: 0.875rem;
+    height: 0.875rem;
+    flex-shrink: 0;
+    display: inline-block;
+}
+.ui-vtab-main {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+    flex: 1;
+}
+.ui-vtab-meta {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    color: var(--text-muted);
+    flex-shrink: 0;
 }
 
 .ui-toolbar {

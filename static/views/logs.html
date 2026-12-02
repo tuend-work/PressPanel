@@ -45,13 +45,14 @@
                 <input v-model="logsWebsiteSearch" type="text" placeholder="Tìm tên website..."
                     class="ui-input ui-input-sm pl-8" />
             </div>
-            <div class="max-h-[520px] overflow-y-auto custom-scrollbar divide-y divide-default">
+            <div class="max-h-[520px] overflow-y-auto custom-scrollbar ui-vtabs">
                 <button v-for="site in filteredLogsWebsites" :key="'log_site_' + site.id" type="button"
                     @click="selectLogsWebsite(site.id)"
-                    :class="logsSelectedDomainId === site.id ? 'bg-primary/10 text-primary font-semibold border-l-2 border-primary' : 'text-sub hover:bg-surface-hover hover:text-main'"
-                    class="w-full text-left px-3 py-2.5 text-xs transition flex items-center justify-between gap-2">
-                    <span class="truncate font-mono">{{ site.domain_name }}</span>
-                    <span class="text-[11px] font-mono text-muted shrink-0">{{ site.size_mb }} MB</span>
+                    :class="['ui-vtab', logsSelectedDomainId === site.id ? 'active' : '']">
+                    <span class="ui-vtab-main">
+                        <span class="truncate font-mono">{{ site.domain_name }}</span>
+                    </span>
+                    <span class="ui-vtab-meta">{{ site.size_mb }} MB</span>
                 </button>
                 <div v-if="filteredLogsWebsites.length === 0" class="py-8 text-center text-xs text-muted">
                     Không tìm thấy website nào
@@ -341,18 +342,19 @@
     <!-- TAB 3: LOGS AUDIT (/var/log System Logs)                               -->
     <!-- ====================================================================== -->
     <div v-else-if="logsMainTab === 'audit'" class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        <div class="lg:col-span-3 ui-card p-3 space-y-1.5">
+        <div class="lg:col-span-3 ui-card p-3 space-y-2">
             <div class="px-2 py-1 text-xs font-semibold text-muted uppercase tracking-wider">Tệp Nhật Ký Hệ Thống</div>
-            <button v-for="f in logsAuditFiles" :key="f.id" type="button"
-                @click="logsSelectedAuditId = f.id; fetchAuditLogContent();"
-                :class="logsSelectedAuditId === f.id ? 'bg-primary/10 text-primary font-semibold border-l-2 border-primary' : 'text-sub hover:bg-surface-hover hover:text-main'"
-                class="w-full text-left px-3 py-2 rounded text-xs transition flex items-center justify-between gap-2">
-                <div class="min-w-0">
-                    <div class="truncate">{{ f.name }}</div>
-                    <div class="text-[11px] font-mono text-muted truncate">{{ f.path }}</div>
-                </div>
-                <span class="text-[11px] font-mono text-muted shrink-0">{{ f.exists ? f.size_mb + ' MB' : 'N/A' }}</span>
-            </button>
+            <div class="ui-vtabs">
+                <button v-for="f in logsAuditFiles" :key="f.id" type="button"
+                    @click="logsSelectedAuditId = f.id; fetchAuditLogContent();"
+                    :class="['ui-vtab', logsSelectedAuditId === f.id ? 'active' : '']">
+                    <div class="min-w-0 flex-1">
+                        <div class="truncate">{{ f.name }}</div>
+                        <div class="text-[10.5px] font-mono text-muted truncate mt-0.5">{{ f.path }}</div>
+                    </div>
+                    <span class="ui-vtab-meta">{{ f.exists ? f.size_mb + ' MB' : 'N/A' }}</span>
+                </button>
+            </div>
         </div>
 
         <div class="lg:col-span-9 ui-card p-4 space-y-3">
@@ -483,18 +485,19 @@
     <!-- TAB 5: SOFT LOGS (Service & Software Logs)                             -->
     <!-- ====================================================================== -->
     <div v-else-if="logsMainTab === 'soft'" class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        <div class="lg:col-span-3 ui-card p-3 space-y-1.5">
+        <div class="lg:col-span-3 ui-card p-3 space-y-2">
             <div class="px-2 py-1 text-xs font-semibold text-muted uppercase tracking-wider">Dịch Vụ &amp; Phần Mềm</div>
-            <button v-for="s in logsSoftList" :key="s.id" type="button"
-                @click="logsSelectedSoftId = s.id; fetchSoftLogContent();"
-                :class="logsSelectedSoftId === s.id ? 'bg-primary/10 text-primary font-semibold border-l-2 border-primary' : 'text-sub hover:bg-surface-hover hover:text-main'"
-                class="w-full text-left px-3 py-2 rounded text-xs transition flex items-center justify-between gap-2">
-                <div class="min-w-0">
-                    <div class="truncate">{{ s.name }}</div>
-                    <div class="text-[11px] text-muted truncate">{{ s.service }}</div>
-                </div>
-                <span class="text-[11px] font-mono text-muted shrink-0">{{ s.size_mb }} MB</span>
-            </button>
+            <div class="ui-vtabs">
+                <button v-for="s in logsSoftList" :key="s.id" type="button"
+                    @click="logsSelectedSoftId = s.id; fetchSoftLogContent();"
+                    :class="['ui-vtab', logsSelectedSoftId === s.id ? 'active' : '']">
+                    <div class="min-w-0 flex-1">
+                        <div class="truncate">{{ s.name }}</div>
+                        <div class="text-[10.5px] text-muted truncate mt-0.5">{{ s.service }}</div>
+                    </div>
+                    <span class="ui-vtab-meta">{{ s.size_mb }} MB</span>
+                </button>
+            </div>
         </div>
 
         <div class="lg:col-span-9 ui-card p-4 space-y-3">
