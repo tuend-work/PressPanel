@@ -1137,6 +1137,111 @@
                     }
                 };
 
+                const appLogFiles = ref([]);
+                const appLogTotalMb = ref(0);
+                const selectedAppLogFile = ref('');
+                const appLogData = ref({ file_path: '', file_name: '', kind: 'file', lines: [], raw: '', count: 0 });
+                const appLogLinesLimit = ref(100);
+                const appLogKeyword = ref('');
+                const appLogLevel = ref('all');
+                const loadingAppLogFiles = ref(false);
+                const loadingAppLogContent = ref(false);
+
+                const fetchAppLogContent = async (appId = null, filePath = null) => {
+                    const id = appId || selectedSettingApp.value?.id;
+                    if (!id) return;
+                    const fp = filePath !== null ? filePath : selectedAppLogFile.value;
+                    loadingAppLogContent.value = true;
+                    try {
+                        const params = new URLSearchParams({
+                            file_path: fp || '',
+                            lines: String(appLogLinesLimit.value || 100),
+                            keyword: appLogKeyword.value || '',
+                            level: appLogLevel.value || 'all'
+                        });
+                        const res = await fetch(`/api/v1/apps/${encodeURIComponent(id)}/logs/content?${params.toString()}`, {
+                            headers: { 'Authorization': `Bearer ${token.value}` }
+                        });
+                        if (res.ok) {
+                            const data = await res.json();
+                            appLogData.value = data;
+                            if (data.file_path) selectedAppLogFile.value = data.file_path;
+                        } else {
+                            appLogData.value = { file_path: fp || '', file_name: '', kind: 'file', lines: [], raw: '', count: 0 };
+                        }
+                    } catch (e) {
+                        appLogData.value = { file_path: fp || '', file_name: '', kind: 'file', lines: [], raw: '', count: 0 };
+                    } finally {
+                        loadingAppLogContent.value = false;
+                        nextTick(() => {
+                            if (window.lucide && typeof window.lucide.createIcons === 'function') {
+                                window.lucide.createIcons({ attrs: { 'stroke-width': 1.75 } });
+                            }
+                        });
+                    }
+                };
+
+                const fetchAppLogFiles = async (appId) => {
+                    const id = appId || selectedSettingApp.value?.id;
+                    if (!id) return;
+                    loadingAppLogFiles.value = true;
+                    try {
+                        const res = await fetch(`/api/v1/apps/${encodeURIComponent(id)}/logs/files`, {
+                            headers: { 'Authorization': `Bearer ${token.value}` }
+                        });
+                        if (res.ok) {
+                            const data = await res.json();
+                            appLogFiles.value = data.files || [];
+                            appLogTotalMb.value = data.total_mb || 0;
+                            const exists = appLogFiles.value.some(f => f.path === selectedAppLogFile.value);
+                            if (!exists) {
+                                selectedAppLogFile.value = appLogFiles.value.length ? appLogFiles.value[0].path : '';
+                            }
+                            await fetchAppLogContent(id, selectedAppLogFile.value);
+                        } else {
+                            appLogFiles.value = [];
+                            appLogTotalMb.value = 0;
+                            appLogData.value = { file_path: '', file_name: '', kind: 'file', lines: [], raw: '', count: 0 };
+                        }
+                    } catch (e) {
+                        appLogFiles.value = [];
+                        appLogTotalMb.value = 0;
+                    } finally {
+                        loadingAppLogFiles.value = false;
+                        nextTick(() => {
+                            if (window.lucide && typeof window.lucide.createIcons === 'function') {
+                                window.lucide.createIcons({ attrs: { 'stroke-width': 1.75 } });
+                            }
+                        });
+                    }
+                };
+
+                const clearSelectedAppLog = async () => {
+                    const id = selectedSettingApp.value?.id;
+                    const fp = selectedAppLogFile.value;
+                    if (!id || !fp || appLogData.value?.kind === 'journal') return;
+                    if (!await uiConfirm(`Bạn có chắc muốn xóa sạch nội dung tệp log:\n${fp}?`)) return;
+                    try {
+                        const res = await fetch(`/api/v1/apps/${encodeURIComponent(id)}/logs/clear`, {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Authorization': `Bearer ${token.value}`
+                            },
+                            body: JSON.stringify({ file_path: fp })
+                        });
+                        const data = await res.json();
+                        if (res.ok) {
+                            uiToast(data.message || 'Đã xóa sạch tệp log.', 'success');
+                            await fetchAppLogFiles(id);
+                        } else {
+                            showAlert('Lỗi: ' + (data.detail || 'Không thể xóa tệp log'));
+                        }
+                    } catch (e) {
+                        showAlert('Lỗi kết nối: ' + e.message);
+                    }
+                };
+
                 const appLoadStatus = ref(null);
                 const loadingServiceStatus = ref(false);
                 const fetchAppLoadStatus = async (appId) => {
@@ -1847,9 +1952,12 @@ geo $limit_rate {
                     selectedSettingApp.value = app;
                     appSettingTab.value = 'service';
                     selectedSwitchVersion.value = app.default_version || (app.versions && app.versions[0] ? app.versions[0].value : 'default');
+                    appLogKeyword.value = '';
+                    appLogLevel.value = 'all';
+                    selectedAppLogFile.value = '';
                     showAppSettingModal.value = true;
                     loadAppConfig(app.id);
-                    fetchAppLogs(app.id);
+                    fetchAppLogFiles(app.id);
                     fetchAppLoadStatus(app.id);
                     if (['ols', 'nginx'].includes(app.id)) {
                         wsServerTab.value = 'general';
@@ -1863,6 +1971,14 @@ geo $limit_rate {
                         fetchUserAppPools(app);
                     }
                 };
+
+                watch([showAppSettingModal, appSettingTab, wsServerTab, showAlarmSettingModal], () => {
+                    nextTick(() => {
+                        if (window.lucide && typeof window.lucide.createIcons === 'function') {
+                            window.lucide.createIcons({ attrs: { 'stroke-width': 1.75 } });
+                        }
+                    });
+                });
 
                 const loadAppConfig = async (appId, fileType = 'main') => {
                     appConfigContent.value = '# Đang tải file cấu hình...';
@@ -14840,6 +14956,8 @@ if ($host ~* ^www\\.(.*)$) {
                     upstreamCurvePath, downstreamAreaPath, upstreamAreaPath,
                     appsList, appsCategory, appsSearchQuery, homeApps, isAppOnHome, toggleDisplayOnHome, showAppLocation,
                     appAlertOnStop, toggleAlertOnStop, appServiceLogs, appLogPath, loadingServiceLogs, fetchAppLogs,
+                    appLogFiles, appLogTotalMb, selectedAppLogFile, appLogData, appLogLinesLimit, appLogKeyword, appLogLevel,
+                    loadingAppLogFiles, loadingAppLogContent, fetchAppLogFiles, fetchAppLogContent, clearSelectedAppLog,
                     appLoadStatus, loadingServiceStatus, fetchAppLoadStatus, showAlarmSettingModal,
                     truncateText, showInstallModal, selectedAppToInstall, selectedInstallVersion, openInstallAppModal, confirmInstallApp,
                     isUserIsolatedApp, getUserAppPools, navigateToWebsiteFpm, restartAllUserAppPools,

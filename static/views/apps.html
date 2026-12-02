@@ -52,7 +52,7 @@
                                 </span>
                             </div>
                             <div class="text-[11px] text-slate-400">
-                                <i data-lucide="info" class="w-3 h-3 inline text-amber-400 mr-1"></i> Cổng 80 & 443 do 1 Webserver duy nhất chiếm giữ. Bấm <span class="text-amber-300 font-semibold">"Kích hoạt (80/443)"</span> ở Webserver còn lại để đổi máy chủ phục vụ.
+                                <i data-lucide="info" class="w-3 h-3 inline text-amber-400 mr-1"></i> Cổng 80 &amp; 443 do 1 Webserver duy nhất chiếm giữ. Mở <span class="text-amber-300 font-semibold">Setting &rarr; Service Manager &rarr; Start</span> ở Webserver còn lại để đổi máy chủ phục vụ.
                             </div>
                         </div>
 
@@ -66,7 +66,7 @@
                                         <th class="w-16 text-center">Thư Mục</th>
                                         <th class="w-24 text-center">Trạng Thái</th>
                                         <th class="w-28 text-center">Ghim Trang Chủ</th>
-                                        <th class="w-80 text-right">Thao Tác</th>
+                                        <th class="w-60 text-right">Thao Tác</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -134,57 +134,33 @@
                                         <!-- 6. Operate -->
                                         <td class="py-3 px-4 text-right whitespace-nowrap">
                                             <template v-if="app.installed">
-                                                <div class="inline-flex items-center gap-1.5 font-medium text-[11.5px]">
-                                                    <!-- Webserver Primary Activate Switcher (Chỉ hiển thị cho webserver phụ để chuyển đổi) -->
-                                                    <template v-if="app.category === 'webserver' && !app.running">
-                                                        <button @click="handleSwitchPrimaryWebserver(app.id)"
-                                                            :disabled="switchingWebserver"
-                                                            class="ui-btn ui-btn-xs ui-btn-soft-warning"
-                                                            title="Kích hoạt Webserver này làm máy chủ chính chiếm giữ Port 80 & 443">
-                                                            <i data-lucide="zap" class="w-3 h-3"></i>
-                                                            <span>Kích hoạt</span>
-                                                        </button>
-                                                    </template>
-                                                    <!-- Update -->
-                                                    <button @click="app.category === 'php' ? handleCheckPhpUpdate(app) : handleAppAction(app.id, 'update')"
-                                                        class="px-2 py-1 rounded-md bg-slate-800/80 text-slate-300 hover:bg-slate-700 border border-slate-700/80 transition font-medium"
-                                                        title="Cập nhật phiên bản mới nhất kèm module tăng tốc WordPress">
-                                                        Cập nhật
+                                                <div class="inline-flex items-center justify-end gap-1.5">
+                                                    <button type="button" @click="app.category === 'php' ? handleCheckPhpUpdate(app) : handleAppAction(app.id, 'update')"
+                                                        class="ui-btn ui-btn-secondary ui-btn-xs"
+                                                        title="Cập nhật phiên bản mới nhất">
+                                                        <span>Update</span>
                                                     </button>
-                                                    <!-- Reinstall (cho Webserver) -->
-                                                    <template v-if="app.category === 'webserver'">
-                                                        <button @click="handleAppAction(app.id, 'reinstall')"
-                                                            class="px-2 py-1 rounded-md bg-slate-800/80 text-slate-300 hover:bg-slate-700 border border-slate-700/80 transition font-medium"
-                                                            title="Cài đặt lại kèm trọn bộ modules tăng tốc WordPress tối đa">
-                                                            Cài lại
-                                                        </button>
-                                                    </template>
-                                                    <!-- Setting -->
                                                     <button type="button" @click="openAppSettings(app)"
-                                                        class="px-2 py-1 rounded-md bg-slate-800/80 text-slate-300 hover:bg-slate-700 border border-slate-700/80 transition font-semibold"
-                                                        title="Cài đặt & Cấu hình dịch vụ (Setting / Config)">
-                                                        Cấu hình
+                                                        class="ui-btn ui-btn-secondary ui-btn-xs"
+                                                        title="Cài đặt &amp; Quản trị dịch vụ">
+                                                        <span>Setting</span>
                                                     </button>
-                                                    <!-- Uninstall -->
-                                                    <button @click="handleAppAction(app.id, 'uninstall')"
-                                                        class="px-2 py-1 rounded-md bg-rose-950/40 text-rose-300 hover:bg-rose-900/60 border border-rose-800/60 transition font-medium"
+                                                    <button type="button" @click="handleAppAction(app.id, 'uninstall')"
+                                                        class="ui-btn ui-btn-soft-danger ui-btn-xs"
                                                         title="Gỡ cài đặt">
-                                                        Gỡ bỏ
+                                                        <span>Uninstall</span>
                                                     </button>
                                                 </div>
                                             </template>
                                             <template v-else>
-                                                <button @click="openInstallAppModal(app)"
+                                                <button type="button" @click="openInstallAppModal(app)"
                                                     :disabled="installingAppId === app.id || isAppInstalling(app.id)"
-                                                    class="px-3 py-1 rounded-md bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-medium text-[11.5px] transition shadow-sm flex items-center gap-1.5 ml-auto">
+                                                    class="ui-btn ui-btn-primary ui-btn-xs ml-auto">
                                                     <span v-if="installingAppId === app.id || isAppInstalling(app.id)" class="inline-flex items-center gap-1.5">
-                                                        <i data-lucide="loader" class="w-3.5 h-3.5 animate-spin"></i>
-                                                        <span>Đang cài đặt...</span>
+                                                        <i data-lucide="loader" class="w-3 h-3 animate-spin"></i>
+                                                        <span>Installing...</span>
                                                     </span>
-                                                    <span v-else class="inline-flex items-center gap-1">
-                                                        <i data-lucide="plus" class="w-3 h-3"></i>
-                                                        <span>Cài Đặt</span>
-                                                    </span>
+                                                    <span v-else>Install</span>
                                                 </button>
                                             </template>
                                         </td>

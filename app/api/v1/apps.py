@@ -1145,6 +1145,294 @@ async def get_service_logs(app_id: str, lines: int = 100, current_user: dict = D
         "logs": content
     }
 
+
+def _discover_app_log_files(app_id: str, app: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Quét và liệt kê toàn bộ file log thực tế của ứng dụng + systemd journal nếu có."""
+    dirs_map = {
+        "ols": ["/usr/local/lsws/logs"],
+        "nginx": ["/var/log/nginx", "/usr/local/openresty/nginx/logs"],
+        "apache": ["/var/log/apache2", "/var/log/httpd"],
+        "caddy": ["/var/log/caddy"],
+        "mysql": ["/var/log/mysql", "/var/log/mariadb"],
+        "redis": ["/var/log/redis", "/var/log/valkey"],
+        "pgsql": ["/var/log/postgresql"],
+        "mongodb": ["/var/log/mongodb"],
+        "sqlserver": ["/var/opt/mssql/log"],
+        "pure-ftpd": ["/var/log/pure-ftpd"],
+        "certbot": ["/var/log/letsencrypt"],
+    }
+    files_map = {
+        "ols": [
+            "/usr/local/lsws/logs/error.log",
+            "/usr/local/lsws/logs/stderr.log",
+            "/usr/local/lsws/logs/access.log",
+            "/usr/local/lsws/logs/lsrestart.log",
+        ],
+        "nginx": ["/var/log/nginx/error.log", "/var/log/nginx/access.log"],
+        "mysql": ["/var/log/mysqld.log"],
+        "redis": ["/var/log/redis.log"],
+        "pure-ftpd": ["/var/log/pure-ftpd.log"],
+        "fail2ban": ["/var/log/fail2ban.log"],
+    }
+
+    scan_dirs = list(dirs_map.get(app_id, []))
+    explicit_files = list(files_map.get(app_id, []))
+
+    if app.get("category") == "php":
+        clean_num = app_id.replace("php", "")
+        dot_ver = f"{clean_num[0]}.{clean_num[1:]}" if len(clean_num) >= 2 else clean_num
+        scan_dirs.extend([f"/var/opt/remi/php{clean_num}/log/php-fpm", "/var/log/php-fpm"])
+        explicit_files.extend([
+            f"/var/log/php{dot_ver}-fpm.log",
+            f"/var/log/php{dot_ver}-fpm-slow.log",
+        ])
+        if os.path.isdir("/var/log"):
+            try:
+                for entry in os.scandir("/var/log"):
+                    if entry.is_file() and entry.name.startswith(f"php{dot_ver}") and entry.name.endswith(".log"):
+                        explicit_files.append(entry.path)
+            except Exception:
+                pass
+
+    skip_exts = (".gz", ".xz", ".bz2", ".zip", ".tar", ".bin", ".pid", ".sock", ".lock")
+    discovered: Dict[str, int] = {}
+
+    for d in scan_dirs:
+        if not d:
+            continue
+        found_in_dir = False
+        try:
+            if os.path.isdir(d):
+                for entry in os.scandir(d):
+                    if entry.is_file() and not entry.name.lower().endswith(skip_exts):
+                        rp = os.path.realpath(entry.path)
+                        discovered[rp] = entry.stat().st_size
+                        found_in_dir = True
+        except Exception:
+            found_in_dir = False
+
+        if not found_in_dir and os.name != "nt":
+            try:
+                r = subprocess.run(
+                    ["sudo", "-n", "find", d, "-maxdepth", "1", "-type", "f", "-printf", "%p|%s\n"],
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=3
+                )
+                if r.returncode == 0:
+                    for line in r.stdout.splitlines():
+                        if "|" not in line:
+                            continue
+                        fp, sz_str = line.rsplit("|", 1)
+                        fp = fp.strip()
+                        if fp and not fp.lower().endswith(skip_exts):
+                            discovered[os.path.realpath(fp)] = int(sz_str) if sz_str.strip().isdigit() else 0
+            except Exception:
+                pass
+
+    for fp in explicit_files:
+        if not fp or fp.lower().endswith(skip_exts):
+            continue
+        try:
+            if os.path.isfile(fp):
+                discovered[os.path.realpath(fp)] = os.path.getsize(fp)
+                continue
+        except Exception:
+            pass
+        if os.name != "nt":
+            try:
+                r = subprocess.run(
+                    ["sudo", "-n", "stat", "-c", "%s", fp],
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=2
+                )
+                if r.returncode == 0 and r.stdout.strip().isdigit():
+                    discovered[os.path.realpath(fp)] = int(r.stdout.strip())
+            except Exception:
+                pass
+
+    priority_names = {"error.log": 0, "error_log": 0, "stderr.log": 1, "access.log": 2, "access_log": 2, "lsrestart.log": 3}
+    sorted_paths = sorted(
+        discovered.keys(),
+        key=lambda p: (priority_names.get(os.path.basename(p).lower(), 10), os.path.basename(p).lower(), p)
+    )
+
+    result: List[Dict[str, Any]] = []
+    for idx, fp in enumerate(sorted_paths):
+        sz = discovered[fp]
+        result.append({
+            "id": f"file_{idx}",
+            "name": os.path.basename(fp),
+            "path": fp,
+            "size_bytes": sz,
+            "size_mb": round(sz / (1024 * 1024), 2),
+            "kind": "file",
+        })
+
+    srv = resolve_app_service(app_id)
+    if srv:
+        result.append({
+            "id": "journalctl",
+            "name": f"Systemd Journal ({srv})",
+            "path": f"journalctl -u {srv}",
+            "size_bytes": 0,
+            "size_mb": 0.0,
+            "kind": "journal",
+            "service": srv,
+        })
+    return result
+
+
+class ClearAppLogRequest(BaseModel):
+    file_path: str
+
+
+@router.get("/{app_id}/logs/files")
+async def get_app_log_files(app_id: str, current_user: dict = Depends(get_current_user)):
+    """Liệt kê tất cả tệp nhật ký của một ứng dụng"""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Chỉ Admin mới có quyền xem nhật ký dịch vụ máy chủ.")
+    app = next((a for a in SUPPORTED_APPS if a["id"] == app_id), None)
+    if not app:
+        raise HTTPException(status_code=404, detail="Ứng dụng không tồn tại")
+
+    files = _discover_app_log_files(app_id, app)
+    total_bytes = sum(f.get("size_bytes", 0) for f in files if f.get("kind") == "file")
+    return {
+        "status": "ok",
+        "app_id": app_id,
+        "files": files,
+        "total_bytes": total_bytes,
+        "total_mb": round(total_bytes / (1024 * 1024), 2),
+    }
+
+
+@router.get("/{app_id}/logs/content")
+async def get_app_log_content(
+    app_id: str,
+    file_path: str = "",
+    lines: int = 100,
+    keyword: str = "",
+    level: str = "all",
+    current_user: dict = Depends(get_current_user),
+):
+    """Đọc và lọc nội dung từ một tệp log cụ thể của ứng dụng"""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Chỉ Admin mới có quyền xem nhật ký dịch vụ máy chủ.")
+    app = next((a for a in SUPPORTED_APPS if a["id"] == app_id), None)
+    if not app:
+        raise HTTPException(status_code=404, detail="Ứng dụng không tồn tại")
+
+    files = _discover_app_log_files(app_id, app)
+    if not files:
+        return {
+            "status": "ok",
+            "app_id": app_id,
+            "file_path": "",
+            "file_name": "",
+            "kind": "file",
+            "size_bytes": 0,
+            "size_mb": 0.0,
+            "lines": [],
+            "raw": "",
+            "count": 0,
+        }
+
+    entry = None
+    if file_path:
+        entry = next((f for f in files if f["path"] == file_path), None)
+        if not entry:
+            raise HTTPException(status_code=403, detail="Đường dẫn log không nằm trong danh mục hợp lệ của ứng dụng.")
+    else:
+        entry = files[0]
+
+    n = max(10, min(2000, int(lines or 100)))
+    raw_lines: List[str] = []
+
+    if os.name != "nt":
+        if entry["kind"] == "journal":
+            srv = entry["service"]
+            for cmd in (
+                ["sudo", "-n", "journalctl", "-u", srv, "--no-pager", f"-n{n}"],
+                ["journalctl", "-u", srv, "--no-pager", f"-n{n}"],
+            ):
+                try:
+                    r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5)
+                    if r.returncode == 0:
+                        raw_lines = r.stdout.splitlines()
+                        break
+                except Exception:
+                    pass
+        else:
+            fp = entry["path"]
+            for cmd in (["tail", f"-n{n}", fp], ["sudo", "-n", "tail", f"-n{n}", fp]):
+                try:
+                    r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=4)
+                    if r.returncode == 0:
+                        raw_lines = r.stdout.splitlines()
+                        break
+                except Exception:
+                    pass
+
+    kw = (keyword or "").strip().lower()
+    lvl = (level or "all").strip().lower()
+    err_re = re.compile(r"\b(error|err|crit|critical|fatal|emerg|alert|failed|exception|panic)\b|\s5\d{2}\s", re.I)
+    warn_re = re.compile(r"\b(warn|warning|notice)\b|\s4\d{2}\s", re.I)
+
+    filtered: List[str] = []
+    for line in raw_lines:
+        if kw and kw not in line.lower():
+            continue
+        if lvl == "error" and not err_re.search(line):
+            continue
+        if lvl == "warn" and not warn_re.search(line):
+            continue
+        filtered.append(line)
+
+    return {
+        "status": "ok",
+        "app_id": app_id,
+        "file_path": entry["path"],
+        "file_name": entry["name"],
+        "kind": entry["kind"],
+        "size_bytes": entry.get("size_bytes", 0),
+        "size_mb": entry.get("size_mb", 0.0),
+        "lines": filtered,
+        "raw": "\n".join(filtered),
+        "count": len(filtered),
+    }
+
+
+@router.post("/{app_id}/logs/clear")
+async def clear_app_log_file(app_id: str, req: ClearAppLogRequest, current_user: dict = Depends(get_current_user)):
+    """Xóa sạch nội dung một tệp log của ứng dụng"""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Chỉ Admin mới có quyền xóa nhật ký dịch vụ máy chủ.")
+    app = next((a for a in SUPPORTED_APPS if a["id"] == app_id), None)
+    if not app:
+        raise HTTPException(status_code=404, detail="Ứng dụng không tồn tại")
+
+    files = _discover_app_log_files(app_id, app)
+    entry = next((f for f in files if f["path"] == req.file_path), None)
+    if not entry:
+        raise HTTPException(status_code=403, detail="Đường dẫn log không nằm trong danh mục hợp lệ của ứng dụng.")
+    if entry.get("kind") != "file":
+        raise HTTPException(status_code=400, detail="Không thể xóa trực tiếp Systemd Journal.")
+
+    cleared = False
+    if os.name != "nt":
+        try:
+            r = subprocess.run(["sudo", "-n", "truncate", "-s", "0", entry["path"]], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=3)
+            cleared = (r.returncode == 0)
+        except Exception:
+            cleared = False
+    if not cleared:
+        try:
+            with open(entry["path"], "w", encoding="utf-8"):
+                pass
+            cleared = True
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Không thể xóa tệp log: {e}")
+
+    return {"status": "ok", "message": f"Đã xóa sạch nội dung tệp {entry['name']}."}
+
 @router.get("/service-status")
 async def get_service_status(app_id: str, current_user: dict = Depends(get_current_user)):
     """Lấy thông số tải (Load status, memory, CPU, process) của dịch vụ"""
