@@ -363,36 +363,38 @@
                             {{ formatTimestamp(item.modified) }}
                         </td>
 
-                        <td class="py-2.5 px-3 text-right pr-4 whitespace-nowrap space-x-1">
-                            <button v-if="item.is_dir" type="button" @click.stop="openFolderInNewTab(item.name)"
-                                class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-blue-300 transition inline-flex items-center gap-1" title="Mở thư mục trong tab mới">
-                                <i data-lucide="folder-plus" class="w-3 h-3"></i>
-                                <span>Tab mới</span>
-                            </button>
-                            <button v-if="!item.is_dir && item.is_image" type="button" @click="openPreviewImage(item.name)"
-                                class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 transition" title="Xem ảnh">
-                                Xem
-                            </button>
-                            <button v-else-if="!item.is_dir && !item.is_archive" type="button" @click="openEditFileModal(item.name)"
-                                class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition" title="Sửa tệp">
-                                Sửa
-                            </button>
-                            <button v-if="item.is_archive" type="button" @click="openExtractModal(item.name)"
-                                class="px-2 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-300 border border-emerald-500/30 transition" title="Giải nén">
-                                Giải nén
-                            </button>
-                            <button type="button" @click="openRenameModal(item.name)"
-                                class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition" title="Đổi tên">
-                                Đổi tên
-                            </button>
-                            <button v-if="!item.is_dir" type="button" @click="downloadSingleFile(item.name)"
-                                class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-blue-400 hover:text-blue-300 transition" title="Tải xuống">
-                                ↓
-                            </button>
-                            <button type="button" @click="requestDeleteItem(item.name)"
-                                class="px-2 py-1 rounded-lg bg-rose-600/15 hover:bg-rose-600/35 text-rose-400 hover:text-rose-200 transition" title="Xóa">
-                                Xóa
-                            </button>
+                        <td class="py-2.5 px-3 text-right pr-4 whitespace-nowrap">
+                            <div class="inline-flex items-center justify-end gap-1.5">
+                                <button v-if="item.is_dir" type="button" @click.stop="openFolderInNewTab(item.name)"
+                                    class="ui-btn ui-btn-primary ui-btn-xs" title="Mở thư mục trong tab mới">
+                                    <i data-lucide="folder-plus" class="w-3 h-3"></i>
+                                    <span>Tab mới</span>
+                                </button>
+                                <button v-if="!item.is_dir && item.is_image" type="button" @click="openPreviewImage(item.name)"
+                                    class="ui-btn ui-btn-primary ui-btn-xs" title="Xem ảnh">
+                                    <span>Xem</span>
+                                </button>
+                                <button v-else-if="!item.is_dir && !item.is_archive" type="button" @click="openEditFileModal(item.name)"
+                                    class="ui-btn ui-btn-primary ui-btn-xs" title="Sửa tệp">
+                                    <span>Sửa</span>
+                                </button>
+                                <button v-if="item.is_archive" type="button" @click="openExtractModal(item.name)"
+                                    class="ui-btn ui-btn-primary ui-btn-xs" title="Giải nén">
+                                    <span>Giải nén</span>
+                                </button>
+                                <button type="button" @click="openRenameModal(item.name)"
+                                    class="ui-btn ui-btn-primary ui-btn-xs" title="Đổi tên">
+                                    <span>Đổi tên</span>
+                                </button>
+                                <button v-if="!item.is_dir" type="button" @click="downloadSingleFile(item.name)"
+                                    class="ui-btn ui-btn-primary ui-btn-xs" title="Tải xuống">
+                                    <i data-lucide="download" class="w-3 h-3"></i>
+                                </button>
+                                <button type="button" @click="requestDeleteItem(item.name)"
+                                    class="ui-btn ui-btn-danger ui-btn-xs" title="Xóa">
+                                    <span>Xóa</span>
+                                </button>
+                            </div>
                         </td>
                     </tr>
                 </tbody>

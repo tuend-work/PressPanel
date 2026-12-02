@@ -172,12 +172,12 @@
                                     <td class="py-2 px-1 text-center w-20">
                                         <a v-if="d.is_system && d.domain_name.endsWith('.sys')" :href="'http://' + currentHostName + ':888'" target="_blank"
                                             title="Đăng nhập quản trị ứng dụng hệ thống"
-                                            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-semibold bg-surface hover:bg-surface text-sky-300 hover:text-white border border-sky-700/50 hover:border-sky-500 transition shadow-sm">
+                                            class="ui-btn ui-btn-primary ui-btn-xs">
                                             <i data-lucide="log-in" class="w-3 h-3"></i>
                                             <span>Login</span>
                                         </a>
                                         <button v-else @click="impersonateWebsiteUser(d)" title="Đăng nhập quản trị website (Login As)"
-                                            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-semibold bg-surface hover:bg-surface text-sky-300 hover:text-white border border-sky-700/50 hover:border-sky-500 transition shadow-sm">
+                                            class="ui-btn ui-btn-primary ui-btn-xs">
                                             <i data-lucide="log-in" class="w-3 h-3"></i>
                                             <span>Login</span>
                                         </button>
@@ -303,21 +303,21 @@
                                             </span>
                                         </td>
 
-                                        <!-- Operate (Unified App Store Action Style) -->
+                                        <!-- Operate (Unified Blue / Red White-Text Style) -->
                                         <td class="py-2.5 px-3 text-right whitespace-nowrap w-48">
                                             <div class="inline-flex items-center justify-end gap-1.5">
                                                 <button type="button" v-if="currentUser.role === 'admin'" @click="openDomainVhostModal(d)"
-                                                    class="ui-btn ui-btn-secondary ui-btn-xs"
+                                                    class="ui-btn ui-btn-primary ui-btn-xs"
                                                     title="Cấu hình Webserver VirtualHost (Nginx / OpenLiteSpeed)">
                                                     <span>Vhost</span>
                                                 </button>
                                                 <button type="button" @click="openEditDomainModal(d)"
-                                                    class="ui-btn ui-btn-secondary ui-btn-xs"
+                                                    class="ui-btn ui-btn-primary ui-btn-xs"
                                                     title="Modify Web Application (PHP, Gói, Tài nguyên, Rename, Alias)">
                                                     <span>Modify</span>
                                                 </button>
                                                 <button type="button" @click="handleDeleteDomain(d)"
-                                                    class="ui-btn ui-btn-soft-danger ui-btn-xs"
+                                                    class="ui-btn ui-btn-danger ui-btn-xs"
                                                     title="Xóa website">
                                                     <span>Xoá</span>
                                                 </button>

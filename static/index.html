@@ -82,7 +82,7 @@
     </script>
     <!-- Design Tokens & Core Component Styles -->
     <link rel="stylesheet" href="/static/css/tokens.css?v=0.13.1">
-    <link rel="stylesheet" href="/static/css/components.css?v=0.14.1">
+    <link rel="stylesheet" href="/static/css/components.css?v=0.15.0">
     <!-- Vue 3 CDN (Chạy trực tiếp không cần build npm) -->
     <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
     <!-- Lucide Icons -->
@@ -439,6 +439,17 @@
                                         <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-500"></i>
                                     </button>
 
+                                    <!-- Update Manager (Phân quyền theo role: Admin xem toàn server, User xem WordPress của mình) -->
+                                    <button @click="currentTab = 'updates'; initUpdateManager();" :class="navClass('updates')">
+                                        <div class="flex items-center space-x-3">
+                                            <i data-lucide="arrow-up-circle" class="w-4 h-4 text-sky-400"></i>
+                                            <span>Update Manager</span>
+                                        </div>
+                                        <span v-if="updatesSummary.total_updates > 0" class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 font-bold">
+                                            {{ updatesSummary.total_updates }}
+                                        </span>
+                                    </button>
+
                                     <!-- System Settings -->
                                     <button v-if="currentUser.role === 'admin'" @click="currentTab = 'tools_settings'" :class="navClass('tools_settings')">
                                         <div class="flex items-center space-x-3">
@@ -660,7 +671,7 @@
                 'dashboard.html', 'domains.html', 'wp.html', 'apps.html',
                 'customers.html', 'user_editor.html', 'domain_editor.html', 'service_plans.html', 'plan_editor.html', 'databases.html',
                 'files.html', 'others.html', 'settings.html', 'profile.html', 'crons.html', 'monitoring.html',
-                'firewall.html', 'backups.html', 'cloudflare.html', 'logs.html'
+                'firewall.html', 'backups.html', 'cloudflare.html', 'logs.html', 'updates.html'
             ];
             try {
                 const assetVer = '0.9.7_' + Date.now();
@@ -3212,6 +3223,7 @@ geo $limit_rate {
                         crons: 'Lịch trình Cron',
                         firewall: 'Bảo mật máy chủ',
                         backups: 'Trung Tâm Sao Lưu & Đám Mây',
+                        updates: 'Update Manager',
                         tools_settings: 'System Settings',
                         profile: 'Profile & Security'
                     };
@@ -4399,6 +4411,276 @@ geo $limit_rate {
                         showAlert('Lỗi kết nối: ' + e.message);
                     }
                 };
+
+                const handleDeleteSingleCustomer = async (customer) => {
+                    if (!customer || !customer.id) return;
+                    if (!await uiConfirm(`Bạn có chắc chắn muốn XÓA vĩnh viễn Customer [${customer.username}]?\nMọi website và dữ liệu Linux liên quan sẽ bị dọn dẹp!`)) return;
+                    try {
+                        const res = await fetch('/api/v1/users/customers/batch-delete', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Authorization': `Bearer ${token.value}`
+                            },
+                            body: JSON.stringify({ user_ids: [customer.id] })
+                        });
+                        const data = await res.json();
+                        if (res.ok) {
+                            uiToast(data.message || 'Đã xóa Customer thành công!', 'success');
+                            selectedCustomerIds.value = selectedCustomerIds.value.filter(id => id !== customer.id);
+                            fetchCustomers();
+                            fetchDomains();
+                        } else {
+                            showAlert('Lỗi: ' + (data.detail || 'Không thể xóa'));
+                        }
+                    } catch (e) {
+                        showAlert('Lỗi kết nối: ' + e.message);
+                    }
+                };
+
+                // ==============================================================
+                // UPDATE MANAGER (Kernel, OS, Libraries, Panel, Apps, WordPress)
+                // ==============================================================
+                const updatesLoading = ref(false);
+                const updatesRefreshing = ref(false);
+                const updatesMainTab = ref('all');
+                const updatesOsSubTab = ref('all');
+                const updatesWpSubTab = ref('wp_core');
+                const updatesSearch = ref('');
+                const updatesOnlyUpdatable = ref(false);
+                const updatesWpDomainFilter = ref('all');
+                const updatesOverview = ref({
+                    os_info: {},
+                    panel: null,
+                    os_packages: [],
+                    apps: [],
+                    wordpress: { cores: [], plugins: [], themes: [] },
+                    scanned_at: ''
+                });
+                const updatesSummary = ref({
+                    total_updates: 0,
+                    panel_updates: 0,
+                    os_total_updates: 0,
+                    kernel_updates: 0,
+                    library_updates: 0,
+                    os_other_updates: 0,
+                    apps_updates: 0,
+                    wp_updates: 0,
+                    wp_core_updates: 0,
+                    wp_plugin_updates: 0,
+                    wp_theme_updates: 0,
+                    wp_total_items: 0
+                });
+                const selectedUpdateIds = ref([]);
+                const runningBatchUpdate = ref(false);
+                const activeUpdateTask = ref(null);
+                let updateTaskPollTimer = null;
+
+                const updatesWpDomainsList = computed(() => {
+                    const set = new Set();
+                    const wp = updatesOverview.value?.wordpress || {};
+                    (wp.cores || []).forEach(x => { if (x.domain) set.add(x.domain); });
+                    return Array.from(set).sort();
+                });
+
+                const allNormalizedUpdateItems = computed(() => {
+                    const ov = updatesOverview.value || {};
+                    const wp = ov.wordpress || {};
+                    const wpList = [
+                        ...(wp.cores || []),
+                        ...(wp.plugins || []),
+                        ...(wp.themes || [])
+                    ];
+                    if (currentUser.value?.role !== 'admin') {
+                        return wpList;
+                    }
+                    const list = [];
+                    if (ov.panel) list.push(ov.panel);
+                    if (Array.isArray(ov.os_packages)) list.push(...ov.os_packages);
+                    if (Array.isArray(ov.apps)) list.push(...ov.apps);
+                    list.push(...wpList);
+                    return list;
+                });
+
+                const visibleUpdateItems = computed(() => {
+                    const isAdmin = currentUser.value?.role === 'admin';
+                    const mainTab = isAdmin ? updatesMainTab.value : 'wordpress';
+                    const ov = updatesOverview.value || {};
+                    const wp = ov.wordpress || {};
+                    let items = [];
+
+                    if (mainTab === 'all') {
+                        items = allNormalizedUpdateItems.value;
+                    } else if (mainTab === 'panel') {
+                        items = ov.panel ? [ov.panel] : [];
+                    } else if (mainTab === 'os') {
+                        const pkgs = ov.os_packages || [];
+                        items = updatesOsSubTab.value === 'all'
+                            ? pkgs
+                            : pkgs.filter(x => x.sub_category === updatesOsSubTab.value);
+                    } else if (mainTab === 'apps') {
+                        items = ov.apps || [];
+                    } else if (mainTab === 'wordpress') {
+                        if (updatesWpSubTab.value === 'wp_core') items = wp.cores || [];
+                        else if (updatesWpSubTab.value === 'wp_plugins') items = wp.plugins || [];
+                        else if (updatesWpSubTab.value === 'wp_themes') items = wp.themes || [];
+                        if (updatesWpDomainFilter.value !== 'all') {
+                            items = items.filter(x => x.domain === updatesWpDomainFilter.value);
+                        }
+                    }
+
+                    if (updatesOnlyUpdatable.value) {
+                        items = items.filter(x => !!x.has_update);
+                    }
+                    const q = (updatesSearch.value || '').trim().toLowerCase();
+                    if (q) {
+                        items = items.filter(x =>
+                            (x.name && x.name.toLowerCase().includes(q)) ||
+                            (x.description && x.description.toLowerCase().includes(q)) ||
+                            (x.domain && x.domain.toLowerCase().includes(q)) ||
+                            (x.target && x.target.toLowerCase().includes(q))
+                        );
+                    }
+                    return items;
+                });
+
+                const isAllVisibleUpdatesSelected = computed(() => {
+                    const vis = visibleUpdateItems.value;
+                    return vis.length > 0 && vis.every(x => selectedUpdateIds.value.includes(x.id));
+                });
+
+                const toggleSelectAllVisibleUpdates = () => {
+                    const visIds = visibleUpdateItems.value.map(x => x.id);
+                    if (isAllVisibleUpdatesSelected.value) {
+                        selectedUpdateIds.value = selectedUpdateIds.value.filter(id => !visIds.includes(id));
+                    } else {
+                        const set = new Set(selectedUpdateIds.value);
+                        visIds.forEach(id => set.add(id));
+                        selectedUpdateIds.value = Array.from(set);
+                    }
+                };
+
+                const selectAllUpdatableVisible = () => {
+                    const set = new Set(selectedUpdateIds.value);
+                    visibleUpdateItems.value.filter(x => x.has_update).forEach(x => set.add(x.id));
+                    selectedUpdateIds.value = Array.from(set);
+                };
+
+                const clearSelectedUpdates = () => {
+                    selectedUpdateIds.value = [];
+                };
+
+                const fetchUpdatesOverview = async (refresh = false) => {
+                    if (refresh) updatesRefreshing.value = true;
+                    else updatesLoading.value = true;
+                    try {
+                        const res = await fetch(`/api/v1/updates/overview?refresh=${refresh ? 'true' : 'false'}`, {
+                            headers: { 'Authorization': `Bearer ${token.value}` }
+                        });
+                        if (res.ok) {
+                            const data = await res.json();
+                            updatesOverview.value = {
+                                os_info: data.os_info || {},
+                                panel: data.panel || null,
+                                os_packages: data.os_packages || [],
+                                apps: data.apps || [],
+                                wordpress: data.wordpress || { cores: [], plugins: [], themes: [] },
+                                scanned_at: data.scanned_at || ''
+                            };
+                            updatesSummary.value = data.summary || updatesSummary.value;
+                        }
+                    } catch (e) {
+                        console.error('Lỗi tải Update Manager:', e);
+                    } finally {
+                        updatesLoading.value = false;
+                        updatesRefreshing.value = false;
+                        nextTick(() => {
+                            if (window.lucide && typeof window.lucide.createIcons === 'function') {
+                                window.lucide.createIcons({ attrs: { 'stroke-width': 1.75 } });
+                            }
+                        });
+                    }
+                };
+
+                const initUpdateManager = () => {
+                    if (currentUser.value?.role !== 'admin') {
+                        updatesMainTab.value = 'wordpress';
+                    }
+                    if (!updatesOverview.value?.scanned_at) {
+                        fetchUpdatesOverview(false);
+                    }
+                };
+
+                const pollUpdateTask = async (taskId) => {
+                    if (!taskId) return;
+                    if (updateTaskPollTimer) clearTimeout(updateTaskPollTimer);
+                    try {
+                        const res = await fetch(`/api/v1/updates/task/${taskId}`, {
+                            headers: { 'Authorization': `Bearer ${token.value}` }
+                        });
+                        if (res.ok) {
+                            const data = await res.json();
+                            activeUpdateTask.value = data;
+                            if (data.task_status === 'running' || data.task_status === 'pending') {
+                                updateTaskPollTimer = setTimeout(() => pollUpdateTask(taskId), 2000);
+                            } else {
+                                fetchUpdatesOverview(false);
+                                fetchPanelVersion && fetchPanelVersion();
+                            }
+                        }
+                    } catch (e) {}
+                };
+
+                const runSelectedUpdates = async (singleItem = null) => {
+                    const targets = singleItem
+                        ? [singleItem]
+                        : allNormalizedUpdateItems.value.filter(x => selectedUpdateIds.value.includes(x.id));
+                    if (!targets.length) return;
+                    if (!await uiConfirm(`Bạn có chắc muốn cập nhật ${targets.length} thành phần đã chọn?`)) return;
+
+                    runningBatchUpdate.value = true;
+                    try {
+                        const payload = targets.map(x => ({
+                            id: x.id,
+                            category: x.category,
+                            sub_category: x.sub_category || '',
+                            target: x.target || '',
+                            instance_id: x.instance_id || null,
+                            slug: x.slug || ''
+                        }));
+                        const res = await fetch('/api/v1/updates/run', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Authorization': `Bearer ${token.value}`
+                            },
+                            body: JSON.stringify({ items: payload })
+                        });
+                        const data = await res.json();
+                        if (res.ok) {
+                            uiToast(data.message || 'Đã bắt đầu cập nhật.', 'success');
+                            if (!singleItem) selectedUpdateIds.value = [];
+                            if (data.task_id) {
+                                activeUpdateTask.value = { task_id: data.task_id, action: `Update Manager (${targets.length} items)`, task_status: 'running', log_output: '' };
+                                pollUpdateTask(data.task_id);
+                            }
+                        } else {
+                            showAlert('Lỗi: ' + (data.detail || 'Không thể thực hiện cập nhật'));
+                        }
+                    } catch (e) {
+                        showAlert('Lỗi kết nối: ' + e.message);
+                    } finally {
+                        runningBatchUpdate.value = false;
+                    }
+                };
+
+                watch([currentTab, updatesMainTab, updatesOsSubTab, updatesWpSubTab], () => {
+                    nextTick(() => {
+                        if (window.lucide && typeof window.lucide.createIcons === 'function') {
+                            window.lucide.createIcons({ attrs: { 'stroke-width': 1.75 } });
+                        }
+                    });
+                });
 
                 // Quản lý Chỉnh Sửa Customer Dành Cho Quản Trị Viên (Admin / Reseller)
                 const showEditCustomerModal = ref(false);
@@ -15041,7 +15323,12 @@ if ($host ~* ^www\\.(.*)$) {
                     customerSearchQuery, customerStatusFilter, filteredCustomers,
                     selectedCustomerIds, selectedDomainIds, selectedSubIds, showCustomerStatusMenu, showSubStatusMenu,
                     isAllCustomersSelected, toggleSelectAllCustomers, isAllDomainsSelected, toggleSelectAllDomains,
-                    isAllSubsSelected, toggleSelectAllSubs, handleSetCustomerStatus, handleBatchDeleteCustomers, handleBatchDeleteDomains,
+                    isAllSubsSelected, toggleSelectAllSubs, handleSetCustomerStatus, handleBatchDeleteCustomers, handleDeleteSingleCustomer, handleBatchDeleteDomains,
+                    updatesLoading, updatesRefreshing, updatesMainTab, updatesOsSubTab, updatesWpSubTab, updatesSearch,
+                    updatesOnlyUpdatable, updatesWpDomainFilter, updatesOverview, updatesSummary, selectedUpdateIds,
+                    runningBatchUpdate, activeUpdateTask, updatesWpDomainsList, visibleUpdateItems, isAllVisibleUpdatesSelected,
+                    toggleSelectAllVisibleUpdates, selectAllUpdatableVisible, clearSelectedUpdates, fetchUpdatesOverview,
+                    initUpdateManager, runSelectedUpdates,
                     fetchCustomers, handleAddCustomer, impersonateUser, impersonateWebsiteUser, exitImpersonation, loadHomePage,
                     servicePlans, showAddPlanModal, creatingPlan, newPlan, fetchServicePlans, handleAddPlan,
                     selectedPlanTab, filteredServicePlans, websitePlans, userPlans,

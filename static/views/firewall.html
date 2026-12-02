@@ -175,7 +175,7 @@
                                             <td class="text-[11px] text-slate-500 whitespace-nowrap">{{ rule.created_at || 'Mặc định' }}</td>
                                             <td class="text-right">
                                                 <button @click="handleDeleteFirewallRule(rule)"
-                                                    class="ui-btn ui-btn-xs ui-btn-soft-danger"
+                                                    class="ui-btn ui-btn-danger ui-btn-xs"
                                                     title="Xóa quy tắc này">Xóa</button>
                                             </td>
                                         </tr>
@@ -256,7 +256,7 @@
                                             </td>
                                             <td class="text-[11px] text-slate-500 whitespace-nowrap">{{ src.last_sync || 'Chưa đồng bộ' }}</td>
                                             <td class="text-right">
-                                                <button @click="handleDeleteBlocklist(src)" class="ui-btn ui-btn-xs ui-btn-soft-danger">Xóa</button>
+                                                <button @click="handleDeleteBlocklist(src)" class="ui-btn ui-btn-danger ui-btn-xs">Xóa</button>
                                             </td>
                                         </tr>
                                     </tbody>

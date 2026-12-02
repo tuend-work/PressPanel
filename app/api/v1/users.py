@@ -1,5 +1,6 @@
 import os
 import re
+import platform
 import subprocess
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
@@ -8,7 +9,7 @@ from app.api.deps import get_current_user, require_role
 from app.db.session import get_db_connection
 from app.core.security import get_password_hash, verify_password, create_access_token
 from app.executor.gatekeeper import run_gatekeeper
-from app.api.v1.domains import domain_to_linux_user, sync_nginx_vhost_rate_limit, reload_nginx_service
+from app.api.v1.domains import domain_to_linux_user, get_path_disk_usage_mb, sync_nginx_vhost_rate_limit, reload_nginx_service
 
 router = APIRouter(prefix="/users", tags=["Customer Management"])
 
@@ -122,8 +123,77 @@ async def list_customers(current_user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=403, detail="Chỉ Admin hoặc Reseller mới có quyền xem danh sách Customer.")
 
     rows = await cursor.fetchall()
+    customers = [dict(r) for r in rows]
+
+    domains_by_uid = {}
+    if customers:
+        uids = [c["id"] for c in customers]
+        ph = ",".join(["?"] * len(uids))
+        d_cur = await db.execute(
+            f"SELECT id, user_id, domain_name, document_root, status FROM domains WHERE user_id IN ({ph})",
+            uids,
+        )
+        for d_row in await d_cur.fetchall():
+            d_dict = dict(d_row)
+            domains_by_uid.setdefault(d_dict["user_id"], []).append(d_dict)
+
     await db.close()
-    return [dict(r) for r in rows]
+
+    hub_stats = {}
+    if platform.system() == "Linux" and customers:
+        linux_users = set()
+        for c in customers:
+            if c.get("username"):
+                linux_users.add(c["username"])
+            for d_item in domains_by_uid.get(c["id"], []):
+                linux_users.add(domain_to_linux_user(d_item["domain_name"]))
+        if linux_users:
+            try:
+                from app.services.realtime_metrics import get_all_domains_realtime_usage
+                hub_stats = await get_all_domains_realtime_usage(list(linux_users))
+            except Exception:
+                hub_stats = {}
+
+    for c in customers:
+        user_doms = domains_by_uid.get(c["id"], [])
+        total_disk_mb = 0.0
+        total_cpu_pct = 0.0
+        total_mem_bytes = 0
+        scanned_paths = set()
+        counted_users = set()
+
+        for d_item in user_doms:
+            iso_u = domain_to_linux_user(d_item["domain_name"])
+            home_dir = f"/home/{iso_u}"
+            doc_root = d_item.get("document_root") or ""
+            target_path = home_dir if os.path.isdir(home_dir) else doc_root
+            if target_path and target_path not in scanned_paths:
+                scanned_paths.add(target_path)
+                total_disk_mb += await get_path_disk_usage_mb(target_path)
+
+            if c.get("status") != "suspended" and d_item.get("status") != "suspended" and iso_u not in counted_users:
+                counted_users.add(iso_u)
+                st = hub_stats.get(iso_u, {})
+                total_cpu_pct += float(st.get("cpu_pct", 0.0))
+                total_mem_bytes += max(int(st.get("cgroup_mem_bytes", 0)), int(st.get("rss_bytes", 0)))
+
+        uname = c.get("username") or ""
+        if uname:
+            u_home = f"/home/{uname}"
+            if os.path.isdir(u_home) and u_home not in scanned_paths:
+                scanned_paths.add(u_home)
+                total_disk_mb += await get_path_disk_usage_mb(u_home)
+            if c.get("status") != "suspended" and uname not in counted_users:
+                counted_users.add(uname)
+                st = hub_stats.get(uname, {})
+                total_cpu_pct += float(st.get("cpu_pct", 0.0))
+                total_mem_bytes += max(int(st.get("cgroup_mem_bytes", 0)), int(st.get("rss_bytes", 0)))
+
+        c["cpu_usage_pct"] = round(total_cpu_pct, 1) if c.get("status") != "suspended" else 0.0
+        c["mem_usage_mb"] = round(total_mem_bytes / (1024 * 1024), 1) if c.get("status") != "suspended" else 0.0
+        c["disk_usage_mb"] = round(total_disk_mb, 1)
+
+    return customers
 
 @router.post("/customers/set-status")
 async def set_customers_status(req: CustomerStatusRequest, current_user: dict = Depends(require_role("admin", "reseller"))):
@@ -593,8 +663,77 @@ async def list_service_plans(
     query += " ORDER BY p.id ASC"
     cursor = await db.execute(query, params)
     rows = await cursor.fetchall()
+    customers = [dict(r) for r in rows]
+
+    domains_by_uid = {}
+    if customers:
+        uids = [c["id"] for c in customers]
+        ph = ",".join(["?"] * len(uids))
+        d_cur = await db.execute(
+            f"SELECT id, user_id, domain_name, document_root, status FROM domains WHERE user_id IN ({ph})",
+            uids,
+        )
+        for d_row in await d_cur.fetchall():
+            d_dict = dict(d_row)
+            domains_by_uid.setdefault(d_dict["user_id"], []).append(d_dict)
+
     await db.close()
-    return [dict(r) for r in rows]
+
+    hub_stats = {}
+    if platform.system() == "Linux" and customers:
+        linux_users = set()
+        for c in customers:
+            if c.get("username"):
+                linux_users.add(c["username"])
+            for d_item in domains_by_uid.get(c["id"], []):
+                linux_users.add(domain_to_linux_user(d_item["domain_name"]))
+        if linux_users:
+            try:
+                from app.services.realtime_metrics import get_all_domains_realtime_usage
+                hub_stats = await get_all_domains_realtime_usage(list(linux_users))
+            except Exception:
+                hub_stats = {}
+
+    for c in customers:
+        user_doms = domains_by_uid.get(c["id"], [])
+        total_disk_mb = 0.0
+        total_cpu_pct = 0.0
+        total_mem_bytes = 0
+        scanned_paths = set()
+        counted_users = set()
+
+        for d_item in user_doms:
+            iso_u = domain_to_linux_user(d_item["domain_name"])
+            home_dir = f"/home/{iso_u}"
+            doc_root = d_item.get("document_root") or ""
+            target_path = home_dir if os.path.isdir(home_dir) else doc_root
+            if target_path and target_path not in scanned_paths:
+                scanned_paths.add(target_path)
+                total_disk_mb += await get_path_disk_usage_mb(target_path)
+
+            if c.get("status") != "suspended" and d_item.get("status") != "suspended" and iso_u not in counted_users:
+                counted_users.add(iso_u)
+                st = hub_stats.get(iso_u, {})
+                total_cpu_pct += float(st.get("cpu_pct", 0.0))
+                total_mem_bytes += max(int(st.get("cgroup_mem_bytes", 0)), int(st.get("rss_bytes", 0)))
+
+        uname = c.get("username") or ""
+        if uname:
+            u_home = f"/home/{uname}"
+            if os.path.isdir(u_home) and u_home not in scanned_paths:
+                scanned_paths.add(u_home)
+                total_disk_mb += await get_path_disk_usage_mb(u_home)
+            if c.get("status") != "suspended" and uname not in counted_users:
+                counted_users.add(uname)
+                st = hub_stats.get(uname, {})
+                total_cpu_pct += float(st.get("cpu_pct", 0.0))
+                total_mem_bytes += max(int(st.get("cgroup_mem_bytes", 0)), int(st.get("rss_bytes", 0)))
+
+        c["cpu_usage_pct"] = round(total_cpu_pct, 1) if c.get("status") != "suspended" else 0.0
+        c["mem_usage_mb"] = round(total_mem_bytes / (1024 * 1024), 1) if c.get("status") != "suspended" else 0.0
+        c["disk_usage_mb"] = round(total_disk_mb, 1)
+
+    return customers
 
 @router.post("/plans")
 async def create_service_plan(req: PlanCreate, current_user: dict = Depends(require_role("admin", "reseller", "user"))):

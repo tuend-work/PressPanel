@@ -136,17 +136,17 @@
                                             <template v-if="app.installed">
                                                 <div class="inline-flex items-center justify-end gap-1.5">
                                                     <button type="button" @click="app.category === 'php' ? handleCheckPhpUpdate(app) : handleAppAction(app.id, 'update')"
-                                                        class="ui-btn ui-btn-secondary ui-btn-xs"
+                                                        class="ui-btn ui-btn-primary ui-btn-xs"
                                                         title="Cập nhật phiên bản mới nhất">
                                                         <span>Update</span>
                                                     </button>
                                                     <button type="button" @click="openAppSettings(app)"
-                                                        class="ui-btn ui-btn-secondary ui-btn-xs"
+                                                        class="ui-btn ui-btn-primary ui-btn-xs"
                                                         title="Cài đặt &amp; Quản trị dịch vụ">
                                                         <span>Setting</span>
                                                     </button>
                                                     <button type="button" @click="handleAppAction(app.id, 'uninstall')"
-                                                        class="ui-btn ui-btn-soft-danger ui-btn-xs"
+                                                        class="ui-btn ui-btn-danger ui-btn-xs"
                                                         title="Gỡ cài đặt">
                                                         <span>Uninstall</span>
                                                     </button>

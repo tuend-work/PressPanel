@@ -336,9 +336,14 @@
                                                             <span v-if="!mu.databases || mu.databases.length === 0" class="text-slate-500 text-[11px]">Chưa gán DB</span>
                                                         </div>
                                                     </td>
-                                                    <td class="py-2.5 px-3 text-right space-x-1.5 whitespace-nowrap">
-                                                        <button @click="changeMysqlUserPassword(mu)" class="px-2.5 py-1 rounded bg-surface hover:bg-surface text-amber-300 border border-default text-[11px]"><i data-lucide="key" class="w-3.5 h-3.5 inline-block mr-1 text-amber-400"></i>Đổi Mật Khẩu</button>
-                                                        <button @click="deleteMysqlUser(mu)" class="px-2.5 py-1 rounded bg-surface hover:bg-rose-950/60 text-rose-400 border border-default text-[11px]">Xóa</button>
+                                                    <td class="py-2.5 px-3 text-right whitespace-nowrap">
+                                                        <div class="inline-flex items-center justify-end gap-1.5">
+                                                            <button type="button" @click="changeMysqlUserPassword(mu)" class="ui-btn ui-btn-primary ui-btn-xs">
+                                                                <i data-lucide="key" class="w-3 h-3"></i>
+                                                                <span>Đổi Mật Khẩu</span>
+                                                            </button>
+                                                            <button type="button" @click="deleteMysqlUser(mu)" class="ui-btn ui-btn-danger ui-btn-xs">Xóa</button>
+                                                        </div>
                                                     </td>
                                                 </tr>
                                             </tbody>
@@ -928,16 +933,14 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                                         <td class="py-2.5 px-2.5 text-slate-300">
                                                             <div class="truncate">{{ db.location || 'Localhost' }}</div>
                                                         </td>
-                                                        <td class="py-2.5 px-3 text-right whitespace-nowrap text-[11.5px] font-medium">
-                                                            <button @click="handleManageDb(db)" class="text-emerald-400 hover:text-emerald-300 hover:underline">phpMyAdmin</button>
-                                                            <span class="text-slate-600 mx-1">|</span>
-                                                            <button @click="handleDbPermission(db)" class="text-emerald-400 hover:text-emerald-300 hover:underline">Permission</button>
-                                                            <span class="text-slate-600 mx-1">|</span>
-                                                            <button @click="handleDbTools(db)" class="text-emerald-400 hover:text-emerald-300 hover:underline">Tools</button>
-                                                            <span class="text-slate-600 mx-1">|</span>
-                                                            <button @click="handleChangeDbPassword(db)" class="text-emerald-400 hover:text-emerald-300 hover:underline">Password</button>
-                                                            <span class="text-slate-600 mx-1">|</span>
-                                                            <button @click="handleDeleteDatabase(db)" class="text-emerald-400 hover:text-rose-400 hover:underline">Delete</button>
+                                                        <td class="py-2.5 px-3 text-right whitespace-nowrap">
+                                                            <div class="inline-flex items-center justify-end gap-1.5">
+                                                                <button type="button" @click="handleManageDb(db)" class="ui-btn ui-btn-primary ui-btn-xs">phpMyAdmin</button>
+                                                                <button type="button" @click="handleDbPermission(db)" class="ui-btn ui-btn-primary ui-btn-xs">Permission</button>
+                                                                <button type="button" @click="handleDbTools(db)" class="ui-btn ui-btn-primary ui-btn-xs">Tools</button>
+                                                                <button type="button" @click="handleChangeDbPassword(db)" class="ui-btn ui-btn-primary ui-btn-xs">Password</button>
+                                                                <button type="button" @click="handleDeleteDatabase(db)" class="ui-btn ui-btn-danger ui-btn-xs">Delete</button>
+                                                            </div>
                                                         </td>
                                                     </tr>
                                                 </tbody>

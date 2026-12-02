@@ -1,0 +1,280 @@
+<div v-if="currentTab === 'updates'" class="space-y-4 max-w-7xl mx-auto">
+    <!-- 1. Summary Stat Cards -->
+    <div v-if="currentUser.role === 'admin'" class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div class="ui-stat-card">
+            <div class="flex items-center justify-between text-xs text-muted">
+                <span>Tổng Cần Cập Nhật</span>
+                <i data-lucide="arrow-up-circle" class="w-4 h-4 text-primary"></i>
+            </div>
+            <div class="text-xl font-bold font-mono text-main mt-1">{{ updatesSummary.total_updates || 0 }}</div>
+            <div class="text-[11px] text-muted mt-0.5 truncate">Toàn bộ thành phần máy chủ</div>
+        </div>
+        <div class="ui-stat-card">
+            <div class="flex items-center justify-between text-xs text-muted">
+                <span>OS, Kernel &amp; Thư Viện</span>
+                <i data-lucide="cpu" class="w-4 h-4 text-amber-400"></i>
+            </div>
+            <div class="text-xl font-bold font-mono text-main mt-1">{{ updatesSummary.os_total_updates || 0 }}</div>
+            <div class="text-[11px] text-muted mt-0.5 truncate flex items-center gap-1.5">
+                <span class="font-mono">{{ updatesOverview.os_info?.kernel || 'Linux' }}</span>
+                <span v-if="updatesOverview.os_info?.reboot_required" class="ui-badge ui-badge-error text-[9.5px]">Reboot</span>
+            </div>
+        </div>
+        <div class="ui-stat-card">
+            <div class="flex items-center justify-between text-xs text-muted">
+                <span>Apps &amp; PressPanel</span>
+                <i data-lucide="package" class="w-4 h-4 text-emerald-400"></i>
+            </div>
+            <div class="text-xl font-bold font-mono text-main mt-1">{{ (updatesSummary.apps_updates || 0) + (updatesSummary.panel_updates || 0) }}</div>
+            <div class="text-[11px] text-muted mt-0.5 truncate">Panel v{{ updatesOverview.panel?.current_version || panelVersion }}</div>
+        </div>
+        <div class="ui-stat-card">
+            <div class="flex items-center justify-between text-xs text-muted">
+                <span>WordPress (Core/Plugin/Theme)</span>
+                <i data-lucide="globe" class="w-4 h-4 text-sky-400"></i>
+            </div>
+            <div class="text-xl font-bold font-mono text-main mt-1">{{ updatesSummary.wp_updates || 0 }}</div>
+            <div class="text-[11px] text-muted mt-0.5 truncate">{{ updatesSummary.wp_total_items || 0 }} thành phần WP</div>
+        </div>
+    </div>
+    <div v-else class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div class="ui-stat-card">
+            <div class="flex items-center justify-between text-xs text-muted">
+                <span>Tổng Cần Cập Nhật</span>
+                <i data-lucide="arrow-up-circle" class="w-4 h-4 text-primary"></i>
+            </div>
+            <div class="text-xl font-bold font-mono text-main mt-1">{{ updatesSummary.wp_updates || 0 }}</div>
+            <div class="text-[11px] text-muted mt-0.5">Website thuộc tài khoản</div>
+        </div>
+        <div class="ui-stat-card">
+            <div class="flex items-center justify-between text-xs text-muted">
+                <span>WP Core</span>
+                <i data-lucide="box" class="w-4 h-4 text-sky-400"></i>
+            </div>
+            <div class="text-xl font-bold font-mono text-main mt-1">{{ updatesSummary.wp_core_updates || 0 }}</div>
+            <div class="text-[11px] text-muted mt-0.5">Nhân WordPress</div>
+        </div>
+        <div class="ui-stat-card">
+            <div class="flex items-center justify-between text-xs text-muted">
+                <span>Plugins</span>
+                <i data-lucide="plug" class="w-4 h-4 text-emerald-400"></i>
+            </div>
+            <div class="text-xl font-bold font-mono text-main mt-1">{{ updatesSummary.wp_plugin_updates || 0 }}</div>
+            <div class="text-[11px] text-muted mt-0.5">Plugin cần cập nhật</div>
+        </div>
+        <div class="ui-stat-card">
+            <div class="flex items-center justify-between text-xs text-muted">
+                <span>Themes</span>
+                <i data-lucide="palette" class="w-4 h-4 text-amber-400"></i>
+            </div>
+            <div class="text-xl font-bold font-mono text-main mt-1">{{ updatesSummary.wp_theme_updates || 0 }}</div>
+            <div class="text-[11px] text-muted mt-0.5">Giao diện cần cập nhật</div>
+        </div>
+    </div>
+
+    <!-- 2. Primary Category Tabs & Global Actions -->
+    <div class="ui-tabs-bar">
+        <div class="ui-tabs-list">
+            <template v-if="currentUser.role === 'admin'">
+                <button type="button" @click="updatesMainTab = 'all'"
+                    :class="['ui-tab', updatesMainTab === 'all' ? 'active' : '']">
+                    <i data-lucide="layers"></i>
+                    <span>Tất Cả</span>
+                    <span class="ui-tab-count">{{ updatesSummary.total_updates || 0 }}</span>
+                </button>
+                <button type="button" @click="updatesMainTab = 'panel'"
+                    :class="['ui-tab', updatesMainTab === 'panel' ? 'active' : '']">
+                    <i data-lucide="shield"></i>
+                    <span>PressPanel</span>
+                    <span class="ui-tab-count">{{ updatesSummary.panel_updates || 0 }}</span>
+                </button>
+                <button type="button" @click="updatesMainTab = 'os'"
+                    :class="['ui-tab', updatesMainTab === 'os' ? 'active' : '']">
+                    <i data-lucide="cpu"></i>
+                    <span>OS, Kernel &amp; Thư Viện</span>
+                    <span class="ui-tab-count">{{ updatesSummary.os_total_updates || 0 }}</span>
+                </button>
+                <button type="button" @click="updatesMainTab = 'apps'"
+                    :class="['ui-tab', updatesMainTab === 'apps' ? 'active' : '']">
+                    <i data-lucide="package"></i>
+                    <span>Apps &amp; Services</span>
+                    <span class="ui-tab-count">{{ updatesSummary.apps_updates || 0 }}</span>
+                </button>
+            </template>
+            <button type="button" @click="updatesMainTab = 'wordpress'"
+                :class="['ui-tab', updatesMainTab === 'wordpress' ? 'active' : '']">
+                <i data-lucide="globe"></i>
+                <span>WordPress</span>
+                <span class="ui-tab-count">{{ updatesSummary.wp_updates || 0 }}</span>
+            </button>
+        </div>
+
+        <div class="flex items-center gap-2 flex-wrap">
+            <button type="button" @click="fetchUpdatesOverview(true)" :disabled="updatesRefreshing || updatesLoading"
+                class="ui-btn ui-btn-secondary ui-btn-sm">
+                <span v-if="updatesRefreshing" class="inline-flex items-center"><i data-lucide="loader" class="w-3.5 h-3.5 animate-spin"></i></span>
+                <span v-else class="inline-flex items-center"><i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i></span>
+                <span>{{ updatesRefreshing ? 'Đang Quét...' : 'Kiểm Tra Cập Nhật' }}</span>
+            </button>
+            <button type="button" @click="runSelectedUpdates()" :disabled="selectedUpdateIds.length === 0 || runningBatchUpdate"
+                class="ui-btn ui-btn-primary ui-btn-sm">
+                <span v-if="runningBatchUpdate" class="inline-flex items-center"><i data-lucide="loader" class="w-3.5 h-3.5 animate-spin"></i></span>
+                <span v-else class="inline-flex items-center"><i data-lucide="download-cloud" class="w-3.5 h-3.5"></i></span>
+                <span>Cập Nhật Đã Chọn ({{ selectedUpdateIds.length }})</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- 3. Sub-Tabs for OS & WordPress -->
+    <div v-if="(updatesMainTab === 'os' && currentUser.role === 'admin') || updatesMainTab === 'wordpress'" class="ui-card overflow-hidden">
+        <div v-if="updatesMainTab === 'os' && currentUser.role === 'admin'" class="ui-subtabs-bar">
+            <div class="ui-subtabs-list">
+                <button type="button" @click="updatesOsSubTab = 'all'"
+                    :class="['ui-subtab', updatesOsSubTab === 'all' ? 'active' : '']">
+                    <span>Tất Cả OS ({{ updatesSummary.os_total_updates || 0 }})</span>
+                </button>
+                <button type="button" @click="updatesOsSubTab = 'kernel'"
+                    :class="['ui-subtab', updatesOsSubTab === 'kernel' ? 'active' : '']">
+                    <span>Kernel ({{ updatesSummary.kernel_updates || 0 }})</span>
+                </button>
+                <button type="button" @click="updatesOsSubTab = 'library'"
+                    :class="['ui-subtab', updatesOsSubTab === 'library' ? 'active' : '']">
+                    <span>Thư Viện ({{ updatesSummary.library_updates || 0 }})</span>
+                </button>
+                <button type="button" @click="updatesOsSubTab = 'os'"
+                    :class="['ui-subtab', updatesOsSubTab === 'os' ? 'active' : '']">
+                    <span>Gói Hệ Thống ({{ updatesSummary.os_other_updates || 0 }})</span>
+                </button>
+            </div>
+            <div class="text-[11px] font-mono text-muted shrink-0 hidden sm:block">
+                {{ updatesOverview.os_info?.os_name || '' }}
+            </div>
+        </div>
+
+        <div v-else-if="updatesMainTab === 'wordpress'" class="ui-subtabs-bar">
+            <div class="ui-subtabs-list">
+                <button type="button" @click="updatesWpSubTab = 'wp_core'"
+                    :class="['ui-subtab', updatesWpSubTab === 'wp_core' ? 'active' : '']">
+                    <span>WP Core ({{ updatesSummary.wp_core_updates || 0 }})</span>
+                </button>
+                <button type="button" @click="updatesWpSubTab = 'wp_plugins'"
+                    :class="['ui-subtab', updatesWpSubTab === 'wp_plugins' ? 'active' : '']">
+                    <span>Plugins ({{ updatesSummary.wp_plugin_updates || 0 }})</span>
+                </button>
+                <button type="button" @click="updatesWpSubTab = 'wp_themes'"
+                    :class="['ui-subtab', updatesWpSubTab === 'wp_themes' ? 'active' : '']">
+                    <span>Themes ({{ updatesSummary.wp_theme_updates || 0 }})</span>
+                </button>
+            </div>
+            <div class="flex items-center gap-2 py-1.5 shrink-0">
+                <select v-model="updatesWpDomainFilter" class="ui-select ui-input-sm w-44 font-mono">
+                    <option value="all">Tất cả Websites</option>
+                    <option v-for="dom in updatesWpDomainsList" :key="dom" :value="dom">{{ dom }}</option>
+                </select>
+            </div>
+        </div>
+    </div>
+
+    <!-- 4. Filter & Selection Toolbar -->
+    <div class="ui-toolbar">
+        <div class="flex flex-wrap items-center gap-2.5 flex-1 min-w-[260px]">
+            <div class="relative flex-1 max-w-xs">
+                <i data-lucide="search" class="w-3.5 h-3.5 text-muted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                <input type="text" v-model="updatesSearch" placeholder="Tìm gói, app, plugin, domain..."
+                    class="ui-input ui-input-sm pl-8">
+            </div>
+            <label class="inline-flex items-center gap-2 cursor-pointer text-xs text-sub">
+                <input type="checkbox" v-model="updatesOnlyUpdatable" class="ui-checkbox">
+                <span>Chỉ hiện có bản mới</span>
+            </label>
+            <button type="button" @click="selectAllUpdatableVisible" class="ui-btn ui-btn-secondary ui-btn-xs">
+                <span>Chọn tất cả có bản mới</span>
+            </button>
+            <button type="button" v-if="selectedUpdateIds.length > 0" @click="clearSelectedUpdates" class="ui-btn ui-btn-outline ui-btn-xs">
+                <span>Bỏ chọn</span>
+            </button>
+        </div>
+        <div class="text-[11px] font-mono text-muted shrink-0">
+            Quét lúc: {{ updatesOverview.scanned_at || '—' }}
+        </div>
+    </div>
+
+    <!-- 5. Live Batch Update Console (Visible when running or completed) -->
+    <div v-if="activeUpdateTask" class="ui-card p-4 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 text-xs font-semibold text-main">
+                <i data-lucide="terminal" class="w-4 h-4 text-primary"></i>
+                <span>{{ activeUpdateTask.action || 'Tiến trình cập nhật' }}</span>
+                <span class="ui-badge font-mono"
+                    :class="activeUpdateTask.task_status === 'completed' ? 'ui-badge-success' : (activeUpdateTask.task_status === 'failed' ? 'ui-badge-error' : 'ui-badge-warning')">
+                    {{ activeUpdateTask.task_status }}
+                </span>
+            </div>
+            <button type="button" @click="activeUpdateTask = null" class="ui-btn ui-btn-ghost ui-btn-xs" title="Ẩn khung log">
+                <i data-lucide="x" class="w-3.5 h-3.5"></i>
+            </button>
+        </div>
+        <pre class="p-3 rounded-[7px] bg-[#0a0f1a] border border-default text-slate-200 font-mono text-[11px] max-h-56 overflow-auto custom-scrollbar whitespace-pre-wrap leading-relaxed">{{ activeUpdateTask.log_output || 'Đang khởi chạy tiến trình cập nhật...' }}</pre>
+    </div>
+
+    <!-- 6. Updates Table -->
+    <div class="ui-table-wrap">
+        <table class="ui-table">
+            <thead>
+                <tr>
+                    <th class="w-10 text-left">
+                        <input type="checkbox" :checked="isAllVisibleUpdatesSelected" @change="toggleSelectAllVisibleUpdates" class="ui-checkbox">
+                    </th>
+                    <th>Thành Phần</th>
+                    <th class="w-32">Danh Mục</th>
+                    <th class="w-44">Phiên Bản Hiện Tại</th>
+                    <th class="w-44">Phiên Bản Mới</th>
+                    <th class="w-32 text-center">Trạng Thái</th>
+                    <th class="w-28 text-right">Thao Tác</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr v-if="updatesLoading">
+                    <td colspan="7" class="py-12 text-center text-muted text-xs">
+                        Đang kiểm tra các gói, ứng dụng và WordPress trên máy chủ...
+                    </td>
+                </tr>
+                <tr v-else-if="visibleUpdateItems.length === 0">
+                    <td colspan="7" class="py-12 text-center text-muted text-xs">
+                        Không có thành phần nào cần cập nhật hoặc phù hợp bộ lọc.
+                    </td>
+                </tr>
+                <tr v-else v-for="item in visibleUpdateItems" :key="item.id">
+                    <td class="w-10 text-left">
+                        <input type="checkbox" :value="item.id" v-model="selectedUpdateIds" class="ui-checkbox">
+                    </td>
+                    <td>
+                        <div class="font-semibold text-main text-xs">{{ item.name }}</div>
+                        <div class="text-[11px] font-mono text-muted truncate max-w-md">{{ item.description || item.domain || item.target }}</div>
+                    </td>
+                    <td>
+                        <span class="ui-badge font-mono uppercase text-[10px]">
+                            {{ item.sub_category || item.category }}
+                        </span>
+                    </td>
+                    <td class="font-mono text-xs text-sub truncate max-w-[175px]" :title="item.current_version">{{ item.current_version }}</td>
+                    <td class="font-mono text-xs font-semibold truncate max-w-[175px]" :class="item.has_update ? 'text-primary' : 'text-muted'" :title="item.latest_version">
+                        {{ item.latest_version }}
+                    </td>
+                    <td class="text-center">
+                        <span v-if="item.is_security" class="ui-badge ui-badge-error">Security</span>
+                        <span v-else-if="item.has_update" class="ui-badge ui-badge-warning">Có bản mới</span>
+                        <span v-else class="ui-badge ui-badge-success">Mới nhất</span>
+                    </td>
+                    <td class="text-right whitespace-nowrap">
+                        <button type="button" @click="runSelectedUpdates(item)"
+                            :disabled="!item.has_update || runningBatchUpdate"
+                            class="ui-btn ui-btn-primary ui-btn-xs">
+                            <span>Update</span>
+                        </button>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>

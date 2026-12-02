@@ -177,19 +177,22 @@
                                                                             <span v-else-if="b.status === 'running'" class="text-sky-400 animate-pulse">● Đang chạy</span>
                                                                             <span v-else class="text-rose-400 cursor-help" :title="b.error_msg">● Lỗi</span>
                                                                         </td>
-                                                                        <td class="py-2 px-3 text-right space-x-1.5 whitespace-nowrap">
-                                                                            <button v-if="b.status === 'success'" @click="openRestoreModal(b)"
-                                                                                class="px-2.5 py-1 rounded bg-blue-600/25 hover:bg-blue-600/40 text-blue-300 border border-blue-500/30 font-semibold">
-                                                                                <i data-lucide="refresh-cw" class="w-3.5 h-3.5 inline-block mr-1"></i>Khôi phục
-                                                                            </button>
-                                                                            <button v-if="b.status === 'success' && (currentUser.role === 'admin' || b.created_by_role !== 'admin')" @click="downloadBackupFile(b)"
-                                                                                class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700">
-                                                                                Tải
-                                                                            </button>
-                                                                            <button v-if="currentUser.role === 'admin' || b.created_by_role !== 'admin'" @click="handleDeleteBackup(b)"
-                                                                                class="px-2 py-1 rounded bg-rose-600/15 hover:bg-rose-600/30 text-rose-400 border border-rose-500/25">
-                                                                                Xóa
-                                                                            </button>
+                                                                        <td class="py-2 px-3 text-right whitespace-nowrap">
+                                                                            <div class="inline-flex items-center justify-end gap-1.5">
+                                                                                <button v-if="b.status === 'success'" type="button" @click="openRestoreModal(b)"
+                                                                                    class="ui-btn ui-btn-primary ui-btn-xs">
+                                                                                    <i data-lucide="refresh-cw" class="w-3 h-3"></i>
+                                                                                    <span>Khôi phục</span>
+                                                                                </button>
+                                                                                <button v-if="b.status === 'success' && (currentUser.role === 'admin' || b.created_by_role !== 'admin')" type="button" @click="downloadBackupFile(b)"
+                                                                                    class="ui-btn ui-btn-primary ui-btn-xs">
+                                                                                    <span>Tải</span>
+                                                                                </button>
+                                                                                <button v-if="currentUser.role === 'admin' || b.created_by_role !== 'admin'" type="button" @click="handleDeleteBackup(b)"
+                                                                                    class="ui-btn ui-btn-danger ui-btn-xs">
+                                                                                    <span>Xóa</span>
+                                                                                </button>
+                                                                            </div>
                                                                         </td>
                                                                     </tr>
                                                                 </tbody>
@@ -429,13 +432,15 @@
                                                 <td class="py-3 px-3 font-mono font-bold text-amber-400 whitespace-nowrap">{{ s.retention_count }} {{ s.retention_type === 'days' ? 'ngày' : 'chuỗi' }}</td>
                                                 <td class="py-3 px-3 text-sky-300 max-w-[200px] truncate" :title="s.destination_name">{{ s.destination_name }}</td>
                                                 <td class="py-3 px-3 text-[11px] text-slate-500 whitespace-nowrap">{{ s.last_run }}</td>
-                                                <td class="py-3 px-4 text-right space-x-2 whitespace-nowrap">
-                                                    <button @click="handleRunScheduleNow(s)" class="text-sky-400 hover:underline text-xs font-medium">Chạy ngay</button>
-                                                    <button @click="openEditScheduleModal(s)" class="text-slate-300 hover:underline text-xs font-medium">Sửa</button>
-                                                    <button @click="handleToggleSchedule(s)" :class="s.enabled ? 'text-amber-400' : 'text-sky-400'" class="text-xs hover:underline font-medium">
-                                                        {{ s.enabled ? 'Tạm dừng' : 'Bật lại' }}
-                                                    </button>
-                                                    <button @click="handleDeleteSchedule(s)" class="text-rose-400 hover:underline text-xs font-medium">Xóa</button>
+                                                <td class="py-3 px-4 text-right whitespace-nowrap">
+                                                    <div class="inline-flex items-center justify-end gap-1.5">
+                                                        <button type="button" @click="handleRunScheduleNow(s)" class="ui-btn ui-btn-primary ui-btn-xs">Chạy ngay</button>
+                                                        <button type="button" @click="openEditScheduleModal(s)" class="ui-btn ui-btn-primary ui-btn-xs">Sửa</button>
+                                                        <button type="button" @click="handleToggleSchedule(s)" class="ui-btn ui-btn-primary ui-btn-xs">
+                                                            {{ s.enabled ? 'Tạm dừng' : 'Bật lại' }}
+                                                        </button>
+                                                        <button type="button" @click="handleDeleteSchedule(s)" class="ui-btn ui-btn-danger ui-btn-xs">Xóa</button>
+                                                    </div>
                                                 </td>
                                             </tr>
                                             <tr v-if="backupSchedules.length === 0">

@@ -1142,14 +1142,14 @@
                             <td class="px-3.5 py-2.5 text-right whitespace-nowrap">
                                 <div class="inline-flex items-center gap-1.5 font-sans">
                                     <button type="button" @click="openProcessDetail(p)"
-                                        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-600/20 hover:bg-sky-600/35 text-sky-300 border border-sky-500/30 text-[11px] font-semibold transition"
+                                        class="ui-btn ui-btn-primary ui-btn-xs"
                                         title="Xem thông tin chi tiết Process">
                                         <i data-lucide="eye" class="w-3 h-3"></i>
                                         <span>Chi tiết</span>
                                     </button>
                                     <button type="button" @click="killProcess(p, 'TERM')"
                                         :disabled="killingPid === String(p.pid) || Number(p.pid) <= 1"
-                                        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600/20 hover:bg-rose-600/40 text-rose-300 border border-rose-500/30 text-[11px] font-semibold transition disabled:opacity-40"
+                                        class="ui-btn ui-btn-danger ui-btn-xs"
                                         title="Kill Process (SIGTERM)">
                                         <i data-lucide="skull" class="w-3 h-3"></i>
                                         <span>Kill</span>

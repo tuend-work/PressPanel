@@ -191,7 +191,7 @@ main {
 /* Variants */
 .ui-btn-primary {
     background-color: var(--color-primary);
-    color: var(--text-inverse);
+    color: #ffffff !important;
 }
 .ui-btn-primary:hover:not(:disabled) {
     background-color: var(--color-primary-hover);
@@ -224,10 +224,16 @@ main {
 }
 .ui-btn-danger {
     background-color: var(--color-error);
-    color: var(--text-inverse);
+    color: #ffffff !important;
 }
 .ui-btn-danger:hover:not(:disabled) {
-    filter: brightness(0.92);
+    background-color: #b91c1c;
+}
+html.light main .ui-btn-primary,
+html.light main .ui-btn-danger,
+html.light .ui-btn-primary,
+html.light .ui-btn-danger {
+    color: #ffffff !important;
 }
 .ui-btn-soft-primary {
     background-color: var(--color-primary-soft);
