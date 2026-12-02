@@ -54,8 +54,8 @@ html.light {
     --radius-sm: 7px;
     --radius-md: 7px;
     --radius-lg: 7px;
-    --radius-card: 12px;
-    --radius-control: 8px;
+    --radius-card: 7px;
+    --radius-control: 7px;
     --radius-full: 9999px;
 
     /* Elevation */

@@ -81,8 +81,8 @@
         }
     </script>
     <!-- Design Tokens & Core Component Styles -->
-    <link rel="stylesheet" href="/static/css/tokens.css?v=0.10.18">
-    <link rel="stylesheet" href="/static/css/components.css?v=0.11.11">
+    <link rel="stylesheet" href="/static/css/tokens.css?v=0.13.1">
+    <link rel="stylesheet" href="/static/css/components.css?v=0.13.1">
     <!-- Vue 3 CDN (Chạy trực tiếp không cần build npm) -->
     <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
     <!-- Lucide Icons -->
@@ -124,12 +124,12 @@
         html.light #pp-boot-splash-bg { background: #f8fafc; }
         #pp-splash-stage { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; }
         #pp-splash-brand { display: flex; align-items: center; gap: 8px; transform: translate3d(0, 0, 0) scale(1.85); transform-origin: center center; }
-        #pp-splash-logo-box { width: 34px; height: 34px; border-radius: 8px; overflow: hidden; flex-shrink: 0; }
+        #pp-splash-logo-box { width: 34px; height: 34px; border-radius: 7px; overflow: hidden; flex-shrink: 0; }
         #pp-splash-logo-img { width: 100%; height: 100%; object-fit: cover; display: block; }
     </style>
 </head>
 <body class="min-h-screen custom-scrollbar antialiased transition-colors duration-200">
-    <!-- Pre-Vue Boot Splash Screen (0ms render, FLIP glides into live brand target) -->
+    <!-- Pre-Vue Boot Splash Screen (0ms render, zooms out and vanishes smoothly) -->
     <div id="pp-boot-splash" aria-hidden="true">
         <div id="pp-boot-splash-bg"></div>
         <div id="pp-splash-stage">
@@ -254,7 +254,7 @@
                         <div class="h-14 px-3 flex items-center border-b border-slate-800/80 bg-[#0a111c] cursor-pointer hover:bg-slate-800/50 transition group select-none"
                              @click="loadHomePage" title="Về trang chính Tổng quan">
                             <div id="pp-sidebar-brand-target" class="flex items-center gap-2 min-w-0">
-                                <div class="w-[34px] h-[34px] rounded-[8px] flex items-center justify-center shrink-0 overflow-hidden shadow-md group-hover:scale-105 transition-transform">
+                                <div class="w-[34px] h-[34px] rounded-[7px] flex items-center justify-center shrink-0 overflow-hidden shadow-md group-hover:scale-105 transition-transform">
                                     <img :src="whiteLabelConfig.logo_url || '/static/img/logo.png'" alt="Logo" class="w-full h-full object-cover block">
                                 </div>
                                 <div class="flex flex-col min-w-0">
@@ -15090,83 +15090,58 @@ if ($host ~* ^www\\.(.*)$) {
             const brandEl = document.getElementById('pp-splash-brand');
             const barEl = document.getElementById('pp-splash-bar');
 
+            let cleaned = false;
             const cleanup = () => {
+                if (cleaned) return;
+                cleaned = true;
                 if (window.__ppSplashFailsafe) {
                     clearTimeout(window.__ppSplashFailsafe);
                     window.__ppSplashFailsafe = null;
                 }
-                const t1 = document.getElementById('pp-sidebar-brand-target');
-                const t2 = document.getElementById('pp-login-brand-target');
-                if (t1) t1.style.visibility = '';
-                if (t2) t2.style.visibility = '';
                 if (splash.parentNode) splash.parentNode.removeChild(splash);
             };
 
             try {
-                // Wait briefly for web fonts (max 260ms) and ensure intentional centered beat (240ms)
+                // Wait briefly for web fonts (max 260ms) and ensure intentional centered beat (260ms)
                 const fontWait = (document.fonts && document.fonts.ready)
                     ? Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 260))])
                     : Promise.resolve();
                 const now = (window.performance && performance.now) ? performance.now() : Date.now();
                 const elapsed = now - (window.__ppBootStart || now);
-                const minBeat = Math.max(0, 240 - elapsed);
+                const minBeat = Math.max(0, 260 - elapsed);
                 await Promise.all([fontWait, new Promise(r => setTimeout(r, minBeat))]);
 
                 // Wait two animation frames so mounted Vue layout is settled
                 await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
 
                 const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-                const cand = document.getElementById('pp-sidebar-brand-target') || document.getElementById('pp-login-brand-target');
-                let targetEl = null;
-                if (cand) {
-                    const tr = cand.getBoundingClientRect();
-                    if (tr.width > 0 && tr.height > 0 && tr.left >= 0 && tr.top >= 0 && tr.right <= window.innerWidth) {
-                        targetEl = cand;
-                    }
-                }
+                splash.style.pointerEvents = 'none';
 
-                if (reducedMotion || !targetEl || !brandEl) {
-                    splash.style.pointerEvents = 'none';
-                    splash.style.transition = 'opacity 280ms ease';
+                if (reducedMotion || !brandEl) {
+                    splash.style.transition = 'opacity 240ms ease';
                     splash.style.opacity = '0';
-                    setTimeout(cleanup, 290);
+                    setTimeout(cleanup, 260);
                     return;
                 }
 
                 if (barEl) barEl.style.opacity = '0';
 
-                // Freeze centered scale(1.85) before computing FLIP delta
+                // Freeze centered scale before in-place zoom-out & vanish
+                const startScale = window.innerWidth <= 480 ? 1.35 : 1.85;
                 brandEl.style.animation = 'none';
-                brandEl.style.transform = 'translate3d(0px, 0px, 0) scale(1.85)';
+                brandEl.style.transform = `translate3d(0px, 0px, 0) scale(${startScale})`;
+                brandEl.style.opacity = '1';
                 void brandEl.offsetWidth;
 
-                const brandRect = brandEl.getBoundingClientRect();
-                const targetRect = targetEl.getBoundingClientRect();
-
-                const dx = (targetRect.left + targetRect.width / 2) - (brandRect.left + brandRect.width / 2);
-                const dy = (targetRect.top + targetRect.height / 2) - (brandRect.top + brandRect.height / 2);
-                const baseWidth = brandEl.offsetWidth || 180;
-                const baseHeight = brandEl.offsetHeight || 34;
-                const rawScale = ((targetRect.width / baseWidth) + (targetRect.height / baseHeight)) / 2;
-                const targetScale = Math.min(2.2, Math.max(0.7, rawScale));
-
-                targetEl.style.visibility = 'hidden';
-                splash.style.pointerEvents = 'none';
-
-                brandEl.style.transition = 'transform 620ms cubic-bezier(0.22, 1, 0.36, 1)';
-                brandEl.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(${targetScale.toFixed(3)})`;
+                brandEl.style.transition = 'transform 460ms cubic-bezier(0.4, 0, 0.2, 1), opacity 420ms cubic-bezier(0.4, 0, 0.2, 1)';
+                brandEl.style.transform = 'translate3d(0px, 0px, 0) scale(0.35)';
+                brandEl.style.opacity = '0';
                 if (bgEl) bgEl.style.opacity = '0';
 
-                let done = false;
-                const finish = () => {
-                    if (done) return;
-                    done = true;
-                    cleanup();
-                };
                 brandEl.addEventListener('transitionend', (e) => {
-                    if (e.target === brandEl && e.propertyName === 'transform') finish();
+                    if (e.target === brandEl && (e.propertyName === 'transform' || e.propertyName === 'opacity')) cleanup();
                 }, { once: true });
-                setTimeout(finish, 660);
+                setTimeout(cleanup, 520);
             } catch (err) {
                 cleanup();
             }

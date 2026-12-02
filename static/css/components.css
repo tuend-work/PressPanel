@@ -182,7 +182,7 @@ main {
 }
 
 /* Sizes */
-.ui-btn-xs { height: 1.75rem; padding: 0 0.625rem; font-size: 0.71875rem; font-weight: 600; border-radius: 6px; }
+.ui-btn-xs { height: 1.75rem; padding: 0 0.625rem; font-size: 0.71875rem; font-weight: 600; border-radius: var(--radius-sm); }
 .ui-btn-sm { height: 2rem; padding: 0 0.75rem; font-size: 0.75rem; border-radius: var(--radius-control); }
 .ui-btn-md { height: 2.25rem; padding: 0 1rem; font-size: 0.875rem; }
 .ui-btn-lg { height: 2.5rem; padding: 0 1.25rem; font-size: 0.875rem; font-weight: 600; }
@@ -950,7 +950,7 @@ html.dark .ace_button:hover {
 }
 
 /* --------------------------------------------------------------------------
-   Boot Splash Screen & GPU FLIP Glide-Zoom Animation
+   Boot Splash Screen & Zoom-Out Disappear Animation
    -------------------------------------------------------------------------- */
 #pp-boot-splash {
     position: fixed;
@@ -967,7 +967,7 @@ html.dark .ace_button:hover {
     inset: 0;
     background: #0a111c;
     background-image: radial-gradient(circle at 50% 45%, rgba(59, 130, 246, 0.16), transparent 55%);
-    transition: opacity 520ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: opacity 440ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 html.light #pp-boot-splash-bg {
@@ -989,14 +989,14 @@ html.light #pp-boot-splash-bg {
     gap: 8px;
     transform: translate3d(0, 0, 0) scale(1.85);
     transform-origin: center center;
-    will-change: transform;
+    will-change: transform, opacity;
     animation: ppSplashEnter 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 #pp-splash-logo-box {
     width: 34px;
     height: 34px;
-    border-radius: 8px;
+    border-radius: 7px;
     overflow: hidden;
     flex-shrink: 0;
     box-shadow: 0 8px 24px rgba(37, 99, 235, 0.35);
@@ -1102,6 +1102,24 @@ html.light #pp-splash-tagline {
     }
 }
 
+@keyframes ppSplashEnterSm {
+    from {
+        opacity: 0;
+        transform: translate3d(0, 8px, 0) scale(1.2);
+    }
+    to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1.35);
+    }
+}
+
+@media (max-width: 480px) {
+    #pp-splash-brand {
+        transform: translate3d(0, 0, 0) scale(1.35);
+        animation-name: ppSplashEnterSm;
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
     #pp-splash-brand {
         animation: none;
@@ -1142,7 +1160,7 @@ body.pp-brand-flying #pp-sidebar-brand-target {
 .pp-fly-logo-box {
     width: 34px;
     height: 34px;
-    border-radius: 8px;
+    border-radius: 7px;
     overflow: hidden;
     flex-shrink: 0;
     box-shadow: 0 8px 24px rgba(37, 99, 235, 0.35);
@@ -1229,7 +1247,7 @@ html.light .pp-fly-tagline {
 .pp-login-brand-logo-box {
     width: calc(34px * var(--pp-bs));
     height: calc(34px * var(--pp-bs));
-    border-radius: calc(8px * var(--pp-bs));
+    border-radius: calc(7px * var(--pp-bs));
     overflow: hidden;
     flex-shrink: 0;
     box-shadow: 0 8px 24px rgba(37, 99, 235, 0.35);
