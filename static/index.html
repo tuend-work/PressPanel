@@ -751,7 +751,7 @@
                     const validTabs = [
                         'dashboard', 'domains', 'mail', 'files', 'databases',
                         'monitoring', 'wp', 'service_plans', 'plan_editor', 'customers', 'user_editor', 'domain_editor',
-                        'apps', 'firewall', 'backups', 'tools_settings', 'profile', 'crons', 'cloudflare', 'logs'
+                        'apps', 'firewall', 'backups', 'tools_settings', 'profile', 'crons', 'cloudflare', 'logs', 'updates'
                     ];
                     let chosen = validTabs.includes(hash) ? hash : (isWebUser.value ? 'domains' : 'dashboard');
                     if (isWebUser.value && (chosen === 'dashboard' || chosen === 'service_plans' || chosen === 'plan_editor' || chosen === 'customers' || chosen === 'apps' || chosen === 'firewall' || chosen === 'tools_settings')) {
