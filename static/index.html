@@ -2066,13 +2066,13 @@ geo $limit_rate {
                     }
                 };
 
-                watch([showAppSettingModal, appSettingTab, wsServerTab, showAlarmSettingModal, showDomainVhostModal, activeDomainVhostTabs], () => {
+                watch([showAppSettingModal, appSettingTab, wsServerTab, showAlarmSettingModal], () => {
                     nextTick(() => {
                         if (window.lucide && typeof window.lucide.createIcons === 'function') {
                             window.lucide.createIcons({ attrs: { 'stroke-width': 1.75 } });
                         }
                     });
-                }, { deep: true });
+                });
 
                 const loadAppConfig = async (appId, fileType = 'main') => {
                     appConfigContent.value = '# Đang tải file cấu hình...';
@@ -6434,6 +6434,14 @@ geo $limit_rate {
                 const loadingVhostConfig = ref(false);
                 const savingVhostConfig = ref(false);
                 const rebuildingVhost = ref(false);
+
+                watch([showDomainVhostModal, activeDomainVhostTabs], () => {
+                    nextTick(() => {
+                        if (window.lucide && typeof window.lucide.createIcons === 'function') {
+                            window.lucide.createIcons({ attrs: { 'stroke-width': 1.75 } });
+                        }
+                    });
+                }, { deep: true });
 
                 const openDomainVhostModal = async (domain, initialTab = 'registration') => {
                     if (!domain || !domain.id) return;
