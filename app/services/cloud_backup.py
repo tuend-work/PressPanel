@@ -354,6 +354,7 @@ async def ensure_backup_schema(db):
             ("keep_local_copy", "INTEGER NOT NULL DEFAULT 0"),
             ("user_id", "INTEGER NOT NULL DEFAULT 0"),
             ("domain_id", "INTEGER NOT NULL DEFAULT 0"),
+            ("excluded_tables_json", "TEXT DEFAULT '{}'"),
         ]:
             if col_sql[0] not in s_cols:
                 await db.execute(f"ALTER TABLE backup_schedules ADD COLUMN {col_sql[0]} {col_sql[1]}")
@@ -460,6 +461,28 @@ def _list_top_entries(doc_root: str) -> List[Dict[str, Any]]:
     return entries[:100]
 
 
+_MYSQL_IDENT_RE = re.compile(r"^[A-Za-z0-9_$-]{1,64}$")
+
+
+def sanitize_excluded_tables(raw: Any) -> Dict[str, List[str]]:
+    """Chuẩn hóa & kiểm tra an toàn map {db_name: [table_name, ...]} cho mysqldump --ignore-table."""
+    if not isinstance(raw, dict):
+        return {}
+    cleaned: Dict[str, List[str]] = {}
+    for k, vals in raw.items():
+        db_name = str(k or "").strip()
+        if not _MYSQL_IDENT_RE.match(db_name) or not isinstance(vals, (list, tuple, set)):
+            continue
+        tbls = sorted({
+            str(t or "").strip()
+            for t in vals
+            if isinstance(t, str) and _MYSQL_IDENT_RE.match(str(t or "").strip())
+        })
+        if tbls:
+            cleaned[db_name] = tbls
+    return cleaned
+
+
 async def _collect_domain_databases(db, domain_id: int, owner_user_id: int, domain_name: str) -> List[str]:
     """Thu thập danh sách tên database liên kết với website."""
     db_names = set()
@@ -546,11 +569,13 @@ async def create_website_backup(
     cancel_event: Optional[asyncio.Event] = None,
     standalone_full: bool = False,
     schedule_id: int = 0,
+    excluded_tables: Optional[Dict[str, List[str]]] = None,
 ) -> Dict[str, Any]:
     """
     Tạo bản sao lưu toàn diện cho 1 Website (Hỗ trợ Full & Incremental lũy tiến, Multi-Destination, cgroupv2).
     """
     ensure_backup_dir()
+    excl_tables_map = sanitize_excluded_tables(excluded_tables)
     sched_id = 0 if standalone_full else int(schedule_id or 0)
     if standalone_full:
         backup_mode = "full"
@@ -868,21 +893,87 @@ async def create_website_backup(
 
                 if "databases" in comp_set:
                     for db_name in db_names:
+                        if not _MYSQL_IDENT_RE.match(db_name):
+                            continue
                         dump_gz = os.path.join(db_dir, f"{db_name}.sql.gz")
+                        db_excluded = excl_tables_map.get(db_name, [])
+                        proc = None
                         try:
+                            ignore_args = [f"--ignore-table={db_name}.{t}" for t in db_excluded]
                             dump_cmd = build_cgroup_cmd(
-                                ["sudo", "mysqldump", "--single-transaction", "--routines", "--triggers", db_name],
+                                [
+                                    "sudo",
+                                    "mysqldump",
+                                    "--single-transaction",
+                                    "--quick",
+                                    "--routines",
+                                    "--triggers",
+                                    *ignore_args,
+                                    db_name,
+                                ],
                                 cfg,
                             )
-                            proc = subprocess.run(
+                            proc = subprocess.Popen(
                                 dump_cmd,
                                 stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE,
-                                timeout=300,
                             )
-                            if proc.returncode == 0 and proc.stdout:
-                                with gzip.open(dump_gz, "wb") as gf:
-                                    gf.write(proc.stdout)
+                            wrote_bytes = 0
+                            t_dump_start = time.time()
+                            with gzip.open(dump_gz, "wb") as gf:
+                                while True:
+                                    if cancel_event and cancel_event.is_set():
+                                        proc.kill()
+                                        raise RuntimeError("Đã hủy theo yêu cầu người dùng")
+                                    if time.time() - t_dump_start > 1800:
+                                        proc.kill()
+                                        raise subprocess.TimeoutExpired(dump_cmd, 1800)
+                                    chunk = proc.stdout.read(1048576) if proc.stdout else b""
+                                    if not chunk:
+                                        break
+                                    gf.write(chunk)
+                                    wrote_bytes += len(chunk)
+                            stderr_bytes = proc.stderr.read() if proc.stderr else b""
+                            rc = proc.wait(timeout=30)
+
+                            if rc == 0 and wrote_bytes > 0:
+                                # Best-effort: giữ lại schema rỗng (CREATE TABLE IF NOT EXISTS) cho các bảng bị loại trừ dữ liệu
+                                if db_excluded:
+                                    try:
+                                        schema_cmd = build_cgroup_cmd(
+                                            [
+                                                "sudo",
+                                                "mysqldump",
+                                                "--no-data",
+                                                "--single-transaction",
+                                                "--no-create-db",
+                                                "--skip-add-drop-table",
+                                                "--skip-triggers",
+                                                "--skip-routines",
+                                                db_name,
+                                                *db_excluded,
+                                            ],
+                                            cfg,
+                                        )
+                                        s_proc = subprocess.run(
+                                            schema_cmd,
+                                            stdout=subprocess.PIPE,
+                                            stderr=subprocess.PIPE,
+                                            timeout=60,
+                                        )
+                                        if s_proc.returncode == 0 and s_proc.stdout:
+                                            schema_sql = s_proc.stdout.decode("utf-8", errors="replace")
+                                            schema_sql = re.sub(
+                                                r"CREATE TABLE (?!IF NOT EXISTS )",
+                                                "CREATE TABLE IF NOT EXISTS ",
+                                                schema_sql,
+                                            )
+                                            with gzip.open(dump_gz, "ab") as gf:
+                                                gf.write(b"\n-- PressPanel excluded tables schema only --\n")
+                                                gf.write(schema_sql.encode("utf-8"))
+                                    except Exception as se:
+                                        logger.debug(f"Bỏ qua schema-only cho bảng loại trừ của {db_name}: {se}")
+
                                 meta_info = db_user_map.get(db_name, {})
                                 db_manifest.append({
                                     "name": db_name,
@@ -890,10 +981,29 @@ async def create_website_backup(
                                     "charset": meta_info.get("charset") or "utf8mb4_unicode_ci",
                                     "file": f"databases/{db_name}.sql.gz",
                                     "size_bytes": os.path.getsize(dump_gz),
+                                    "excluded_tables": db_excluded,
                                 })
                                 if run_logger:
-                                    run_logger.debug(f"[{domain_name}] Dump DB {db_name} ({os.path.getsize(dump_gz)} bytes)")
+                                    excl_note = f" (loại trừ {len(db_excluded)} bảng: {', '.join(db_excluded)})" if db_excluded else ""
+                                    run_logger.info(f"[{domain_name}] Dump DB {db_name} ({os.path.getsize(dump_gz)} bytes){excl_note}")
+                            else:
+                                if os.path.exists(dump_gz):
+                                    os.remove(dump_gz)
+                                err_txt = stderr_bytes.decode("utf-8", errors="replace").strip() if stderr_bytes else f"exit={rc}"
+                                logger.warning(f"Bỏ qua mysqldump {db_name}: {err_txt}")
+                                if run_logger:
+                                    run_logger.warn(f"[{domain_name}] Bỏ qua DB {db_name}: {err_txt}")
                         except Exception as de:
+                            if proc and proc.poll() is None:
+                                try:
+                                    proc.kill()
+                                except Exception:
+                                    pass
+                            if os.path.exists(dump_gz):
+                                try:
+                                    os.remove(dump_gz)
+                                except Exception:
+                                    pass
                             logger.warning(f"Bỏ qua mysqldump {db_name}: {de}")
                             if run_logger:
                                 run_logger.warn(f"[{domain_name}] Bỏ qua DB {db_name}: {de}")
@@ -2499,6 +2609,11 @@ async def execute_schedule(schedule_id: int) -> Dict[str, Any]:
     finally:
         await db.close()
 
+    try:
+        sched_excl_tables = sanitize_excluded_tables(json.loads(s.get("excluded_tables_json") or "{}"))
+    except Exception:
+        sched_excl_tables = {}
+
     ok_count = 0
     fail_count = 0
     for t in targets:
@@ -2510,6 +2625,7 @@ async def execute_schedule(schedule_id: int) -> Dict[str, Any]:
             max_incremental_versions=int(s.get("max_incremental_versions") or 6),
             created_by_role="user" if is_user_job else "admin",
             schedule_id=schedule_id,
+            excluded_tables=sched_excl_tables,
         )
         if res.get("status") == "ok":
             ok_count += 1

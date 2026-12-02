@@ -22,6 +22,7 @@ from app.services.cloud_backup import (
     restore_website_backup,
     reindex_destination,
     enforce_retention,
+    sanitize_excluded_tables,
 )
 
 logger = logging.getLogger(__name__)
@@ -169,6 +170,7 @@ async def _execute_queue_items(run_id: int, item_ids: List[int]):
                         cancel_event=cancel_ev,
                         standalone_full=bool(payload.get("standalone_full", False)),
                         schedule_id=int(payload.get("schedule_id") or 0),
+                        excluded_tables=payload.get("excluded_tables"),
                     )
                     if res.get("status") == "ok" and payload.get("retention_count"):
                         try:
@@ -434,6 +436,10 @@ async def enqueue_job_run(
             components = json.loads(s.get("components_json") or '["all"]') or ["all"]
         except Exception:
             components = ["all"]
+        try:
+            excluded_tables = sanitize_excluded_tables(json.loads(s.get("excluded_tables_json") or "{}"))
+        except Exception:
+            excluded_tables = {}
 
         ttype = (s.get("target_type") or "all").lower()
         base_q = """
@@ -491,6 +497,7 @@ async def enqueue_job_run(
                 "backup_mode": s.get("backup_mode") or "full",
                 "max_incremental_versions": int(s.get("max_incremental_versions") or 6),
                 "components": components,
+                "excluded_tables": excluded_tables,
                 "retention_count": int(s.get("retention_count") or 7),
                 "keep_local_copy": False if is_user_job else bool(s.get("keep_local_copy")),
                 "created_by_role": "user" if is_user_job else "admin",
@@ -521,7 +528,9 @@ async def enqueue_manual_backup(
     components: Optional[List[str]] = None,
     keep_local_copy: Optional[bool] = None,
     created_by_domain_id: int = 0,
+    excluded_tables: Optional[Dict[str, List[str]]] = None,
 ) -> Dict[str, Any]:
+    excl_map = sanitize_excluded_tables(excluded_tables)
     items = [{
         "domain_id": domain_id,
         "domain_name": domain_name,
@@ -534,6 +543,7 @@ async def enqueue_manual_backup(
             "max_incremental_versions": 0,
             "standalone_full": True,
             "components": components or ["all"],
+            "excluded_tables": excl_map,
             "keep_local_copy": keep_local_copy,
             "created_by_role": created_by_role,
         },
@@ -559,7 +569,9 @@ async def enqueue_manual_backup_batch(
     keep_local_copy: Optional[bool] = None,
     created_by_domain_id: int = 0,
     title: Optional[str] = None,
+    excluded_tables: Optional[Dict[str, List[str]]] = None,
 ) -> Dict[str, Any]:
+    excl_map = sanitize_excluded_tables(excluded_tables)
     items = []
     for d in domains_list:
         items.append({
@@ -574,6 +586,7 @@ async def enqueue_manual_backup_batch(
                 "max_incremental_versions": 0,
                 "standalone_full": True,
                 "components": components or ["all"],
+                "excluded_tables": excl_map,
                 "keep_local_copy": keep_local_copy,
                 "created_by_role": created_by_role,
             },

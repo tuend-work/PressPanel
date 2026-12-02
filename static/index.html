@@ -12835,8 +12835,184 @@ if ($host ~* ^www\\.(.*)$) {
                     destination_id: 0,
                     destination_ids: [0],
                     components_all: true,
-                    components: [...ALL_BACKUP_COMPONENT_KEYS]
+                    components: [...ALL_BACKUP_COMPONENT_KEYS],
+                    excluded_tables: {}
                 });
+
+                const loadingTargetDbs = ref(false);
+                const targetDbList = ref([]);
+                const targetDbError = ref('');
+                const expandedBackupDb = ref('');
+                const backupDbTablesCache = ref({});
+                const backupDbTableSearch = ref('');
+                let _targetDbTimer = null;
+
+                const formatBytesHuman = (bytes) => {
+                    const b = Number(bytes || 0);
+                    if (b < 1024) return b + ' B';
+                    if (b < 1024 * 1024) return (b / 1024).toFixed(1) + ' KB';
+                    if (b < 1024 * 1024 * 1024) return (b / (1024 * 1024)).toFixed(2) + ' MB';
+                    return (b / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+                };
+
+                const loadBackupTargetDatabases = async (mode = 'manual') => {
+                    const form = mode === 'schedule' ? scheduleForm.value : newBackupForm.value;
+                    if (!form) return;
+                    const ttype = isWebUser.value
+                        ? (mode === 'schedule' ? 'website' : 'selected_domains')
+                        : (form.target_type || 'all');
+                    loadingTargetDbs.value = true;
+                    targetDbError.value = '';
+                    expandedBackupDb.value = '';
+                    backupDbTableSearch.value = '';
+                    try {
+                        const res = await api('/backups/target-databases', 'POST', {
+                            target_type: ttype,
+                            target_id: isWebUser.value ? (currentUser.value?.web_domain_id || 0) : parseInt(form.target_id || 0),
+                            target_ids: isWebUser.value
+                                ? [currentUser.value?.web_domain_id]
+                                : (form.target_ids || []).map(x => parseInt(x)).filter(Boolean),
+                            exclude_ids: (form.exclude_ids || []).map(x => parseInt(x)).filter(Boolean)
+                        });
+                        targetDbList.value = (res && Array.isArray(res.databases)) ? res.databases : [];
+                    } catch (e) {
+                        targetDbList.value = [];
+                        targetDbError.value = 'Không thể tải danh sách database: ' + (e.message || e);
+                    } finally {
+                        loadingTargetDbs.value = false;
+                        nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
+                    }
+                };
+
+                const toggleBackupDbExpand = async (dbName, forceReload = false) => {
+                    if (!forceReload && expandedBackupDb.value === dbName) {
+                        expandedBackupDb.value = '';
+                        return;
+                    }
+                    expandedBackupDb.value = dbName;
+                    backupDbTableSearch.value = '';
+                    const cached = backupDbTablesCache.value[dbName];
+                    if (!forceReload && cached && Array.isArray(cached.tables) && !cached.error) {
+                        return;
+                    }
+                    backupDbTablesCache.value[dbName] = { loading: true, tables: [], error: '' };
+                    try {
+                        const res = await api('/backups/databases/' + encodeURIComponent(dbName) + '/tables');
+                        backupDbTablesCache.value[dbName] = {
+                            loading: false,
+                            tables: (res && Array.isArray(res.tables)) ? res.tables : [],
+                            error: ''
+                        };
+                    } catch (e) {
+                        backupDbTablesCache.value[dbName] = {
+                            loading: false,
+                            tables: [],
+                            error: 'Không thể tải danh sách bảng: ' + (e.message || e)
+                        };
+                    } finally {
+                        nextTick(() => { if (window.lucide) window.lucide.createIcons(); });
+                    }
+                };
+
+                const getFilteredBackupDbTables = (dbName) => {
+                    const entry = backupDbTablesCache.value[dbName];
+                    const list = (entry && Array.isArray(entry.tables)) ? entry.tables : [];
+                    const q = (backupDbTableSearch.value || '').trim().toLowerCase();
+                    if (!q) return list;
+                    return list.filter(t => String(t.table_name || '').toLowerCase().includes(q));
+                };
+
+                const isTableExcluded = (formObj, dbName, tableName) => {
+                    const map = (formObj && formObj.excluded_tables) ? formObj.excluded_tables : {};
+                    const arr = Array.isArray(map[dbName]) ? map[dbName] : [];
+                    return arr.includes(tableName);
+                };
+
+                const toggleExcludeTable = (formObj, dbName, tableName, checked) => {
+                    if (!formObj) return;
+                    if (!formObj.excluded_tables || typeof formObj.excluded_tables !== 'object') {
+                        formObj.excluded_tables = {};
+                    }
+                    const cur = Array.isArray(formObj.excluded_tables[dbName]) ? [...formObj.excluded_tables[dbName]] : [];
+                    const idx = cur.indexOf(tableName);
+                    if (checked && idx === -1) cur.push(tableName);
+                    else if (!checked && idx !== -1) cur.splice(idx, 1);
+                    if (cur.length > 0) formObj.excluded_tables[dbName] = cur;
+                    else delete formObj.excluded_tables[dbName];
+                };
+
+                const excludeLargeTablesInDb = (formObj, dbName, minBytes = 104857600) => {
+                    const entry = backupDbTablesCache.value[dbName];
+                    const list = (entry && Array.isArray(entry.tables)) ? entry.tables : [];
+                    let added = 0;
+                    for (const t of list) {
+                        if (Number(t.size_bytes || 0) >= minBytes && !isTableExcluded(formObj, dbName, t.table_name)) {
+                            toggleExcludeTable(formObj, dbName, t.table_name, true);
+                            added++;
+                        }
+                    }
+                    if (added === 0) {
+                        showAlert('Không có bảng nào mới >= ' + formatBytesHuman(minBytes) + ' trong ' + dbName);
+                    }
+                };
+
+                const clearExcludedTablesInDb = (formObj, dbName) => {
+                    if (formObj && formObj.excluded_tables && formObj.excluded_tables[dbName]) {
+                        delete formObj.excluded_tables[dbName];
+                    }
+                };
+
+                const countTotalExcludedTables = (formObj) => {
+                    const map = (formObj && formObj.excluded_tables) ? formObj.excluded_tables : {};
+                    return Object.values(map).reduce((sum, arr) => sum + (Array.isArray(arr) ? arr.length : 0), 0);
+                };
+
+                const getExcludedTableEntries = (formObj) => {
+                    const map = (formObj && formObj.excluded_tables) ? formObj.excluded_tables : {};
+                    const out = [];
+                    for (const dbName of Object.keys(map)) {
+                        const arr = Array.isArray(map[dbName]) ? map[dbName] : [];
+                        for (const tbl of arr) {
+                            out.push({ db: dbName, table: tbl });
+                        }
+                    }
+                    return out;
+                };
+
+                const formatScheduleExcludedTooltip = (sched) => {
+                    const map = (sched && sched.excluded_tables) ? sched.excluded_tables : {};
+                    return Object.entries(map)
+                        .map(([dbn, tbls]) => dbn + ': ' + (Array.isArray(tbls) ? tbls.join(', ') : ''))
+                        .join(' | ');
+                };
+
+                watch(
+                    () => [
+                        showCreateBackupModal.value,
+                        newBackupForm.value.target_type,
+                        JSON.stringify(newBackupForm.value.target_ids || []),
+                        JSON.stringify(newBackupForm.value.exclude_ids || [])
+                    ],
+                    ([open]) => {
+                        if (!open) return;
+                        if (_targetDbTimer) clearTimeout(_targetDbTimer);
+                        _targetDbTimer = setTimeout(() => loadBackupTargetDatabases('manual'), 250);
+                    }
+                );
+
+                watch(
+                    () => [
+                        showAddScheduleModal.value,
+                        scheduleForm.value.target_type,
+                        JSON.stringify(scheduleForm.value.target_ids || []),
+                        JSON.stringify(scheduleForm.value.exclude_ids || [])
+                    ],
+                    ([open]) => {
+                        if (!open) return;
+                        if (_targetDbTimer) clearTimeout(_targetDbTimer);
+                        _targetDbTimer = setTimeout(() => loadBackupTargetDatabases('schedule'), 250);
+                    }
+                );
 
                 const _getDefaultBackupDestIds = () => {
                     if (currentUser.value?.role !== 'admin') {
@@ -12868,9 +13044,11 @@ if ($host ~* ^www\\.(.*)$) {
                         destination_id: defIds[0] || 0,
                         destination_ids: defIds,
                         components_all: true,
-                        components: [...ALL_BACKUP_COMPONENT_KEYS]
+                        components: [...ALL_BACKUP_COMPONENT_KEYS],
+                        excluded_tables: {}
                     };
                     showCreateBackupModal.value = true;
+                    loadBackupTargetDatabases('manual');
                 };
 
                 const openCreateBackupForAccount = async (acc) => {
@@ -12891,9 +13069,11 @@ if ($host ~* ^www\\.(.*)$) {
                         destination_id: defIds[0] || 0,
                         destination_ids: defIds,
                         components_all: true,
-                        components: [...ALL_BACKUP_COMPONENT_KEYS]
+                        components: [...ALL_BACKUP_COMPONENT_KEYS],
+                        excluded_tables: {}
                     };
                     showCreateBackupModal.value = true;
+                    loadBackupTargetDatabases('manual');
                 };
 
                 const fetchBackups = async () => {
@@ -13170,7 +13350,8 @@ if ($host ~* ^www\\.(.*)$) {
                             max_incremental_versions: 0,
                             destination_id: dids[0],
                             destination_ids: dids,
-                            components: newBackupForm.value.components_all ? ['all'] : newBackupForm.value.components
+                            components: newBackupForm.value.components_all ? ['all'] : newBackupForm.value.components,
+                            excluded_tables: newBackupForm.value.excluded_tables || {}
                         });
                         if (res && res.status === 'ok') {
                             showAlert(res.message);
@@ -13973,7 +14154,8 @@ if ($host ~* ^www\\.(.*)$) {
                     destination_ids: [0],
                     keep_local_copy: false,
                     components_all: true,
-                    components: [...ALL_BACKUP_COMPONENT_KEYS]
+                    components: [...ALL_BACKUP_COMPONENT_KEYS],
+                    excluded_tables: {}
                 });
                 const scheduleForm = ref(_defaultScheduleForm());
 
@@ -13990,10 +14172,17 @@ if ($host ~* ^www\\.(.*)$) {
                         destination_ids: defIds
                     };
                     showAddScheduleModal.value = true;
+                    loadBackupTargetDatabases('schedule');
                 };
 
                 const openEditScheduleModal = (s) => {
                     scheduleEditId.value = s.id;
+                    const clonedExcl = {};
+                    if (s.excluded_tables && typeof s.excluded_tables === 'object') {
+                        for (const [k, v] of Object.entries(s.excluded_tables)) {
+                            if (Array.isArray(v) && v.length > 0) clonedExcl[k] = [...v];
+                        }
+                    }
                     scheduleForm.value = {
                         name: s.name || '',
                         target_type: s.target_type || 'all',
@@ -14012,11 +14201,13 @@ if ($host ~* ^www\\.(.*)$) {
                         destination_ids: Array.isArray(s.destination_ids) && s.destination_ids.length ? [...s.destination_ids] : [s.destination_id || 0],
                         keep_local_copy: !!s.keep_local_copy,
                         components_all: !Array.isArray(s.components) || s.components.length === 0 || s.components.includes('all'),
-                        components: (Array.isArray(s.components) && !s.components.includes('all') && s.components.length > 0) ? [...s.components] : [...ALL_BACKUP_COMPONENT_KEYS]
+                        components: (Array.isArray(s.components) && !s.components.includes('all') && s.components.length > 0) ? [...s.components] : [...ALL_BACKUP_COMPONENT_KEYS],
+                        excluded_tables: clonedExcl
                     };
                     if (backupDestinations.value.length === 0) fetchBackupDestinations();
                     if (currentUser.value?.role === 'admin' && backupHostingUsers.value.length === 0) fetchBackupHostingUsers();
                     showAddScheduleModal.value = true;
+                    loadBackupTargetDatabases('schedule');
                 };
 
                 const submitAddSchedule = async () => {
@@ -14044,6 +14235,7 @@ if ($host ~* ^www\\.(.*)$) {
                             components: scheduleForm.value.components_all ? ['all'] : scheduleForm.value.components,
                             destination_id: dids[0],
                             destination_ids: dids,
+                            excluded_tables: scheduleForm.value.excluded_tables || {},
                             enabled: true
                         });
                         if (res && res.status === 'ok') {
@@ -14845,6 +15037,10 @@ if ($host ~* ^www\\.(.*)$) {
                     toggleAllCurrentBackupItems, getDomainBackups, getDomainBackupCount, openChooseBackupModal,
                     editBackupNote, toggleBackupLock, restoreSelectedBackupItems,
                     newBackupForm, openCreateBackupModal, fetchBackups, submitCreateBackup, handleDeleteBackup,
+                    loadingTargetDbs, targetDbList, targetDbError, expandedBackupDb, backupDbTablesCache, backupDbTableSearch,
+                    formatBytesHuman, loadBackupTargetDatabases, toggleBackupDbExpand, getFilteredBackupDbTables,
+                    isTableExcluded, toggleExcludeTable, excludeLargeTablesInDb, clearExcludedTablesInDb,
+                    countTotalExcludedTables, getExcludedTableEntries, formatScheduleExcludedTooltip,
                     downloadBackupFile, downloadingBackup,
                     showRestoreModal, loadingRestoreManifest, restoringBackup, restoreTargetBackup,
                     restoreCopies, selectedRestoreBackupId, switchRestoreCopy, getDestIcon, formatCompressionLabel,

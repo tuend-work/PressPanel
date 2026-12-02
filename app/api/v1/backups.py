@@ -32,7 +32,11 @@ from app.services.cloud_backup import (
     delete_backup_record,
     execute_schedule,
     _ensure_archive_available,
+    _collect_domain_databases,
+    sanitize_excluded_tables,
+    _MYSQL_IDENT_RE,
 )
+from app.api.v1.databases import get_mysql_root_password
 from app.services.backup_providers import (
     get_provider,
     BackupProviderError,
@@ -121,6 +125,14 @@ class BackupCreateReq(BaseModel):
     max_incremental_versions: Optional[int] = 6
     components: Optional[List[str]] = ["all"]
     keep_local_copy: Optional[bool] = None
+    excluded_tables: Optional[Dict[str, List[str]]] = None
+
+
+class BackupTargetDbsReq(BaseModel):
+    target_type: Optional[str] = "all"
+    target_id: Optional[int] = 0
+    target_ids: Optional[List[int]] = None
+    exclude_ids: Optional[List[int]] = None
 
 
 class BackupRestoreReq(BaseModel):
@@ -221,6 +233,7 @@ class ScheduleCreateReq(BaseModel):
     retention_count: Optional[int] = 7
     keep_local_copy: Optional[bool] = False
     enabled: Optional[bool] = True
+    excluded_tables: Optional[Dict[str, List[str]]] = None
 
 
 def _get_owner_scope(current_user: dict) -> tuple:
@@ -861,6 +874,216 @@ async def browse_backup_files(
         await db.close()
 
 
+def _run_mysql_query_tsv(sql: str, timeout: int = 20) -> List[List[str]]:
+    """Thực thi câu lệnh SELECT trên MariaDB/MySQL và trả về các dòng dạng list cột."""
+    root_pass = get_mysql_root_password()
+    cmd_candidates = [
+        ["sudo", "mysql", "-N", "-B", "-e", sql],
+        ["mysql", "-N", "-B", "-e", sql],
+    ]
+    if root_pass:
+        cmd_candidates.append(["mysql", "-u", "root", f"-p{root_pass}", "-N", "-B", "-e", sql])
+        cmd_candidates.append(["sudo", "mysql", "-u", "root", f"-p{root_pass}", "-N", "-B", sql])
+
+    for cmd in cmd_candidates:
+        try:
+            res = subprocess.run(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=timeout,
+            )
+            if res.returncode == 0:
+                rows: List[List[str]] = []
+                for line in (res.stdout or "").splitlines():
+                    if line.strip():
+                        rows.append(line.split("\t"))
+                return rows
+        except Exception:
+            continue
+    return []
+
+
+async def _resolve_scoped_domains_for_dbs(
+    db,
+    current_user: dict,
+    ttype: str,
+    target_id: int = 0,
+    target_ids: Optional[List[int]] = None,
+    exclude_ids: Optional[List[int]] = None,
+) -> List[Dict[str, Any]]:
+    """Lấy danh sách domain hợp lệ theo phạm vi Backup / Schedule và phân quyền RBAC."""
+    is_admin, owner_uid_scope, owner_dom_scope = _get_owner_scope(current_user)
+    t_ids = [int(x) for x in (target_ids or []) if x is not None]
+    ex_ids = [int(x) for x in (exclude_ids or []) if x is not None]
+    base_q = """
+        SELECT d.id, d.domain_name, d.user_id, u.username as owner_username
+        FROM domains d
+        LEFT JOIN users u ON d.user_id = u.id
+        WHERE COALESCE(d.is_system, 0) = 0
+    """
+    if owner_dom_scope > 0:
+        c = await db.execute(base_q + " AND d.id = ?", (owner_dom_scope,))
+        return [dict(r) for r in await c.fetchall()]
+
+    if ttype == "website" and target_id > 0:
+        if is_admin:
+            c = await db.execute(base_q + " AND d.id = ?", (target_id,))
+        else:
+            c = await db.execute(base_q + " AND d.user_id = ? AND d.id = ?", (owner_uid_scope, target_id))
+        return [dict(r) for r in await c.fetchall()]
+
+    if not is_admin:
+        if ttype == "selected_domains":
+            if not t_ids:
+                return []
+            ph = ",".join(["?"] * len(t_ids))
+            c = await db.execute(base_q + f" AND d.user_id = ? AND d.id IN ({ph}) ORDER BY d.id ASC", [owner_uid_scope, *t_ids])
+            return [dict(r) for r in await c.fetchall()]
+        if ttype == "exclude_domains" and ex_ids:
+            ph = ",".join(["?"] * len(ex_ids))
+            c = await db.execute(base_q + f" AND d.user_id = ? AND d.id NOT IN ({ph}) ORDER BY d.id ASC", [owner_uid_scope, *ex_ids])
+            return [dict(r) for r in await c.fetchall()]
+        c = await db.execute(base_q + " AND d.user_id = ? ORDER BY d.id ASC", (owner_uid_scope,))
+        return [dict(r) for r in await c.fetchall()]
+
+    if ttype == "hosting_user":
+        if not t_ids:
+            return []
+        ph = ",".join(["?"] * len(t_ids))
+        c = await db.execute(base_q + f" AND d.user_id IN ({ph}) ORDER BY d.id ASC", t_ids)
+        return [dict(r) for r in await c.fetchall()]
+    if ttype == "selected_domains":
+        if not t_ids:
+            return []
+        ph = ",".join(["?"] * len(t_ids))
+        c = await db.execute(base_q + f" AND d.id IN ({ph}) ORDER BY d.id ASC", t_ids)
+        return [dict(r) for r in await c.fetchall()]
+    if ttype == "exclude_domains" and ex_ids:
+        ph = ",".join(["?"] * len(ex_ids))
+        c = await db.execute(base_q + f" AND d.id NOT IN ({ph}) ORDER BY d.id ASC", ex_ids)
+        return [dict(r) for r in await c.fetchall()]
+    c = await db.execute(base_q + " ORDER BY d.id ASC")
+    return [dict(r) for r in await c.fetchall()]
+
+
+@router.post("/target-databases")
+async def list_target_databases(req: BackupTargetDbsReq, current_user: dict = Depends(get_current_user)):
+    """Liệt kê danh sách MySQL/MariaDB database thuộc phạm vi Backup / Backup Job kèm kích thước thực tế."""
+    db = await get_db_connection()
+    await ensure_backup_schema(db)
+    try:
+        ttype = (req.target_type or "all").strip().lower()
+        doms = await _resolve_scoped_domains_for_dbs(
+            db,
+            current_user,
+            ttype=ttype,
+            target_id=int(req.target_id or 0),
+            target_ids=req.target_ids,
+            exclude_ids=req.exclude_ids,
+        )
+        db_domain_map: Dict[str, Dict[str, Any]] = {}
+        for dom in doms:
+            dnames = await _collect_domain_databases(db, int(dom["id"]), int(dom["user_id"] or 0), str(dom["domain_name"] or ""))
+            for dn in dnames:
+                if not _MYSQL_IDENT_RE.match(dn):
+                    continue
+                if dn not in db_domain_map:
+                    db_domain_map[dn] = {
+                        "db_name": dn,
+                        "domain_id": int(dom["id"]),
+                        "domain_name": dom["domain_name"],
+                        "table_count": 0,
+                        "size_bytes": 0,
+                        "size_mb": 0.0,
+                    }
+
+        if db_domain_map:
+            in_list = ",".join(f"'{dn}'" for dn in sorted(db_domain_map.keys()))
+            sql = (
+                "SELECT TABLE_SCHEMA, COUNT(*), COALESCE(SUM(COALESCE(DATA_LENGTH,0) + COALESCE(INDEX_LENGTH,0)), 0) "
+                f"FROM information_schema.TABLES WHERE TABLE_SCHEMA IN ({in_list}) GROUP BY TABLE_SCHEMA;"
+            )
+            for cols in _run_mysql_query_tsv(sql):
+                if len(cols) >= 3 and cols[0] in db_domain_map:
+                    tcnt = int(float(cols[1] or 0))
+                    sbytes = int(float(cols[2] or 0))
+                    db_domain_map[cols[0]]["table_count"] = tcnt
+                    db_domain_map[cols[0]]["size_bytes"] = sbytes
+                    db_domain_map[cols[0]]["size_mb"] = round(sbytes / (1024 * 1024), 2)
+
+        databases = sorted(
+            db_domain_map.values(),
+            key=lambda x: (-x["size_bytes"], x["db_name"].lower()),
+        )
+        return {"status": "ok", "databases": databases}
+    finally:
+        await db.close()
+
+
+@router.get("/databases/{db_name}/tables")
+async def list_database_tables(db_name: str, current_user: dict = Depends(get_current_user)):
+    """Liệt kê tất cả các bảng trong 1 MySQL/MariaDB database kèm số dòng và dung lượng để chọn loại trừ khi backup."""
+    clean_db = (db_name or "").strip()
+    if not _MYSQL_IDENT_RE.match(clean_db):
+        raise HTTPException(status_code=400, detail="Tên database không hợp lệ!")
+
+    is_admin, owner_uid_scope, owner_dom_scope = _get_owner_scope(current_user)
+    if not is_admin:
+        db = await get_db_connection()
+        try:
+            doms = await _resolve_scoped_domains_for_dbs(db, current_user, ttype="all")
+            allowed_dbs = set()
+            for dom in doms:
+                for dn in await _collect_domain_databases(db, int(dom["id"]), int(dom["user_id"] or 0), str(dom["domain_name"] or "")):
+                    allowed_dbs.add(dn)
+            if owner_dom_scope == 0 and owner_uid_scope > 0:
+                c_u = await db.execute("SELECT db_name FROM databases WHERE user_id = ?", (owner_uid_scope,))
+                for r in await c_u.fetchall():
+                    if r[0]:
+                        allowed_dbs.add(str(r[0]).strip())
+            if clean_db not in allowed_dbs:
+                raise HTTPException(status_code=403, detail="Bạn không có quyền truy cập cấu trúc database này!")
+        finally:
+            await db.close()
+
+    sql = (
+        "SELECT TABLE_NAME, COALESCE(ENGINE, ''), COALESCE(TABLE_ROWS, 0), "
+        "COALESCE(DATA_LENGTH, 0), COALESCE(INDEX_LENGTH, 0), "
+        "COALESCE(DATA_LENGTH, 0) + COALESCE(INDEX_LENGTH, 0) AS total_bytes "
+        f"FROM information_schema.TABLES WHERE TABLE_SCHEMA = '{clean_db}' "
+        "ORDER BY total_bytes DESC, TABLE_NAME ASC;"
+    )
+    tables: List[Dict[str, Any]] = []
+    total_bytes = 0
+    for cols in _run_mysql_query_tsv(sql, timeout=25):
+        if len(cols) < 6:
+            continue
+        tname = cols[0].strip()
+        if not tname:
+            continue
+        tbytes = int(float(cols[5] or 0))
+        total_bytes += tbytes
+        tables.append({
+            "table_name": tname,
+            "engine": cols[1].strip(),
+            "rows": int(float(cols[2] or 0)),
+            "data_bytes": int(float(cols[3] or 0)),
+            "index_bytes": int(float(cols[4] or 0)),
+            "size_bytes": tbytes,
+            "size_mb": round(tbytes / (1024 * 1024), 2),
+        })
+
+    return {
+        "status": "ok",
+        "db_name": clean_db,
+        "tables": tables,
+        "total_tables": len(tables),
+        "total_bytes": total_bytes,
+    }
+
+
 @router.post("/create")
 async def create_backup(req: BackupCreateReq, current_user: dict = Depends(get_current_user)):
     """Đưa tác vụ tạo bản sao lưu Website vào Backup Queue (Full hoặc Incremental, hỗ trợ Multi-Destination)."""
@@ -977,6 +1200,7 @@ async def create_backup(req: BackupCreateReq, current_user: dict = Depends(get_c
         components=req.components or ["all"],
         keep_local_copy=req.keep_local_copy if is_admin else False,
         created_by_domain_id=owner_dom_scope,
+        excluded_tables=sanitize_excluded_tables(req.excluded_tables),
     )
     target_desc = domains_list[0]["domain_name"] if len(domains_list) == 1 else f"{len(domains_list)} websites"
     return {
@@ -2468,6 +2692,11 @@ async def list_schedules(current_user: dict = Depends(get_current_user)):
                 sdays = [int(x) for x in json.loads(rd.get("schedule_days_json") or "[]")]
             except Exception:
                 sdays = []
+            try:
+                excl_tbls = sanitize_excluded_tables(json.loads(rd.get("excluded_tables_json") or "{}"))
+            except Exception:
+                excl_tbls = {}
+            excl_tbls_count = sum(len(v) for v in excl_tbls.values())
 
             ttype = rd.get("target_type") or "all"
             if ttype == "website" and rd.get("domain_name"):
@@ -2503,6 +2732,8 @@ async def list_schedules(current_user: dict = Depends(get_current_user)):
                 "destination_names": [dest_map.get(did, f"Dest #{did}") for did in dids],
                 "destination_name": ", ".join([dest_map.get(did, f"Dest #{did}") for did in dids]),
                 "components": comps,
+                "excluded_tables": excl_tbls,
+                "excluded_tables_count": excl_tbls_count,
                 "backup_mode": rd.get("backup_mode") or "full",
                 "max_incremental_versions": int(rd.get("max_incremental_versions") or 6),
                 "frequency": rd.get("frequency") or "daily",
@@ -2593,6 +2824,7 @@ async def add_schedule(req: ScheduleCreateReq, current_user: dict = Depends(get_
 
     db = await get_db_connection()
     await ensure_backup_schema(db)
+    excl_tbls_json = json.dumps(sanitize_excluded_tables(req.excluded_tables))
     try:
         is_admin, owner_uid, owner_dom_id, dids, ttype, target_id, target_ids, exclude_ids, keep_local = await _validate_schedule_scope_and_dests(db, req, current_user)
         cur = await db.execute(
@@ -2601,8 +2833,8 @@ async def add_schedule(req: ScheduleCreateReq, current_user: dict = Depends(get_
                 (name, target_type, target_id, destination_id, backup_mode, max_incremental_versions,
                  frequency, time_hour, time_min, retention_count, enabled,
                  destination_ids_json, target_ids_json, exclude_ids_json, components_json,
-                 schedule_days_json, retention_type, keep_local_copy, user_id, domain_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 schedule_days_json, retention_type, keep_local_copy, user_id, domain_id, excluded_tables_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 name, ttype, target_id, dids[0], bmode, max_inc,
@@ -2618,6 +2850,7 @@ async def add_schedule(req: ScheduleCreateReq, current_user: dict = Depends(get_
                 keep_local,
                 owner_uid,
                 owner_dom_id,
+                excl_tbls_json,
             ),
         )
         sched_id = cur.lastrowid
@@ -2663,6 +2896,7 @@ async def update_schedule(schedule_id: int, req: ScheduleCreateReq, current_user
             raise HTTPException(status_code=403, detail="Bạn không có quyền sửa Backup Job này!")
 
         _, _, _, dids, ttype, target_id, target_ids, exclude_ids, keep_local = await _validate_schedule_scope_and_dests(db, req, current_user)
+        excl_tbls_json = json.dumps(sanitize_excluded_tables(req.excluded_tables))
         await db.execute(
             """
             UPDATE backup_schedules
@@ -2670,7 +2904,7 @@ async def update_schedule(schedule_id: int, req: ScheduleCreateReq, current_user
                 max_incremental_versions = ?, frequency = ?, time_hour = ?, time_min = ?,
                 retention_count = ?, enabled = ?, destination_ids_json = ?, target_ids_json = ?,
                 exclude_ids_json = ?, components_json = ?, schedule_days_json = ?,
-                retention_type = ?, keep_local_copy = ?
+                retention_type = ?, keep_local_copy = ?, excluded_tables_json = ?
             WHERE id = ?
             """,
             (
@@ -2685,6 +2919,7 @@ async def update_schedule(schedule_id: int, req: ScheduleCreateReq, current_user
                 json.dumps([int(x) for x in (req.schedule_days or [])]),
                 req.retention_type if req.retention_type in ("count", "days") else "count",
                 keep_local,
+                excl_tbls_json,
                 schedule_id,
             ),
         )
