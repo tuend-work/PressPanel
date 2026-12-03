@@ -674,6 +674,7 @@ async def init_database():
 
 async def migrate_4tier_hierarchy(db):
     """Idempotent migration to 4-tier hierarchy: admin -> reseller -> user -> application."""
+    db.row_factory = aiosqlite.Row
     from app.services.hierarchy_service import (
         normalize_role, sanitize_linux_username, build_slice_name, allocate_unique_linux_username
     )
