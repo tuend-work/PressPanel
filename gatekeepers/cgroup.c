@@ -102,13 +102,13 @@ int main(int argc, char *argv[]) {
             return 1;
         }
 
-        char r_dir[512], r_sys_dir[512], r_leaf[512], r_sys_leaf[512];
+        char r_dir[512], r_sys_dir[512], r_leaf[528], r_sys_leaf[528];
         snprintf(r_dir, sizeof(r_dir), "%s/r%s", CGROUP_ROOT, reseller_id);
         snprintf(r_sys_dir, sizeof(r_sys_dir), "%s/presspanel-r%s.slice", SYSTEMD_CGROUP_ROOT, reseller_id);
         snprintf(r_leaf, sizeof(r_leaf), "%s/default", r_dir);
         snprintf(r_sys_leaf, sizeof(r_sys_leaf), "%s/default", r_sys_dir);
 
-        char cmd[1024];
+        char cmd[2304];
         snprintf(cmd, sizeof(cmd), "mkdir -p %s %s %s %s 2>/dev/null || true", r_dir, r_sys_dir, r_leaf, r_sys_leaf);
         IGNORE_RESULT(system(cmd));
 
@@ -147,7 +147,7 @@ int main(int argc, char *argv[]) {
         }
 
         int has_reseller = (strcmp(reseller_id, "0") != 0 && strcmp(reseller_id, "admin") != 0);
-        char u_dir[512], u_sys_dir[512], u_leaf[512], u_sys_leaf[512];
+        char u_dir[512], u_sys_dir[512], u_leaf[528], u_sys_leaf[528];
         if (has_reseller) {
             snprintf(u_dir, sizeof(u_dir), "%s/r%s/u%s", CGROUP_ROOT, reseller_id, username);
             snprintf(u_sys_dir, sizeof(u_sys_dir), "%s/presspanel-r%s.slice/presspanel-r%s-u%s.slice", SYSTEMD_CGROUP_ROOT, reseller_id, reseller_id, username);
@@ -161,7 +161,7 @@ int main(int argc, char *argv[]) {
         struct passwd *pw = getpwnam(username);
         uid_t uid = pw ? pw->pw_uid : 0;
 
-        char init_cmd[2048];
+        char init_cmd[2560];
         if (has_reseller) {
             snprintf(init_cmd,
                 sizeof(init_cmd),

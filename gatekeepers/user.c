@@ -96,7 +96,7 @@ int main(int argc, char *argv[]) {
         }
         int allow_ssh = (argc >= 6 && (strcmp(argv[5], "1") == 0 || strcasecmp(argv[5], "true") == 0)) ? 1 : 0;
         const char *home_arg = (argc >= 7 && argv[6][0]) ? argv[6] : "";
-        char home_path[256];
+        char home_path[1025];
         if (home_arg[0]) {
             if (!is_safe_home_path(home_arg)) {
                 send_json_error("user", "Duong dan home_dir khong hop le");
