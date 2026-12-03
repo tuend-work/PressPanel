@@ -107,7 +107,7 @@ int main(int argc, char *argv[]) {
             snprintf(home_path, sizeof(home_path), "/home/%s", username);
         }
 
-        char cmd[4096];
+        char cmd[16384];
         // 1. Kiểm tra xem user Linux đã tồn tại chưa
         snprintf(cmd, sizeof(cmd), "id -u %s >/dev/null 2>&1", username);
         if (system(cmd) != 0) {
@@ -146,7 +146,7 @@ int main(int argc, char *argv[]) {
 
         apply_disk_quotas(username, disk_mb);
 
-        char extra[512];
+        char extra[1536];
         snprintf(extra, sizeof(extra),
             "\"username\":\"%s\",\"disk_mb\":%d,\"role\":\"%s\",\"allow_ssh\":%d,\"home_dir\":\"%s\"",
             username, disk_mb, role, is_ssh_allowed_role(role, allow_ssh) ? 1 : 0, home_path);
