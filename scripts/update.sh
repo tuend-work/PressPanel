@@ -776,15 +776,17 @@ if [ -d "/usr/local/lsws" ]; then
     /usr/local/lsws/bin/lswsctrl restart 2>/dev/null || systemctl restart lsws 2>/dev/null || systemctl restart lshttpd 2>/dev/null || true
 fi
 
-# 8.1 Đồng bộ và cập nhật template PHP-FPM Service và conf.d riêng cho toàn bộ user để hỗ trợ giải phóng RAM qua PHP_INI_SCAN_DIR
-for u_conf in /etc/php/*/fpm/users/*.conf; do
-    [ -f "$u_conf" ] || continue
-    u_name=$(basename "$u_conf" .conf)
-    p_ver=$(echo "$u_conf" | awk -F'/' '{print $(NF-3)}')
-    if [ -n "$p_ver" ] && [ -n "$u_name" ]; then
-        bash "$INSTALL_DIR/scripts/php_fpm_service.sh" create "$u_name" "$p_ver" 2>/dev/null || true
-    fi
-done
+# 8.1 Đồng bộ và cập nhật template PHP-FPM Service (chỉ thực hiện khi Nginx/OpenResty đang chạy)
+if ! systemctl is-active --quiet lshttpd 2>/dev/null && ! systemctl is-active --quiet lsws 2>/dev/null; then
+    for u_conf in /etc/php/*/fpm/users/*.conf; do
+        [ -f "$u_conf" ] || continue
+        u_name=$(basename "$u_conf" .conf)
+        p_ver=$(echo "$u_conf" | awk -F'/' '{print $(NF-3)}')
+        if [ -n "$p_ver" ] && [ -n "$u_name" ]; then
+            SKIP_RELOAD=1 bash "$INSTALL_DIR/scripts/php_fpm_service.sh" create "$u_name" "$p_ver" 2>/dev/null || true
+        fi
+    done
+fi
 
 # Bổ sung EnvironmentFile, RuntimeDirectory, Restart vào các file systemd template service nếu còn thiếu
 for tpl in /etc/systemd/system/presspanel-php*-fpm@.service /etc/systemd/system/wpc-php*-fpm@.service; do
@@ -827,9 +829,9 @@ systemctl enable presspanel-cgroup.service 2>/dev/null || true
 systemctl restart presspanel-cgroup.service 2>/dev/null || true
 /bin/bash "$INSTALL_DIR/scripts/cgroup_attach.sh" once 2>/dev/null || true
 
-# Kích hoạt Cgroups v2 cho OpenLiteSpeed nếu có tiện ích lsns
+# Kích hoạt Cgroups v2 cho OpenLiteSpeed nếu có tiện ích lsns (chạy không chặn)
 if [ -x "/usr/local/lsws/lsns/bin/lssetup" ]; then
-    /usr/local/lsws/lsns/bin/lssetup -i 1 2>/dev/null || true
+    timeout 15 /usr/local/lsws/lsns/bin/lssetup -i 1 </dev/null >/dev/null 2>&1 || true
 fi
 
 # 8.3 Tự động kiểm tra và chuẩn hóa bảo mật toàn diện (CloudLinux Hardening)
