@@ -98,7 +98,7 @@ int main(int argc, char *argv[]) {
         const char *home_arg = (argc >= 7 && argv[6][0]) ? argv[6] : "";
         char home_path[256];
         if (home_arg[0]) {
-            if (!is_safe_path(home_arg) || strncmp(home_arg, "/home/", 6) != 0) {
+            if (!is_safe_home_path(home_arg)) {
                 send_json_error("user", "Duong dan home_dir khong hop le");
                 return 1;
             }
@@ -107,7 +107,7 @@ int main(int argc, char *argv[]) {
             snprintf(home_path, sizeof(home_path), "/home/%s", username);
         }
 
-        char cmd[2048];
+        char cmd[4096];
         // 1. Kiểm tra xem user Linux đã tồn tại chưa
         snprintf(cmd, sizeof(cmd), "id -u %s >/dev/null 2>&1", username);
         if (system(cmd) != 0) {
