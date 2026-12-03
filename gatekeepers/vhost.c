@@ -56,6 +56,7 @@ int main(int argc, char *argv[]) {
         const char *webserver = (argc > 4) ? argv[4] : "ols";
         const char *php_ver = (argc > 5) ? argv[5] : "8.2";
         const char *hosting_user = (argc > 6) ? argv[6] : username;
+        const char *cage_mode = (argc > 7) ? argv[7] : "strict";
         if (!is_safe_webserver(webserver) || !is_safe_php_ver(php_ver)) {
             send_json_error("vhost", "Webserver hoac PHP version khong hop le");
             return 1;
@@ -64,8 +65,12 @@ int main(int argc, char *argv[]) {
             send_json_error("vhost", "Hosting user khong hop le");
             return 1;
         }
-        snprintf(cmd, sizeof(cmd), "%s add %s %s %s %s %s",
-                 get_vhost_script(), username, domain, webserver, php_ver, hosting_user);
+        if (argc > 7 && strcmp(cage_mode, "strict") != 0 && strcmp(cage_mode, "compat") != 0) {
+            send_json_error("vhost", "Cage runtime mode khong hop le");
+            return 1;
+        }
+        snprintf(cmd, sizeof(cmd), "%s add %s %s %s %s %s %s",
+                 get_vhost_script(), username, domain, webserver, php_ver, hosting_user, cage_mode);
     }
     else if (strcmp(action, "remove") == 0) {
         const char *webserver = (argc > 4) ? argv[4] : "ols";
@@ -80,6 +85,7 @@ int main(int argc, char *argv[]) {
         const char *webserver = (argc > 4) ? argv[4] : "ols";
         const char *php_ver = (argc > 5) ? argv[5] : "8.2";
         const char *hosting_user = (argc > 6) ? argv[6] : username;
+        const char *cage_mode = (argc > 7) ? argv[7] : "strict";
         if (!is_safe_webserver(webserver) || !is_safe_php_ver(php_ver)) {
             send_json_error("vhost", "Webserver hoac PHP version khong hop le");
             return 1;
@@ -88,8 +94,12 @@ int main(int argc, char *argv[]) {
             send_json_error("vhost", "Hosting user khong hop le");
             return 1;
         }
-        snprintf(cmd, sizeof(cmd), "%s set-php %s %s %s %s %s",
-                 get_vhost_script(), username, domain, webserver, php_ver, hosting_user);
+        if (argc > 7 && strcmp(cage_mode, "strict") != 0 && strcmp(cage_mode, "compat") != 0) {
+            send_json_error("vhost", "Cage runtime mode khong hop le");
+            return 1;
+        }
+        snprintf(cmd, sizeof(cmd), "%s set-php %s %s %s %s %s %s",
+                 get_vhost_script(), username, domain, webserver, php_ver, hosting_user, cage_mode);
     }
     else if (strcmp(action, "ssl") == 0) {
         snprintf(cmd, sizeof(cmd), "%s ssl %s %s",
@@ -125,6 +135,8 @@ int main(int argc, char *argv[]) {
     else if (strcmp(action, "reload-vhost") == 0) {
         const char *webserver = (argc > 4) ? argv[4] : "ols";
         const char *php_ver = (argc > 5) ? argv[5] : "8.2";
+        const char *hosting_user = (argc > 6) ? argv[6] : username;
+        const char *cage_mode = (argc > 7) ? argv[7] : "strict";
         if (!is_safe_webserver(webserver)) {
             send_json_error("vhost", "Webserver khong hop le");
             return 1;
@@ -133,8 +145,16 @@ int main(int argc, char *argv[]) {
             send_json_error("vhost", "PHP version khong hop le");
             return 1;
         }
-        snprintf(cmd, sizeof(cmd), "%s reload-vhost %s %s %s %s",
-                 get_vhost_script(), username, domain, webserver, php_ver);
+        if (argc > 6 && !is_safe_id(hosting_user)) {
+            send_json_error("vhost", "Hosting user khong hop le");
+            return 1;
+        }
+        if (argc > 7 && strcmp(cage_mode, "strict") != 0 && strcmp(cage_mode, "compat") != 0) {
+            send_json_error("vhost", "Cage runtime mode khong hop le");
+            return 1;
+        }
+        snprintf(cmd, sizeof(cmd), "%s reload-vhost %s %s %s %s %s %s",
+                 get_vhost_script(), username, domain, webserver, php_ver, hosting_user, cage_mode);
     }
     else if (strcmp(action, "rename") == 0) {
         if (argc < 5) {

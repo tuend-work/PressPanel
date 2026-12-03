@@ -19,8 +19,10 @@ router = APIRouter(prefix="/terminal", tags=["SSH Web Terminal"])
 
 @router.post("/ticket")
 async def create_terminal_ticket(current_user: dict = Depends(get_current_user)):
-    if current_user.get("role") != "admin" and not current_user.get("web_domain_id"):
-        raise HTTPException(status_code=403, detail="Tài khoản Hosting User không có quyền sử dụng Web Terminal SSH.")
+    role = (current_user.get("role") or "").lower()
+    is_allowed_app = role == "application" or bool(current_user.get("web_domain_id"))
+    if role != "admin" and not is_allowed_app:
+        raise HTTPException(status_code=403, detail="Chỉ Admin và tài khoản Web Application được cấp quyền mới có thể sử dụng Web Terminal SSH.")
     now = time.time()
     ticket = secrets.token_urlsafe(24)
     db = await get_db_connection()
@@ -114,29 +116,54 @@ async def terminal_websocket(
     db = await get_db_connection()
     if is_web_user:
         # Website User / Application: Kết nối bằng quyền Linux user của website trong Cage cách ly
-        if web_domain_id and not web_user_name:
-            cur_dom = await db.execute("SELECT domain_name FROM domains WHERE id = ?", (web_domain_id,))
-            d_row = await cur_dom.fetchone()
-            if d_row and d_row["domain_name"]:
-                web_user_name = re.sub(r'[^a-zA-Z0-9]', '', str(d_row["domain_name"])).lower()
+        dom_row = None
+        if web_domain_id:
+            cur_dom = await db.execute("SELECT id, domain_name, status, allow_ssh, linux_user FROM domains WHERE id = ? LIMIT 1", (web_domain_id,))
+            dom_row = await cur_dom.fetchone()
+        elif web_user_name:
+            cur_dom = await db.execute("SELECT id, domain_name, status, allow_ssh, linux_user FROM domains WHERE linux_user = ? OR REPLACE(REPLACE(LOWER(domain_name), '.', ''), '-', '') = ? LIMIT 1", (web_user_name, re.sub(r'[^a-z0-9]', '', str(web_user_name).lower())))
+            dom_row = await cur_dom.fetchone()
+        if dom_row:
+            if (dom_row["status"] or "active") != "active" or int(dom_row["allow_ssh"] or 0) != 1:
+                await db.close()
+                await websocket.send_text("\r\n\x1b[31m[Chính sách bảo mật] Tài khoản Web Application chưa được cấp quyền SSH hoặc website đang bị tạm khóa.\x1b[0m\r\n")
+                await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+                return
+            if not web_user_name:
+                web_user_name = dom_row["linux_user"] or re.sub(r'[^a-z0-9]', '', str(dom_row["domain_name"] or "").lower())
+        elif not web_user_name:
+            await db.close()
+            await websocket.send_text("\r\n\x1b[31m[Lỗi] Không tìm thấy Web Application mục tiêu cho phiên Terminal.\x1b[0m\r\n")
+            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+            return
         target_username = web_user_name
     elif is_admin:
         if target_user and target_user != "root":
             t_clean = target_user.strip()
             # Kiểm tra xem target_user có phải là domain_name không
             cursor = await db.execute("""
-                SELECT u.username 
+                SELECT d.domain_name, d.linux_user, d.status, d.allow_ssh, u.username 
                 FROM domains d 
                 JOIN users u ON d.user_id = u.id 
                 WHERE d.domain_name = ?
             """, (t_clean,))
             d_row = await cursor.fetchone()
-            if d_row and d_row["username"]:
-                target_username = d_row["username"]
+            if d_row:
+                if (d_row["status"] or "active") != "active" or int(d_row["allow_ssh"] or 0) != 1:
+                    await db.close()
+                    await websocket.send_text("\r\n\x1b[31m[Chính sách bảo mật] Web Application này đang khóa SSH hoặc bị tạm khóa.\x1b[0m\r\n")
+                    await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+                    return
+                target_username = d_row["linux_user"] or re.sub(r'[^a-z0-9]', '', str(d_row["domain_name"] or "").lower()) or d_row["username"]
             else:
-                cursor = await db.execute("SELECT username FROM users WHERE username = ?", (t_clean,))
+                cursor = await db.execute("SELECT username, role, status, allow_ssh FROM users WHERE username = ?", (t_clean,))
                 u_row = await cursor.fetchone()
-                if u_row and u_row["username"]:
+                if u_row:
+                    if (u_row["role"] or "") in ("reseller", "user"):
+                        await db.close()
+                        await websocket.send_text("\r\n\x1b[31m[Chính sách bảo mật] Tài khoản Reseller / User Hosting không có quyền truy cập SSH/Terminal.\x1b[0m\r\n")
+                        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+                        return
                     target_username = u_row["username"]
                 else:
                     target_username = t_clean

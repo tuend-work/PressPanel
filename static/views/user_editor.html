@@ -277,17 +277,22 @@
                                         </label>
                                     </div>
                                 </div>
+                                <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3" v-if="editingCustomer.role === 'reseller'">
+                                    <label class="font-semibold text-slate-200">Overselling &amp; Sub-Users</label>
+                                    <div class="flex flex-wrap items-center gap-4">
+                                        <label class="inline-flex items-center gap-2 cursor-pointer text-slate-300">
+                                            <input type="checkbox" v-model="editingCustomer.allow_overselling" class="accent-blue-500 w-4 h-4">
+                                            <span>Cho phép Overselling</span>
+                                        </label>
+                                        <span class="text-slate-400 font-mono">Max Users:</span>
+                                        <input type="number" v-model.number="editingCustomer.max_users" min="0" max="10000"
+                                            class="w-28 px-2.5 py-1 rounded bg-slate-900 border border-slate-700 text-white font-mono">
+                                    </div>
+                                </div>
                                 <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
                                     <label class="font-semibold text-slate-200">Quyền SSH</label>
-                                    <div class="flex items-center gap-4">
-                                        <label class="inline-flex items-center gap-2 cursor-pointer text-slate-300">
-                                            <input type="radio" name="eu_ssh" :checked="editingCustomer.allow_ssh" @change="editingCustomer.allow_ssh = true" class="accent-blue-500">
-                                            <span>Cho phép SSH</span>
-                                        </label>
-                                        <label class="inline-flex items-center gap-2 cursor-pointer text-slate-300">
-                                            <input type="radio" name="eu_ssh" :checked="!editingCustomer.allow_ssh" @change="editingCustomer.allow_ssh = false" class="accent-blue-500">
-                                            <span>Tắt SSH</span>
-                                        </label>
+                                    <div class="flex items-center gap-4 text-slate-400">
+                                        <span>Luôn khóa cho Reseller &amp; Hosting User (chỉ bật trên App Cage)</span>
                                     </div>
                                 </div>
                             </div>

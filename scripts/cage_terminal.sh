@@ -25,6 +25,13 @@ if ! id "$TARGET_USER" &>/dev/null; then
     fi
 fi
 
+if command -v getent &>/dev/null; then
+    U_SHELL=$(getent passwd "$TARGET_USER" 2>/dev/null | cut -d: -f7 || true)
+    case "$U_SHELL" in
+        */nologin|/bin/false|"") echo "[-] Tai khoan '$TARGET_USER' khong duoc phep mo Cage Terminal." >&2; exit 1 ;;
+    esac
+fi
+
 REAL_HOME="/home/$TARGET_USER"
 if [ ! -d "$REAL_HOME" ]; then
     mkdir -p "$REAL_HOME" 2>/dev/null || true
@@ -32,9 +39,28 @@ if [ ! -d "$REAL_HOME" ]; then
     chmod 750 "$REAL_HOME" 2>/dev/null || true
 fi
 
-# Nếu hệ thống có unshare và script đang chạy dưới quyền root:
+# Load cage runtime mode (strict | compat), default strict
+CAGE_MODE="strict"
+for cfg_f in /opt/presspanel/conf/presspanel.conf /opt/wpc/conf/wpc.conf; do
+    if [ -r "$cfg_f" ]; then
+        m_val=$(grep -E '^cage_runtime_mode=' "$cfg_f" 2>/dev/null | head -n 1 | cut -d= -f2- | tr -d '[:space:]"\'' || true)
+        if [ "$m_val" = "compat" ] || [ "$m_val" = "strict" ]; then
+            CAGE_MODE="$m_val"
+            break
+        fi
+    fi
+done
+
+UNSHARE_READY=0
+if [ "$CAGE_MODE" = "strict" ] && [ -x "/usr/bin/unshare" ] && [ "$EUID" -eq 0 ]; then
+    if /usr/bin/unshare --mount /bin/true >/dev/null 2>&1; then
+        UNSHARE_READY=1
+    fi
+fi
+
+# Nếu hệ thống hỗ trợ unshare --mount và đang ở chế độ strict:
 # Khởi tạo Mount Namespace riêng biệt cách ly hoàn toàn cây thư mục & bảo mật /proc
-if [ -x "/usr/bin/unshare" ] && [ "$EUID" -eq 0 ]; then
+if [ "$UNSHARE_READY" -eq 1 ]; then
     # LƯU Ý BẢO MẬT & TRẢI NGHIỆM TIẾN TRÌNH:
     # KHÔNG dùng cờ --pid --fork vì --pid tạo PID Namespace con mới toanh.
     # Trong PID Namespace con, lệnh htop/ps chỉ nhìn thấy bash của terminal và KHÔNG THỂ
@@ -52,8 +78,8 @@ if [ -x "/usr/bin/unshare" ] && [ "$EUID" -eq 0 ]; then
         # 1. Cách ly mount event không lan ngược ra namespace cha
         mount --make-rprivate / 2>/dev/null || true
 
-        # 2. Gắn tiến trình vào Cgroup v2 của user trước khi chroot
-        USER_CG_DIR=$(find /sys/fs/cgroup/presspanel /sys/fs/cgroup/wpc /sys/fs/cgroup/presspanel.slice -maxdepth 4 -type d \( -name "site_${TARGET_USER}" -o -name "user_${TARGET_USER}" -o -name "presspanel-user-${TARGET_USER}.slice" -o -name "presspanel-hosting_${TARGET_USER}.slice" \) 2>/dev/null | head -n 1 || true)
+        # 2. Gắn tiến trình vào Cgroup v2 của user (hỗ trợ cả phân cấp lồng nhau 4 tầng) trước khi chroot
+        USER_CG_DIR=$(find /sys/fs/cgroup/presspanel /sys/fs/cgroup/wpc /sys/fs/cgroup/presspanel.slice -maxdepth 6 -type d \( -name "site_${TARGET_USER}" -o -name "user_${TARGET_USER}" -o -name "app_${TARGET_USER}" -o -name "reseller_*" -o -name "presspanel-user-${TARGET_USER}.slice" -o -name "presspanel-hosting_${TARGET_USER}.slice" -o -name "*${TARGET_USER}*.slice" \) 2>/dev/null | head -n 1 || true)
         if [ -n "$USER_CG_DIR" ] && [ -f "$USER_CG_DIR/cgroup.procs" ]; then
             echo $$ > "$USER_CG_DIR/cgroup.procs" 2>/dev/null || true
         fi
@@ -237,19 +263,24 @@ EOF
         fi
     ' _ "$TARGET_USER" "$REAL_HOME" "$EXEC_CMD"
 else
-    # Fallback tiêu chuẩn nếu môi trường không hỗ trợ unshare
+    # Fallback tiêu chuẩn (hoặc cage_runtime_mode=compat) nếu môi trường không hỗ trợ/không dùng unshare --mount
     cd "$REAL_HOME" 2>/dev/null || cd /
+    ulimit -u 150 2>/dev/null || true
+    COMPAT_CG_DIR=$(find /sys/fs/cgroup/presspanel /sys/fs/cgroup/wpc /sys/fs/cgroup/presspanel.slice -maxdepth 6 -type d \( -name "site_${TARGET_USER}" -o -name "user_${TARGET_USER}" -o -name "app_${TARGET_USER}" -o -name "*${TARGET_USER}*.slice" \) 2>/dev/null | head -n 1 || true)
+    if [ -n "$COMPAT_CG_DIR" ] && [ -w "$COMPAT_CG_DIR/cgroup.procs" ]; then
+        echo $$ > "$COMPAT_CG_DIR/cgroup.procs" 2>/dev/null || true
+    fi
     if [ "$EUID" -eq 0 ]; then
         if command -v runuser &>/dev/null; then
-            exec runuser -l "$TARGET_USER" -s /bin/bash
+            if [ -n "$EXEC_CMD" ]; then exec runuser -l "$TARGET_USER" -s /bin/bash -c "$EXEC_CMD"; else exec runuser -l "$TARGET_USER" -s /bin/bash; fi
         elif [ -x /sbin/runuser ]; then
-            exec /sbin/runuser -l "$TARGET_USER" -s /bin/bash
+            if [ -n "$EXEC_CMD" ]; then exec /sbin/runuser -l "$TARGET_USER" -s /bin/bash -c "$EXEC_CMD"; else exec /sbin/runuser -l "$TARGET_USER" -s /bin/bash; fi
         elif [ -x /usr/sbin/runuser ]; then
-            exec /usr/sbin/runuser -l "$TARGET_USER" -s /bin/bash
+            if [ -n "$EXEC_CMD" ]; then exec /usr/sbin/runuser -l "$TARGET_USER" -s /bin/bash -c "$EXEC_CMD"; else exec /usr/sbin/runuser -l "$TARGET_USER" -s /bin/bash; fi
         else
-            exec su -l "$TARGET_USER" -s /bin/bash
+            if [ -n "$EXEC_CMD" ]; then exec su -l "$TARGET_USER" -s /bin/bash -c "$EXEC_CMD"; else exec su -l "$TARGET_USER" -s /bin/bash; fi
         fi
     else
-        exec sudo -n -u "$TARGET_USER" /bin/bash --login
+        if [ -n "$EXEC_CMD" ]; then exec sudo -n -u "$TARGET_USER" /bin/bash -c "$EXEC_CMD"; else exec sudo -n -u "$TARGET_USER" /bin/bash --login; fi
     fi
 fi

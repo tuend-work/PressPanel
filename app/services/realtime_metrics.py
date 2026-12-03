@@ -141,12 +141,15 @@ def _read_raw_linux_sample() -> Dict[str, Any]:
     except Exception:
         pass
 
-    # Quet dong tat ca cgroup user_* trong /sys/fs/cgroup/wpc
-    for cg_dir in glob.glob("/sys/fs/cgroup/wpc/*/user_*") + glob.glob("/sys/fs/cgroup/wpc/user_*"):
+    # Quet dong tat ca cgroup user_* trong /sys/fs/cgroup/presspanel va /sys/fs/cgroup/wpc
+    for cg_dir in glob.glob("/sys/fs/cgroup/presspanel/*/user_*") + glob.glob("/sys/fs/cgroup/presspanel/user_*") + glob.glob("/sys/fs/cgroup/presspanel/*/*/site_*") + glob.glob("/sys/fs/cgroup/wpc/*/user_*") + glob.glob("/sys/fs/cgroup/wpc/user_*"):
         base = os.path.basename(cg_dir)
-        if not base.startswith("user_"):
+        if base.startswith("user_"):
+            u_key = base[5:]
+        elif base.startswith("site_"):
+            u_key = base[5:]
+        else:
             continue
-        u_key = base[5:]
         cpu_stat_path = os.path.join(cg_dir, "cpu.stat")
         if os.path.exists(cpu_stat_path):
             try:

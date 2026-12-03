@@ -160,6 +160,41 @@ static inline int is_safe_url(const char *url) {
     return 1;
 }
 
+static inline int is_safe_cgroup_path_part(const char *str) {
+    if (!str || !*str) return 0;
+    if (strstr(str, "..")) return 0;
+    size_t len = strlen(str);
+    if (len > 128) return 0;
+    for (size_t i = 0; i < len; i++) {
+        char c = str[i];
+        if (!isalnum((unsigned char)c) && c != '_' && c != '-' && c != '.') {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static inline int is_safe_slice_name(const char *slice) {
+    if (!slice || !*slice) return 0;
+    if (strstr(slice, "..") || strchr(slice, '/')) return 0;
+    size_t len = strlen(slice);
+    if (len < 7 || len > 128) return 0;
+    if (strncmp(slice, "presspanel-", 11) != 0) return 0;
+    if (strcmp(slice + len - 6, ".slice") != 0) return 0;
+    for (size_t i = 0; i < len; i++) {
+        char c = slice[i];
+        if (!isalnum((unsigned char)c) && c != '-' && c != '_' && c != '.') {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static inline int is_safe_cage_mode(const char *mode) {
+    if (!mode || !*mode) return 0;
+    return (strcmp(mode, "strict") == 0 || strcmp(mode, "compat") == 0);
+}
+
 static inline int is_system_user(const char *username) {
     if (!username || !*username) return 1;
     const char *sys_users[] = {

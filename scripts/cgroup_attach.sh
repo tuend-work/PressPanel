@@ -44,10 +44,11 @@ try:
     inode_sel = "COALESCE(inode_limit, 0)" if "inode_limit" in u_cols else "0"
     disk_sel = "COALESCE(disk_quota_mb, 0)" if "disk_quota_mb" in u_cols else "0"
 
-    # Lấy thông tin hosting users (role user, reseller, admin)
+    r_sel = "COALESCE(u.reseller_id, u.parent_id, 1)" if "reseller_id" in u_cols else "COALESCE(u.parent_id, 1)"
+    role_sel = "COALESCE(u.role, 'user')" if "role" in u_cols else "'user'"
     cur.execute(f"""
-        SELECT u.id, u.username, u.parent_id, u.cpu_pct, u.mem_mb,
-               {io_sel}, {iops_sel}, {inode_sel}, {disk_sel}
+        SELECT u.id, u.username, {r_sel}, u.cpu_pct, u.mem_mb,
+               {io_sel}, {iops_sel}, {inode_sel}, {disk_sel}, {role_sel}
         FROM users u
         WHERE u.status != 'deleted'
     """)
@@ -60,8 +61,10 @@ try:
         disk_mb = int(r[8] or 0)
         if inodes <= 0:
             inodes = max(100000, disk_mb * 100) if disk_mb > 0 else 250000
+        role_val = str(r[9] or 'user')
         users[uid] = {
             "username": uname,
+            "role": role_val,
             "reseller_id": str(parent),
             "cpu": int(cpu),
             "mem": int(mem),
@@ -76,21 +79,31 @@ try:
     d_cols = {row[1] for row in cur.fetchall()}
     d_cpu_sel = "COALESCE(d.cpu_pct, p_dom.cpu_pct, 0)" if "cpu_pct" in d_cols else "COALESCE(p_dom.cpu_pct, 0)"
     d_mem_sel = "COALESCE(d.mem_mb, p_dom.mem_mb, 0)" if "mem_mb" in d_cols else "COALESCE(p_dom.mem_mb, 0)"
+    d_linux_sel = "COALESCE(d.linux_user, '')" if "linux_user" in d_cols else "''"
     cur.execute(f"""
         SELECT d.user_id, d.domain_name,
                {d_cpu_sel} as dom_cpu,
-               {d_mem_sel} as dom_mem
+               {d_mem_sel} as dom_mem,
+               {d_linux_sel} as dom_linux_user
         FROM domains d
         LEFT JOIN packages p_dom ON d.package_id = p_dom.id
     """)
-    for uid, dname, d_cpu, d_mem in cur.fetchall():
+    for uid, dname, d_cpu, d_mem, d_luser in cur.fetchall():
         if uid in users:
-            clean_d = re.sub(r"[^a-z0-9]", "", (dname or "").lower())[:30]
+            clean_d = re.sub(r"[^a-z0-9]", "", (d_luser or dname or "").lower())[:30]
             if clean_d and clean_d != users[uid]["username"]:
-                # Nếu domain có package riêng thì lấy d_cpu, nếu không thì lấy cpu của user cha
                 eff_cpu = int(d_cpu) if d_cpu and d_cpu > 0 else users[uid]["cpu"]
                 eff_mem = int(d_mem) if d_mem and d_mem > 0 else users[uid]["mem"]
                 users[uid]["sites"][clean_d] = (eff_cpu, eff_mem)
+    for uid, u_info in list(users.items()):
+        if u_info.get("role") == "application":
+            try:
+                p_uid = int(u_info["reseller_id"])
+            except Exception:
+                p_uid = 0
+            if p_uid in users and p_uid != uid:
+                app_uname = u_info["username"]
+                users[p_uid]["sites"][app_uname] = (u_info["cpu"], u_info["mem"])
 
     conn.close()
 

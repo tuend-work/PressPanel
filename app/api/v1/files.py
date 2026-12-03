@@ -197,9 +197,8 @@ async def resolve_base_and_target(
     if user.get("role") == "admin":
         base_dir = f"/home/{clean_u}" if clean_u else "/"
     else:
-        # Cô lập tuyệt đối: User nào chỉ được quản lý file của chính user đó
-        # (Hosting user muốn quản lý file của Web App phải dùng Login as Web App User)
-        own_u = user.get("username") or ""
+        # Cô lập tuyệt đối: User nào chỉ được quản lý file của chính user đó (ưu tiên linux_user)
+        own_u = (user.get("linux_user") or user.get("username") or "").strip()
         if not own_u:
             raise HTTPException(status_code=403, detail="Không xác định được thư mục người dùng.")
         if clean_u and clean_u != own_u:

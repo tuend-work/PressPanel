@@ -509,6 +509,9 @@ for user_home in /home/*; do
         usermod -aG procview "$u_name" 2>/dev/null || true
         continue
     fi
+    if [[ "$u_name" == app_* ]]; then
+        continue
+    fi
     if id "$u_name" &>/dev/null; then
         usermod -s "$NOLOGIN_SHELL" "$u_name" 2>/dev/null || true
     fi

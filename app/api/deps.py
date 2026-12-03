@@ -4,6 +4,7 @@ from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from app.core.security import decode_token
 from app.db.session import get_db_connection
+from app.services.hierarchy_service import normalize_role, build_slice_name, check_ancestors_active
 
 security_bearer = HTTPBearer(auto_error=False)
 
@@ -15,12 +16,12 @@ async def _apply_application_domain_scope(user_dict: dict, web_domain_id: int, w
     db2 = await get_db_connection()
     try:
         d_cur = await db2.execute("""
-            SELECT d.domain_name, d.document_root, d.package_id,
+            SELECT d.domain_name, d.document_root, d.package_id, d.linux_user as domain_linux_user,
                    p.name as package_name,
                    COALESCE(d.cpu_pct, p.cpu_pct, u.cpu_pct, p_u.cpu_pct, 100) as cpu_pct,
                    COALESCE(d.mem_mb, p.mem_mb, u.mem_mb, p_u.mem_mb, 1024) as mem_mb,
                    COALESCE(d.disk_mb, p.disk_mb, u.disk_mb, p_u.disk_mb, 5120) as disk_mb,
-                   u.role as owner_role,
+                   u.role as owner_role, u.linux_user as owner_linux_user,
                    COALESCE(u.cpu_pct, p_u.cpu_pct, 100) as owner_cpu,
                    COALESCE(u.mem_mb, p_u.mem_mb, 1024) as owner_mem,
                    COALESCE(u.disk_mb, p_u.disk_mb, 5120) as owner_disk
@@ -49,6 +50,8 @@ async def _apply_application_domain_scope(user_dict: dict, web_domain_id: int, w
             user_dict["disk_mb"] = eff_disk
             user_dict["domain_name"] = d_row["domain_name"]
             user_dict["document_root"] = d_row["document_root"]
+            if not user_dict.get("linux_user"):
+                user_dict["linux_user"] = d_row["domain_linux_user"] or d_row["owner_linux_user"]
     finally:
         await db2.close()
     if web_user_name:
@@ -104,7 +107,9 @@ async def get_current_user(
             u_cur = await db.execute(
                 """
                 SELECT u.id, u.username, u.email, COALESCE(u.full_name, '') as full_name, COALESCE(u.phone, '') as phone,
-                       u.role, u.parent_id, u.status, u.package_id, u.disk_mb, u.cpu_pct, u.mem_mb,
+                       u.role, u.parent_id, u.reseller_id, u.linux_user, u.slice_name, u.status, u.package_id,
+                       u.disk_mb, u.cpu_pct, u.mem_mb, COALESCE(u.allow_ssh, p.allow_ssh, 0) as user_allow_ssh,
+                       COALESCE(u.direct_login_enabled, 1) as direct_login_enabled,
                        COALESCE(u.token_version, 1) as token_version,
                        p.name as package_name, p.max_domains, p.max_databases, COALESCE(p.allow_ssh, 1) as allow_ssh
                 FROM users u
@@ -115,6 +120,10 @@ async def get_current_user(
             )
             user = await u_cur.fetchone()
             if user:
+                anc_ok, anc_err = await check_ancestors_active(db, dict(user))
+                if not anc_ok:
+                    await db.close()
+                    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=anc_err or "Parent account is suspended")
                 client_ip = (request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
                              or (request.client.host if request.client else ""))
                 await db.execute(
@@ -131,8 +140,11 @@ async def get_current_user(
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is suspended")
 
         user_dict = dict(user)
-        if user_dict.get("role") == "reseller":
-            user_dict["role"] = "user"
+        role = normalize_role(user_dict.get("role"))
+        user_dict["role"] = role
+        user_dict["slice_name"] = user_dict.get("slice_name") or build_slice_name(
+            role, user_dict["id"], parent_id=user_dict.get("parent_id"), reseller_id=user_dict.get("reseller_id")
+        )
         user_dict["auth_type"] = "api_key"
         user_dict["api_key_scopes"] = k_row["scopes"] or "all"
         if k_row["web_domain_id"]:
@@ -151,7 +163,9 @@ async def get_current_user(
     db = await get_db_connection()
     cursor = await db.execute("""
         SELECT u.id, u.username, u.email, COALESCE(u.full_name, '') as full_name, COALESCE(u.phone, '') as phone,
-               u.role, u.parent_id, u.status, u.package_id, u.disk_mb, u.cpu_pct, u.mem_mb,
+               u.role, u.parent_id, u.reseller_id, u.linux_user, u.slice_name, u.status, u.package_id,
+               u.disk_mb, u.cpu_pct, u.mem_mb, COALESCE(u.allow_ssh, p.allow_ssh, 0) as user_allow_ssh,
+               COALESCE(u.direct_login_enabled, 1) as direct_login_enabled,
                COALESCE(u.token_version, 1) as token_version,
                p.name as package_name, p.max_domains, p.max_databases, COALESCE(p.allow_ssh, 1) as allow_ssh
         FROM users u
@@ -159,12 +173,15 @@ async def get_current_user(
         WHERE u.id = ?
     """, (user_id,))
     user = await cursor.fetchone()
+    anc_ok, anc_err = await check_ancestors_active(db, dict(user)) if user else (True, None)
     await db.close()
 
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Khong tim thay nguoi dung")
     if user["status"] == "suspended":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Tai khoan dang bi khoa")
+    if not anc_ok:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=anc_err or "Tai khoan cha dang bi khoa")
     if payload.get("tv") is not None and int(payload.get("tv")) != int(user["token_version"]):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -173,8 +190,11 @@ async def get_current_user(
         )
 
     user_dict = dict(user)
-    if user_dict.get("role") == "reseller":
-        user_dict["role"] = "user"
+    role = normalize_role(user_dict.get("role"))
+    user_dict["role"] = role
+    user_dict["slice_name"] = user_dict.get("slice_name") or build_slice_name(
+        role, user_dict["id"], parent_id=user_dict.get("parent_id"), reseller_id=user_dict.get("reseller_id")
+    )
 
     # Nếu token được cấp cho vai trò 'application' (Website User của domain cụ thể)
     if payload.get("role") in ("application", "user") and "web_domain_id" in payload:

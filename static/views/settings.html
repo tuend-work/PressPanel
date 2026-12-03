@@ -342,6 +342,25 @@
                     <option v-for="tz in adminSettingsForm.timezones" :key="tz" :value="tz">{{ tz }}</option>
                 </select>
             </div>
+
+            <!-- Cage Runtime Isolation Mode -->
+            <div class="md:col-span-2 p-3.5 rounded-xl bg-canvas border border-default flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                    <div class="font-bold text-main flex items-center gap-2">
+                        <i data-lucide="shield" class="w-3.5 h-3.5 text-emerald-400"></i>
+                        <span>Cage Runtime Mode (Nested Namespace + Cgroup v2)</span>
+                    </div>
+                    <div class="text-[11px] text-muted mt-0.5">
+                        Mặc định <span class="font-mono">strict</span> (OLS Bubblewrap + POSIX ACL + Nested Slice); tự fallback <span class="font-mono">compat</span> nếu VPS không hỗ trợ nested mount namespace.
+                    </div>
+                </div>
+                <select v-model="adminSettingsForm.preferences.cage_runtime_mode"
+                    @change="saveAdminSettingsPatch({ cage_runtime_mode: adminSettingsForm.preferences.cage_runtime_mode })"
+                    class="px-3 py-2 rounded-lg font-mono bg-surface border border-default text-main focus:outline-none focus:border-blue-500">
+                    <option value="strict">strict (Nested NS + Cgroup v2)</option>
+                    <option value="compat">compat (Auto-fallback)</option>
+                </select>
+            </div>
         </div>
 
         <!-- Server Clock & Auto Backup Panel Row -->

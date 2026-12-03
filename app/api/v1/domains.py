@@ -13,6 +13,12 @@ from pydantic import BaseModel, Field
 from app.api.deps import get_current_user
 from app.db.session import get_db_connection
 from app.executor.gatekeeper import run_gatekeeper
+from app.services.hierarchy_service import (
+    normalize_role,
+    sanitize_linux_username,
+    build_cgroup_rel_path,
+    resolve_cage_runtime_mode,
+)
 
 ALLOWED_PHP_VERSIONS = {"5.6", "7.0", "7.1", "7.2", "7.3", "7.4", "8.0", "8.1", "8.2", "8.3", "8.4", "8.5"}
 ALLOWED_WEBSERVERS = {"ols", "nginx"}
@@ -425,14 +431,14 @@ class DomainUpdateRequest(BaseModel):
 
 
 async def _ensure_domain_resource_columns(db):
-    """Đảm bảo bảng domains có các cột tùy chỉnh tài nguyên riêng (cpu_pct, mem_mb, disk_mb, io_weight, pids_max, io_mbps, iops_limit, inode_limit, max_databases)."""
+    """Đảm bảo bảng domains có các cột tùy chỉnh tài nguyên và phân cấp 4 tầng."""
     try:
         cur = await db.execute("PRAGMA table_info(domains)")
         cols = {r[1] for r in await cur.fetchall()}
-        for col_name in ("cpu_pct", "mem_mb", "disk_mb", "io_weight", "pids_max", "io_mbps", "iops_limit", "inode_limit", "max_databases"):
+        for col_name in ("cpu_pct", "mem_mb", "disk_mb", "io_weight", "pids_max", "io_mbps", "iops_limit", "inode_limit", "max_databases", "reseller_id", "app_user_id"):
             if col_name not in cols:
                 await db.execute(f"ALTER TABLE domains ADD COLUMN {col_name} INTEGER DEFAULT NULL")
-        for txt_col in ("php_disable_functions", "php_ini_json", "runtime_config_json"):
+        for txt_col in ("php_disable_functions", "php_ini_json", "runtime_config_json", "linux_user"):
             if txt_col not in cols:
                 await db.execute(f"ALTER TABLE domains ADD COLUMN {txt_col} TEXT DEFAULT NULL")
         if "aliases" not in cols:
@@ -440,6 +446,70 @@ async def _ensure_domain_resource_columns(db):
         await db.commit()
     except Exception:
         pass
+
+
+async def _get_cage_runtime_mode(db) -> str:
+    """Lấy cấu hình cage_runtime_mode từ bảng system_settings (mặc định strict)."""
+    try:
+        cur = await db.execute("SELECT value FROM system_settings WHERE key = 'cage_runtime_mode' LIMIT 1")
+        row = await cur.fetchone()
+        raw_val = row[0] if row else None
+    except Exception:
+        raw_val = None
+    return resolve_cage_runtime_mode(raw_val)
+
+
+async def _ensure_application_user_for_domain(
+    db,
+    domain_id: int,
+    domain_name: str,
+    isolated_user: str,
+    owner_user_id: int,
+    owner_role: str,
+    parent_id: Optional[int],
+    reseller_id: Optional[int],
+    slice_name: str,
+    cpu_pct: int,
+    mem_mb: int,
+    disk_mb: int,
+    allow_ssh: int,
+) -> Optional[int]:
+    """Đồng bộ mỗi Web Application là một tài khoản/user Linux độc lập với role='application'."""
+    try:
+        import uuid as _uuid
+        from app.core.security import get_password_hash
+    except Exception:
+        return None
+    app_username = sanitize_linux_username(isolated_user or domain_to_linux_user(domain_name), fallback=f"app{domain_id}")
+    if not app_username:
+        return None
+    eff_parent = owner_user_id if normalize_role(owner_role) == "user" else (parent_id or owner_user_id)
+    eff_reseller = reseller_id if reseller_id is not None else (owner_user_id if normalize_role(owner_role) == "reseller" else parent_id)
+    try:
+        u_cur = await db.execute("SELECT id, role FROM users WHERE username = ? OR web_domain_id = ? LIMIT 1", (app_username, domain_id))
+        existing = await u_cur.fetchone()
+        if existing:
+            app_uid = existing["id"]
+            await db.execute(
+                """UPDATE users
+                   SET role = 'application', parent_id = ?, reseller_id = ?, web_domain_id = ?,
+                       linux_user = ?, slice_name = ?, cpu_pct = ?, mem_mb = ?, disk_mb = ?, allow_ssh = ?
+                   WHERE id = ?""",
+                (eff_parent, eff_reseller, domain_id, app_username, slice_name, int(cpu_pct or 100), int(mem_mb or 1024), int(disk_mb or 5120), 1 if allow_ssh else 0, app_uid),
+            )
+        else:
+            pw_hash = get_password_hash(_uuid.uuid4().hex)
+            email_val = f"{app_username}@app.local"
+            ins = await db.execute(
+                """INSERT INTO users (username, email, password_hash, full_name, role, status, parent_id, reseller_id, web_domain_id, linux_user, slice_name, cpu_pct, mem_mb, disk_mb, allow_ssh)
+                   VALUES (?, ?, ?, ?, 'application', 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (app_username, email_val, pw_hash, f"Web App: {domain_name}", eff_parent, eff_reseller, domain_id, app_username, slice_name, int(cpu_pct or 100), int(mem_mb or 1024), int(disk_mb or 5120), 1 if allow_ssh else 0),
+            )
+            app_uid = ins.lastrowid
+        await db.execute("UPDATE domains SET app_user_id = ?, reseller_id = ?, linux_user = ? WHERE id = ?", (app_uid, eff_reseller, app_username, domain_id))
+        return app_uid
+    except Exception:
+        return None
 
 
 _ALIAS_DOMAIN_RE = re.compile(r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
@@ -599,6 +669,7 @@ def _merge_domain_json_col(domain_row, col: str, target: dict):
 
 @router.get("/")
 async def list_domains(current_user: dict = Depends(get_current_user)):
+    eff_role = normalize_role(current_user.get("role"))
     db = await get_db_connection()
     await _ensure_domain_resource_columns(db)
     # Tự động đảm bảo nếu phpMyAdmin đã cài đặt trên máy chủ nhưng chưa có trong DB domains thì auto đồng bộ
@@ -671,13 +742,17 @@ async def list_domains(current_user: dict = Depends(get_current_user)):
         LEFT JOIN packages p_dom ON d.package_id = p_dom.id
         WHERE 1=1
     """
-    if current_user["role"] == "admin":
+    if eff_role == "admin":
         cursor = await db.execute(base_select + " ORDER BY d.created_at DESC")
-    elif current_user["role"] == "reseller":
-        cursor = await db.execute(base_select + " AND (u.id = ? OR u.parent_id = ?) ORDER BY d.created_at DESC", (current_user["id"], current_user["id"]))
-    elif current_user.get("web_domain_id"):
-        # Web User: CHỈ ĐƯỢC XEM DUY NHẤT WEBSITE ĐƯỢC PHÂN QUYỀN
-        cursor = await db.execute(base_select + " AND d.id = ? ORDER BY d.created_at DESC", (current_user["web_domain_id"],))
+    elif eff_role == "reseller":
+        cursor = await db.execute(base_select + " AND (u.id = ? OR u.parent_id = ? OR d.reseller_id = ?) ORDER BY d.created_at DESC", (current_user["id"], current_user["id"], current_user["id"]))
+    elif current_user.get("web_domain_id") or eff_role == "application":
+        # Web Application User: CHỈ ĐƯỢC XEM DUY NHẤT WEBSITE ĐƯỢC PHÂN QUYỀN
+        target_dom_id = current_user.get("web_domain_id")
+        if target_dom_id:
+            cursor = await db.execute(base_select + " AND d.id = ? ORDER BY d.created_at DESC", (target_dom_id,))
+        else:
+            cursor = await db.execute(base_select + " AND d.app_user_id = ? ORDER BY d.created_at DESC", (current_user["id"],))
     else:
         cursor = await db.execute(base_select + " AND d.user_id = ? ORDER BY d.created_at DESC", (current_user["id"],))
     
@@ -720,7 +795,7 @@ async def list_domains(current_user: dict = Depends(get_current_user)):
         d_status = d_dict.get("status", "active")
         d_name = d_dict.get("domain_name", "")
         isolated_u = domain_to_linux_user(d_name)
-        reseller_id = d_dict.get("user_id") or 1
+        reseller_id = d_dict.get("reseller_id") or (d_dict.get("user_id") if normalize_role(d_dict.get("owner_role")) == "reseller" else 1)
 
         # Đo dung lượng Disk thực tế
         doc_root = d_dict.get("document_root")
@@ -746,9 +821,12 @@ async def list_domains(current_user: dict = Depends(get_current_user)):
         proc_stat = user_proc_stats.get(isolated_u, {"cpu": 0.0, "rss_bytes": 0})
         real_cpu = round(proc_stat["cpu"], 1)
 
-        # 2. RAM thực tế từ Cgroups v2 kết hợp Process RSS
+        # 2. RAM thực tế từ Cgroups v2 kết hợp Process RSS (hỗ trợ cả phân cấp lồng nhau 4 tầng)
         cg_mem_bytes = 0
+        rel_slice = build_cgroup_rel_path(d_dict.get("slice_name") or "")
         cgroup_paths = [
+            f"/sys/fs/cgroup/presspanel/{rel_slice}/memory.current",
+            f"/sys/fs/cgroup/presspanel.slice/{rel_slice}/memory.current",
             f"/sys/fs/cgroup/wpc/reseller_{reseller_id}/user_{isolated_u}/memory.current",
             f"/sys/fs/cgroup/wpc/reseller_1/user_{isolated_u}/memory.current",
             f"/sys/fs/cgroup/wpc/user_{isolated_u}/memory.current",
@@ -861,9 +939,27 @@ async def create_domain(req: DomainCreate, current_user: dict = Depends(get_curr
             await run_gatekeeper("cgroup", "sync", hosting_username)
 
         await db.execute("""
-            INSERT INTO domains (user_id, domain_name, document_root, webserver, php_version, package_id, allow_ssh, rate_limit)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        """, (current_user["id"], clean_domain, doc_root, active_ws, req.php_version, pkg_id, pkg_allow_ssh, pkg_rate_limit))
+            INSERT INTO domains (user_id, reseller_id, linux_user, domain_name, document_root, webserver, php_version, package_id, allow_ssh, rate_limit)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (current_user["id"], int(reseller_id) if str(reseller_id).isdigit() else None, isolated_user, clean_domain, doc_root, active_ws, req.php_version, pkg_id, pkg_allow_ssh, pkg_rate_limit))
+        dom_cur = await db.execute("SELECT id FROM domains WHERE domain_name = ? LIMIT 1", (clean_domain,))
+        dom_row = await dom_cur.fetchone()
+        if dom_row:
+            await _ensure_application_user_for_domain(
+                db,
+                domain_id=dom_row["id"],
+                domain_name=clean_domain,
+                isolated_user=isolated_user,
+                owner_user_id=current_user["id"],
+                owner_role=current_user.get("role", "user"),
+                parent_id=current_user.get("parent_id"),
+                reseller_id=int(reseller_id) if str(reseller_id).isdigit() else None,
+                slice_name=f"app_{isolated_user}",
+                cpu_pct=int(u_cpu or 100),
+                mem_mb=int(u_mem or 1024),
+                disk_mb=int(current_user.get("disk_mb") or 5120),
+                allow_ssh=pkg_allow_ssh,
+            )
         await db.commit()
 
         # Cập nhật Rate Limit vào Nginx VirtualHost nếu chạy Nginx
@@ -909,10 +1005,10 @@ async def change_domain_plan(domain_id: int, req: DomainChangePlanRequest, curre
         raise HTTPException(status_code=404, detail="Không tìm thấy website")
     dom = dict(dom)
 
-    # Website User không có quyền đổi gói dịch vụ
-    if current_user.get("role") == "web_user" or current_user.get("web_domain_id"):
+    # Web Application User không có quyền đổi gói dịch vụ
+    if normalize_role(current_user.get("role")) == "application" or current_user.get("web_domain_id"):
         await db.close()
-        raise HTTPException(status_code=403, detail="Website User chỉ có quyền quản trị website, không được phép thay đổi gói dịch vụ!")
+        raise HTTPException(status_code=403, detail="Web Application User chỉ có quyền quản trị website, không được phép thay đổi gói dịch vụ!")
 
     # Kiểm tra quyền: Admin, Reseller (cha), hoặc chính chủ sở hữu (Hosting User)
     if current_user["role"] == "reseller" and dom["user_id"] != current_user["id"] and dom["parent_id"] != current_user["id"]:
@@ -1069,6 +1165,12 @@ async def update_domain(domain_id: int, req: DomainUpdateRequest, current_user: 
             await run_gatekeeper("vhost", "toggle-ssh", isolated_user, "enable" if new_ssh else "disable")
         except Exception:
             pass
+    elif dom.get("status") == "suspended" or (req.status == "suspended" and current_user["role"] in ("admin", "reseller")):
+        new_ssh = 0
+        try:
+            await run_gatekeeper("vhost", "toggle-ssh", isolated_user, "disable")
+        except Exception:
+            pass
 
     new_rate_limit = dom.get("rate_limit", "0") or "0"
     new_status = dom.get("status", "active") or "active"
@@ -1151,9 +1253,24 @@ async def update_domain(domain_id: int, req: DomainUpdateRequest, current_user: 
         UPDATE domains 
         SET php_version = ?, package_id = ?, allow_ssh = ?, rate_limit = ?, status = ?,
             cpu_pct = ?, mem_mb = ?, disk_mb = ?, io_weight = ?, pids_max = ?,
-            io_mbps = ?, iops_limit = ?, inode_limit = ?, max_databases = ?
+            io_mbps = ?, iops_limit = ?, inode_limit = ?, max_databases = ?, linux_user = ?
         WHERE id = ?
-    """, (new_php, new_pkg_id, new_ssh, new_rate_limit, new_status, new_d_cpu, new_d_mem, new_d_disk, new_d_io, new_d_pids, new_d_io_mbps, new_d_iops, new_d_inode, new_d_max_db, domain_id))
+    """, (new_php, new_pkg_id, new_ssh, new_rate_limit, new_status, new_d_cpu, new_d_mem, new_d_disk, new_d_io, new_d_pids, new_d_io_mbps, new_d_iops, new_d_inode, new_d_max_db, isolated_user, domain_id))
+    await _ensure_application_user_for_domain(
+        db,
+        domain_id=domain_id,
+        domain_name=dom["domain_name"],
+        isolated_user=isolated_user,
+        owner_user_id=dom["user_id"],
+        owner_role=dom.get("owner_role", "user"),
+        parent_id=dom.get("parent_id"),
+        reseller_id=int(reseller_id) if str(reseller_id).isdigit() else None,
+        slice_name=f"app_{isolated_user}",
+        cpu_pct=int(new_d_cpu or dom.get("parent_cpu") or 100),
+        mem_mb=int(new_d_mem or dom.get("parent_mem") or 1024),
+        disk_mb=int(new_d_disk or dom.get("parent_disk") or 5120),
+        allow_ssh=new_ssh if new_status == "active" else 0,
+    )
     await db.commit()
 
     # Áp dụng giới hạn Cgroup v2 & Disk Quota xuống hệ điều hành nếu có thay đổi tài nguyên
@@ -1224,6 +1341,7 @@ async def batch_delete_domains(req: DomainBatchDeleteRequest, current_user: dict
         clean_d = d["domain_name"]
         isolated_u = domain_to_linux_user(clean_d)
         await run_gatekeeper("vhost", "remove", isolated_u, clean_d, d["webserver"])
+        await db.execute("DELETE FROM users WHERE web_domain_id = ? OR (username = ? AND role = 'application')", (d["id"], isolated_u))
         await db.execute("DELETE FROM wp_instances WHERE domain_id = ?", (d["id"],))
         await db.execute("DELETE FROM ssl_certificates WHERE domain_id = ?", (d["id"],))
         await db.execute("DELETE FROM domains WHERE id = ?", (d["id"],))
@@ -1277,6 +1395,7 @@ async def delete_domain(domain_id: int, current_user: dict = Depends(get_current
     
     # Xóa khỏi database SQLite
     try:
+        await db.execute("DELETE FROM users WHERE web_domain_id = ? OR (username = ? AND role = 'application')", (domain_id, isolated_u))
         await db.execute("DELETE FROM wp_instances WHERE domain_id = ?", (domain_id,))
         await db.execute("DELETE FROM ssl_certificates WHERE domain_id = ?", (domain_id,))
         await db.execute("DELETE FROM domains WHERE id = ?", (domain_id,))
@@ -1418,10 +1537,10 @@ async def impersonate_website_user(
 
     web_user_name = domain_to_linux_user(domain["domain_name"])
     from app.core.security import create_access_token
-    # Tạo JWT token mang role 'user' (Web User) đại diện duy nhất cho website này
+    # Tạo JWT token mang role 'application' đại diện cho Web Application này
     web_user_token = create_access_token(
         subject=domain["user_id"],
-        role="user",
+        role="application",
         parent_id=domain["user_id"],
         web_domain_id=domain["id"],
         web_user_name=web_user_name
@@ -1437,7 +1556,7 @@ async def impersonate_website_user(
             "username": web_user_name,
             "domain_name": domain["domain_name"],
             "document_root": domain["document_root"],
-            "role": "user",
+            "role": "application",
             "web_domain_id": domain["id"]
         }
     }

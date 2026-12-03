@@ -142,8 +142,9 @@
                                                             {{ (c.full_name || c.username).slice(0, 2).toUpperCase() }}
                                                         </div>
                                                         <div class="min-w-0">
-                                                            <div class="font-bold text-xs text-main truncate">
-                                                                {{ c.full_name || c.username }}
+                                                            <div class="font-bold text-xs text-main truncate flex items-center gap-1.5">
+                                                                <span>{{ c.full_name || c.username }}</span>
+                                                                <span v-if="c.role === 'reseller'" class="px-1.5 py-0.2 rounded text-[9px] font-mono uppercase bg-amber-500/15 text-amber-400 border border-amber-500/30">Reseller</span>
                                                             </div>
                                                             <div class="text-[10.5px] text-muted font-mono truncate">
                                                                 @{{ c.username }}<span v-if="c.email"> &middot; {{ c.email }}</span>

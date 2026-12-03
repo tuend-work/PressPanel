@@ -637,8 +637,8 @@ async def system_status(current_user: dict = Depends(get_current_user)):
                         user_doc_roots.append(d_row["document_root"])
             elif role in ("user", "reseller"):
                 c_doms = await db_conn.execute(
-                    "SELECT domain_name, document_root FROM domains WHERE user_id = ?",
-                    (user_id,)
+                    "SELECT domain_name, document_root FROM domains WHERE user_id = ? OR reseller_id = ?",
+                    (user_id, user_id)
                 )
                 d_rows = await c_doms.fetchall()
                 for dr in d_rows:
@@ -648,6 +648,11 @@ async def system_status(current_user: dict = Depends(get_current_user)):
                         target_users.add(clean_u)
                     if dr["document_root"]:
                         user_doc_roots.append(dr["document_root"])
+                if role == "reseller":
+                    c_apps = await db_conn.execute("SELECT linux_user FROM users WHERE reseller_id = ? AND role = 'application'", (user_id,))
+                    for ar in await c_apps.fetchall():
+                        if ar["linux_user"]:
+                            target_users.add(str(ar["linux_user"]).strip())
             await db_conn.close()
         except Exception:
             pass
@@ -678,6 +683,9 @@ async def system_status(current_user: dict = Depends(get_current_user)):
         cgroup_dirs_to_check = []
         for u in query_users:
             cgroup_dirs_to_check.extend([
+                f"/sys/fs/cgroup/presspanel/reseller_{user_id}/user_{u}",
+                f"/sys/fs/cgroup/presspanel/reseller_{user_id}/app_{u}",
+                f"/sys/fs/cgroup/presspanel/app_{u}",
                 f"/sys/fs/cgroup/wpc/reseller_1/user_{u}",
                 f"/sys/fs/cgroup/wpc/user_{u}",
                 f"/sys/fs/cgroup/wpc/reseller_{user_id}/user_{u}"
@@ -783,7 +791,12 @@ async def system_status(current_user: dict = Depends(get_current_user)):
     try:
         db = await get_db_connection()
         if role in ("user", "reseller", "application") or current_user.get("web_domain_id"):
-            cursor = await db.execute("SELECT status, count(*) FROM domains WHERE user_id = ? GROUP BY status", (user_id,))
+            if current_user.get("web_domain_id"):
+                cursor = await db.execute("SELECT status, count(*) FROM domains WHERE id = ? GROUP BY status", (current_user["web_domain_id"],))
+            elif role == "reseller":
+                cursor = await db.execute("SELECT status, count(*) FROM domains WHERE user_id = ? OR reseller_id = ? GROUP BY status", (user_id, user_id))
+            else:
+                cursor = await db.execute("SELECT status, count(*) FROM domains WHERE user_id = ? GROUP BY status", (user_id,))
             rows = await cursor.fetchall()
             for r in rows:
                 if r["status"] == "active":
@@ -792,7 +805,12 @@ async def system_status(current_user: dict = Depends(get_current_user)):
                     sites_stopped += r[1]
             sites_total = sites_running + sites_stopped
 
-            cursor = await db.execute("SELECT count(*) FROM databases WHERE user_id = ?", (user_id,))
+            if current_user.get("web_domain_id"):
+                cursor = await db.execute("SELECT count(*) FROM databases WHERE domain_id = ? OR user_id = ?", (current_user["web_domain_id"], user_id))
+            elif role == "reseller":
+                cursor = await db.execute("SELECT count(*) FROM databases WHERE user_id = ? OR user_id IN (SELECT id FROM users WHERE reseller_id = ?)", (user_id, user_id))
+            else:
+                cursor = await db.execute("SELECT count(*) FROM databases WHERE user_id = ?", (user_id,))
             row = await cursor.fetchone()
             db_total = row[0] if row else 0
         else:
@@ -3443,9 +3461,23 @@ async def get_admin_system_settings(current_user: dict = Depends(get_current_use
                 pbackup_count += 1
                 pbackup_size_mb += os.path.getsize(fp) / (1024 * 1024)
 
+    from app.services.hierarchy_service import resolve_cage_runtime_mode
     ssl_info = _parse_panel_ssl_info()
     panel_domain = db_map.get("panel_domain") or conf.get("panel_domain", "") or ""
     suggested_auto_domain = f"{detected_ip}.presspanel.org" if detected_ip and detected_ip != "127.0.0.1" else ""
+    configured_cage_mode = resolve_cage_runtime_mode(db_map.get("cage_runtime_mode"))
+    nested_ns_supported = False
+    bwrap_available = shutil.which("bwrap") is not None
+    cgroup_v2_ready = os.path.exists("/sys/fs/cgroup/cgroup.controllers")
+    if platform.system() == "Linux":
+        try:
+            if os.path.exists("/proc/sys/user/max_user_namespaces"):
+                with open("/proc/sys/user/max_user_namespaces", "r", encoding="utf-8") as f:
+                    max_ns = int(f.read().strip() or "0")
+                    nested_ns_supported = max_ns > 0
+        except Exception:
+            nested_ns_supported = False
+    effective_cage_mode = "strict" if (configured_cage_mode == "strict" and (nested_ns_supported or bwrap_available)) else "compat"
 
     return {
         "status": "ok",
@@ -3480,6 +3512,13 @@ async def get_admin_system_settings(current_user: dict = Depends(get_current_use
             "basic_auth_enabled": db_map.get("panel_basic_auth_enabled", "false") == "true",
             "basic_auth_user": db_map.get("panel_basic_auth_user", ""),
             "panel_security_alarm": db_map.get("panel_security_alarm", "false") == "true",
+            "cage_runtime_mode": configured_cage_mode,
+            "effective_cage_runtime_mode": effective_cage_mode,
+            "cage_capabilities": {
+                "nested_namespaces": nested_ns_supported,
+                "bwrap_available": bwrap_available,
+                "cgroup_v2": cgroup_v2_ready,
+            },
         },
         "timezones": [
             "Asia/Ho_Chi_Minh", "Asia/Singapore", "Asia/Tokyo", "Asia/Seoul", "Asia/Bangkok",
@@ -3628,6 +3667,12 @@ async def save_admin_system_settings(payload: dict, current_user: dict = Depends
         if "panel_security_alarm" in payload:
             await _set_db("panel_security_alarm", "true" if payload["panel_security_alarm"] else "false")
             changed.append("Security Alarm")
+
+        if "cage_runtime_mode" in payload:
+            from app.services.hierarchy_service import resolve_cage_runtime_mode
+            mode_val = resolve_cage_runtime_mode(payload["cage_runtime_mode"])
+            await _set_db("cage_runtime_mode", mode_val)
+            changed.append(f"Cage Runtime ({mode_val})")
 
         await db.commit()
     finally:

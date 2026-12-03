@@ -11,6 +11,12 @@ if [ "${1:-}" = "--root-exec" ]; then
         echo "[-] Không xác định được tài khoản CageFS hợp lệ." >&2
         exit 1
     fi
+    if command -v getent &>/dev/null; then
+        U_SHELL=$(getent passwd "$TARGET" 2>/dev/null | cut -d: -f7 || true)
+        case "$U_SHELL" in
+            */nologin|/bin/false|"") echo "[-] Tài khoản '$TARGET' không được phép đăng nhập SSH/Terminal." >&2; exit 1 ;;
+        esac
+    fi
     ORIG_CMD="${2:-}"
     exec /opt/presspanel/scripts/cage_terminal.sh "$TARGET" "$ORIG_CMD"
 fi

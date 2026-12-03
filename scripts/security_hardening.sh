@@ -141,17 +141,31 @@ apply_panel_permissions() {
     fi
 }
 
-# 4. HOME DIRECTORIES PRIVACY (Chuẩn hóa 0711 cho toàn bộ /home/*)
+# 4. HOME DIRECTORIES PRIVACY & OPTION B SSH SHELL ENFORCEMENT
 apply_home_permissions() {
-    echo -e "${CYAN}[*] Đang quét và chuẩn hóa phân quyền 0711 chống đọc trộm thư mục /home/*...${NC}"
+    echo -e "${CYAN}[*] Đang quét và chuẩn hóa phân quyền 0711 và SSH shell (Option B) cho /home/*...${NC}"
     local count=0
+    local nologin_shell="/usr/sbin/nologin"
+    [ -x "$nologin_shell" ] || nologin_shell="/sbin/nologin"
+    [ -x "$nologin_shell" ] || nologin_shell="/bin/false"
     for h in /home/*; do
         if [ -d "$h" ]; then
             chmod 711 "$h" 2>/dev/null || true
+            local u_name
+            u_name=$(basename "$h")
+            if id "$u_name" &>/dev/null; then
+                local cur_sh
+                cur_sh=$(getent passwd "$u_name" 2>/dev/null | cut -d: -f7 || true)
+                if [[ "$u_name" != app_* ]] && [[ "$u_name" != *_app_* ]] && [ "$u_name" != "root" ]; then
+                    if [ "$cur_sh" != "$nologin_shell" ] && [ "$cur_sh" != "/bin/false" ]; then
+                        usermod -s "$nologin_shell" "$u_name" 2>/dev/null || true
+                    fi
+                fi
+            fi
             ((count++))
         fi
     done
-    echo -e "${GREEN}[✔] Đã chuẩn hóa quyền 0711 cho $count thư mục người dùng trong /home/*${NC}"
+    echo -e "${GREEN}[✔] Đã chuẩn hóa quyền 0711 và kiểm soát SSH shell cho $count thư mục người dùng trong /home/*${NC}"
 }
 
 # 5. LOCALHOST PANEL PORT ISOLATION (Chặn User thường gọi API port 8888 trên Loopback)

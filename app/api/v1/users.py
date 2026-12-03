@@ -10,6 +10,10 @@ from app.db.session import get_db_connection
 from app.core.security import get_password_hash, verify_password, create_access_token
 from app.executor.gatekeeper import run_gatekeeper
 from app.api.v1.domains import domain_to_linux_user, get_path_disk_usage_mb, sync_nginx_vhost_rate_limit, reload_nginx_service
+from app.services.hierarchy_service import (
+    normalize_role, sanitize_linux_username, build_slice_name, allocate_unique_linux_username,
+    validate_reseller_allocation, sync_os_account, remove_os_account, shell_for_role
+)
 
 router = APIRouter(prefix="/users", tags=["Customer Management"])
 
@@ -19,12 +23,15 @@ class CustomerCreate(BaseModel):
     username: str = Field(..., min_length=3, max_length=32)
     password: str = Field(..., min_length=6)
     email: str = Field(..., min_length=5)
+    role: str = Field("user", pattern="^(user|reseller)$")
     disk_mb: int = Field(5120, ge=500, le=5000000)
     cpu_pct: int = Field(100, ge=10, le=12800)
     mem_mb: int = Field(1024, ge=256, le=524288)
     package_id: Optional[int] = None
+    allow_overselling: Optional[bool] = None
+    max_users: Optional[int] = Field(None, ge=0, le=10000)
     # Subscription fields
-    create_subscription: bool = True
+    create_subscription: bool = False
     domain_type: str = "registered" # "registered" or "temporary"
     domain_name: Optional[str] = None
     webserver: str = "ols"
@@ -43,16 +50,34 @@ class CustomerChangePlan(BaseModel):
     overwrite_custom: bool = True
 
 async def _ensure_user_resource_columns(db):
-    """Đảm bảo bảng users có đầy đủ cột tùy chỉnh tài nguyên riêng."""
+    """Đảm bảo bảng users và packages có đầy đủ cột tùy chỉnh tài nguyên riêng và phân cấp 4 tầng."""
     try:
         cur = await db.execute("PRAGMA table_info(users)")
         cols = {r[1] for r in await cur.fetchall()}
-        if "max_domains" not in cols:
-            await db.execute("ALTER TABLE users ADD COLUMN max_domains INTEGER DEFAULT NULL")
-        if "max_databases" not in cols:
-            await db.execute("ALTER TABLE users ADD COLUMN max_databases INTEGER DEFAULT NULL")
-        if "allow_ssh" not in cols:
-            await db.execute("ALTER TABLE users ADD COLUMN allow_ssh INTEGER DEFAULT NULL")
+        for col_sql in [
+            "ALTER TABLE users ADD COLUMN max_domains INTEGER DEFAULT NULL",
+            "ALTER TABLE users ADD COLUMN max_databases INTEGER DEFAULT NULL",
+            "ALTER TABLE users ADD COLUMN allow_ssh INTEGER DEFAULT NULL",
+            "ALTER TABLE users ADD COLUMN reseller_id INTEGER DEFAULT NULL",
+            "ALTER TABLE users ADD COLUMN linux_user TEXT DEFAULT NULL",
+            "ALTER TABLE users ADD COLUMN slice_name TEXT DEFAULT NULL",
+            "ALTER TABLE users ADD COLUMN direct_login_enabled INTEGER NOT NULL DEFAULT 1",
+            "ALTER TABLE users ADD COLUMN allow_overselling INTEGER DEFAULT NULL",
+            "ALTER TABLE users ADD COLUMN max_users INTEGER DEFAULT NULL",
+        ]:
+            col_name = col_sql.split()[5]
+            if col_name not in cols:
+                await db.execute(col_sql)
+        p_cur = await db.execute("PRAGMA table_info(packages)")
+        p_cols = {r[1] for r in await p_cur.fetchall()}
+        for p_sql in [
+            "ALTER TABLE packages ADD COLUMN max_sub_users INTEGER DEFAULT 0",
+            "ALTER TABLE packages ADD COLUMN max_users INTEGER DEFAULT 0",
+            "ALTER TABLE packages ADD COLUMN allow_overselling INTEGER NOT NULL DEFAULT 1",
+        ]:
+            p_col_name = p_sql.split()[5]
+            if p_col_name not in p_cols:
+                await db.execute(p_sql)
         await db.commit()
     except Exception:
         pass
@@ -68,7 +93,9 @@ async def list_customers(current_user: dict = Depends(get_current_user)):
     await _ensure_user_resource_columns(db)
     if current_user["role"] == "admin":
         cursor = await db.execute("""
-            SELECT u.id, u.username, u.email, COALESCE(u.full_name, '') as full_name, COALESCE(u.phone, '') as phone,
+            SELECT u.id, u.parent_id, u.reseller_id, u.username,
+                   COALESCE(u.linux_user, u.username) as linux_user, u.slice_name,
+                   u.email, COALESCE(u.full_name, '') as full_name, COALESCE(u.phone, '') as phone,
                    u.role, u.package_id, u.disk_mb, u.cpu_pct, u.mem_mb,
                    COALESCE(u.io_weight, 100) as io_weight, COALESCE(u.pids_max, 100) as pids_max,
                    COALESCE(u.io_mbps, p.io_mbps, 50) as io_mbps,
@@ -81,12 +108,15 @@ async def list_customers(current_user: dict = Depends(get_current_user)):
                    COALESCE(u.mysql_max_statement_time, p.mysql_max_statement_time, 15) as mysql_max_statement_time,
                    COALESCE(u.max_domains, p.max_domains, 10) as max_domains,
                    COALESCE(u.max_databases, p.max_databases, 10) as max_databases,
-                   COALESCE(u.allow_ssh, p.allow_ssh, 1) as allow_ssh,
+                   COALESCE(u.allow_overselling, p.allow_overselling, 1) as allow_overselling,
+                   COALESCE(u.max_users, p.max_users, p.max_sub_users, 0) as max_users,
+                   (SELECT COUNT(*) FROM users su WHERE su.role = 'user' AND (su.reseller_id = u.id OR su.parent_id = u.id)) as sub_user_count,
+                   0 as allow_ssh,
                    COALESCE(u.rate_limit, p.rate_limit, '0') as rate_limit,
                    u.status, u.created_at,
                    p.name as package_name,
-                   (SELECT COUNT(*) FROM domains d WHERE d.user_id = u.id) as domain_count,
-                   (SELECT COUNT(*) FROM databases db_t WHERE db_t.user_id = u.id) as db_count
+                   (SELECT COUNT(*) FROM domains d WHERE d.user_id = u.id OR d.reseller_id = u.id OR d.user_id IN (SELECT su2.id FROM users su2 WHERE su2.role = 'user' AND (su2.reseller_id = u.id OR su2.parent_id = u.id))) as domain_count,
+                   (SELECT COUNT(*) FROM databases db_t WHERE db_t.user_id = u.id OR db_t.user_id IN (SELECT su3.id FROM users su3 WHERE su3.role = 'user' AND (su3.reseller_id = u.id OR su3.parent_id = u.id))) as db_count
             FROM users u
             LEFT JOIN packages p ON u.package_id = p.id
             WHERE u.role IN ('user', 'reseller') AND u.username != 'admin'
@@ -94,7 +124,9 @@ async def list_customers(current_user: dict = Depends(get_current_user)):
         """)
     elif current_user["role"] == "reseller":
         cursor = await db.execute("""
-            SELECT u.id, u.username, u.email, COALESCE(u.full_name, '') as full_name, COALESCE(u.phone, '') as phone,
+            SELECT u.id, u.parent_id, u.reseller_id, u.username,
+                   COALESCE(u.linux_user, u.username) as linux_user, u.slice_name,
+                   u.email, COALESCE(u.full_name, '') as full_name, COALESCE(u.phone, '') as phone,
                    u.role, u.package_id, u.disk_mb, u.cpu_pct, u.mem_mb,
                    COALESCE(u.io_weight, 100) as io_weight, COALESCE(u.pids_max, 100) as pids_max,
                    COALESCE(u.io_mbps, p.io_mbps, 50) as io_mbps,
@@ -107,17 +139,20 @@ async def list_customers(current_user: dict = Depends(get_current_user)):
                    COALESCE(u.mysql_max_statement_time, p.mysql_max_statement_time, 15) as mysql_max_statement_time,
                    COALESCE(u.max_domains, p.max_domains, 10) as max_domains,
                    COALESCE(u.max_databases, p.max_databases, 10) as max_databases,
-                   COALESCE(u.allow_ssh, p.allow_ssh, 1) as allow_ssh,
+                   COALESCE(u.allow_overselling, p.allow_overselling, 1) as allow_overselling,
+                   COALESCE(u.max_users, p.max_users, p.max_sub_users, 0) as max_users,
+                   (SELECT COUNT(*) FROM users su WHERE su.role = 'user' AND (su.reseller_id = u.id OR su.parent_id = u.id)) as sub_user_count,
+                   0 as allow_ssh,
                    COALESCE(u.rate_limit, p.rate_limit, '0') as rate_limit,
                    u.status, u.created_at,
                    p.name as package_name,
-                   (SELECT COUNT(*) FROM domains d WHERE d.user_id = u.id) as domain_count,
-                   (SELECT COUNT(*) FROM databases db_t WHERE db_t.user_id = u.id) as db_count
+                   (SELECT COUNT(*) FROM domains d WHERE d.user_id = u.id OR d.reseller_id = u.id OR d.user_id IN (SELECT su2.id FROM users su2 WHERE su2.role = 'user' AND (su2.reseller_id = u.id OR su2.parent_id = u.id))) as domain_count,
+                   (SELECT COUNT(*) FROM databases db_t WHERE db_t.user_id = u.id OR db_t.user_id IN (SELECT su3.id FROM users su3 WHERE su3.role = 'user' AND (su3.reseller_id = u.id OR su3.parent_id = u.id))) as db_count
             FROM users u
             LEFT JOIN packages p ON u.package_id = p.id
-            WHERE u.role IN ('user', 'reseller') AND u.parent_id = ?
+            WHERE u.role = 'user' AND (u.parent_id = ? OR u.reseller_id = ?)
             ORDER BY u.created_at DESC
-        """, (current_user["id"],))
+        """, (current_user["id"], current_user["id"]))
     else:
         await db.close()
         raise HTTPException(status_code=403, detail="Chỉ Admin hoặc Reseller mới có quyền xem danh sách Customer.")
@@ -130,12 +165,16 @@ async def list_customers(current_user: dict = Depends(get_current_user)):
         uids = [c["id"] for c in customers]
         ph = ",".join(["?"] * len(uids))
         d_cur = await db.execute(
-            f"SELECT id, user_id, domain_name, document_root, status FROM domains WHERE user_id IN ({ph})",
-            uids,
+            f"SELECT id, user_id, reseller_id, domain_name, document_root, status, linux_user FROM domains WHERE user_id IN ({ph}) OR reseller_id IN ({ph})",
+            uids + uids,
         )
+        seen_dom_by_key = {}
         for d_row in await d_cur.fetchall():
             d_dict = dict(d_row)
-            domains_by_uid.setdefault(d_dict["user_id"], []).append(d_dict)
+            for bucket_id in (d_dict.get("user_id"), d_dict.get("reseller_id")):
+                if bucket_id is not None and (bucket_id, d_dict.get("id")) not in seen_dom_by_key:
+                    seen_dom_by_key.add((bucket_id, d_dict.get("id")))
+                    domains_by_uid.setdefault(bucket_id, []).append(d_dict)
 
     await db.close()
 
@@ -143,10 +182,10 @@ async def list_customers(current_user: dict = Depends(get_current_user)):
     if platform.system() == "Linux" and customers:
         linux_users = set()
         for c in customers:
-            if c.get("username"):
-                linux_users.add(c["username"])
+            if c.get("linux_user") or c.get("username"):
+                linux_users.add(c.get("linux_user") or c.get("username"))
             for d_item in domains_by_uid.get(c["id"], []):
-                linux_users.add(domain_to_linux_user(d_item["domain_name"]))
+                linux_users.add(d_item.get("linux_user") or domain_to_linux_user(d_item["domain_name"]))
         if linux_users:
             try:
                 from app.services.realtime_metrics import get_all_domains_realtime_usage
@@ -163,7 +202,7 @@ async def list_customers(current_user: dict = Depends(get_current_user)):
         counted_users = set()
 
         for d_item in user_doms:
-            iso_u = domain_to_linux_user(d_item["domain_name"])
+            iso_u = d_item.get("linux_user") or domain_to_linux_user(d_item["domain_name"])
             home_dir = f"/home/{iso_u}"
             doc_root = d_item.get("document_root") or ""
             target_path = home_dir if os.path.isdir(home_dir) else doc_root
@@ -177,7 +216,7 @@ async def list_customers(current_user: dict = Depends(get_current_user)):
                 total_cpu_pct += float(st.get("cpu_pct", 0.0))
                 total_mem_bytes += max(int(st.get("cgroup_mem_bytes", 0)), int(st.get("rss_bytes", 0)))
 
-        uname = c.get("username") or ""
+        uname = c.get("linux_user") or c.get("username") or ""
         if uname:
             u_home = f"/home/{uname}"
             if os.path.isdir(u_home) and u_home not in scanned_paths:
@@ -204,12 +243,12 @@ async def set_customers_status(req: CustomerStatusRequest, current_user: dict = 
     
     db = await get_db_connection()
     placeholders = ",".join(["?"] * len(req.user_ids))
-    if current_user["role"] == "admin":
-        await db.execute(f"UPDATE users SET status = ? WHERE id IN ({placeholders}) AND role IN ('user', 'reseller')", [req.status] + req.user_ids)
-        user_cur = await db.execute(f"SELECT id, username FROM users WHERE id IN ({placeholders}) AND role IN ('user', 'reseller')", req.user_ids)
+    if current_user["role"] == "reseller":
+        await db.execute(f"UPDATE users SET status = ? WHERE id IN ({placeholders}) AND role = 'user' AND (parent_id = ? OR reseller_id = ?)", [req.status] + req.user_ids + [current_user["id"], current_user["id"]])
+        user_cur = await db.execute(f"SELECT id, username, COALESCE(linux_user, username) as linux_user, role FROM users WHERE id IN ({placeholders}) AND role = 'user' AND (parent_id = ? OR reseller_id = ?)", req.user_ids + [current_user["id"], current_user["id"]])
     else:
-        await db.execute(f"UPDATE users SET status = ? WHERE id IN ({placeholders}) AND parent_id = ? AND role IN ('user', 'reseller')", [req.status] + req.user_ids + [current_user["id"]])
-        user_cur = await db.execute(f"SELECT id, username FROM users WHERE id IN ({placeholders}) AND parent_id = ? AND role IN ('user', 'reseller')", req.user_ids + [current_user["id"]])
+        await db.execute(f"UPDATE users SET status = ? WHERE id IN ({placeholders}) AND role IN ('user', 'reseller')", [req.status] + req.user_ids)
+        user_cur = await db.execute(f"SELECT id, username, COALESCE(linux_user, username) as linux_user, role FROM users WHERE id IN ({placeholders}) AND role IN ('user', 'reseller')", req.user_ids)
     
     target_users = await user_cur.fetchall()
 
@@ -218,12 +257,13 @@ async def set_customers_status(req: CustomerStatusRequest, current_user: dict = 
     user_domains = []
     if valid_uids:
         v_placeholders = ",".join(["?"] * len(valid_uids))
-        dom_cur = await db.execute(f"SELECT id, domain_name, webserver, user_id FROM domains WHERE user_id IN ({v_placeholders})", valid_uids)
+        await db.execute(f"UPDATE users SET status = ? WHERE role IN ('user', 'application') AND (parent_id IN ({v_placeholders}) OR reseller_id IN ({v_placeholders}))", [req.status] + valid_uids + valid_uids)
+        dom_cur = await db.execute(f"SELECT id, domain_name, webserver, user_id, linux_user FROM domains WHERE user_id IN ({v_placeholders}) OR reseller_id IN ({v_placeholders})", valid_uids + valid_uids)
         user_domains = await dom_cur.fetchall()
 
         # Cập nhật trạng thái toàn bộ domains của các user hợp lệ này
         if user_domains:
-            await db.execute(f"UPDATE domains SET status = ? WHERE user_id IN ({v_placeholders})", [req.status] + valid_uids)
+            await db.execute(f"UPDATE domains SET status = ? WHERE user_id IN ({v_placeholders}) OR reseller_id IN ({v_placeholders})", [req.status] + valid_uids + valid_uids)
 
     await db.commit()
     await db.close()
@@ -234,7 +274,7 @@ async def set_customers_status(req: CustomerStatusRequest, current_user: dict = 
     for d in user_domains:
         d_name = d["domain_name"]
         d_ws = d["webserver"] or "ols"
-        isolated_u = domain_to_linux_user(d_name)
+        isolated_u = d["linux_user"] or domain_to_linux_user(d_name)
         try:
             res = await run_gatekeeper("vhost", action, isolated_u, d_name, d_ws)
             if res.get("status") != "success":
@@ -247,7 +287,7 @@ async def set_customers_status(req: CustomerStatusRequest, current_user: dict = 
 
     # 2. Khóa / Mở khóa Linux user
     for u in target_users:
-        u_name = u["username"]
+        u_name = u["linux_user"] or u["username"]
         try:
             await run_gatekeeper("user", action, u_name)
         except Exception:
@@ -266,21 +306,36 @@ async def batch_delete_customers(req: CustomerDeleteRequest, current_user: dict 
     
     db = await get_db_connection()
     placeholders = ",".join(["?"] * len(req.user_ids))
-    if current_user["role"] == "admin":
-        cur = await db.execute(f"SELECT id, username FROM users WHERE id IN ({placeholders}) AND role IN ('user', 'reseller')", req.user_ids)
+    if current_user["role"] == "reseller":
+        cur = await db.execute(f"SELECT id, username, COALESCE(linux_user, username) as linux_user, role FROM users WHERE id IN ({placeholders}) AND role = 'user' AND (parent_id = ? OR reseller_id = ?)", req.user_ids + [current_user["id"], current_user["id"]])
     else:
-        cur = await db.execute(f"SELECT id, username FROM users WHERE id IN ({placeholders}) AND parent_id = ? AND role IN ('user', 'reseller')", req.user_ids + [current_user["id"]])
-    users_to_del = await cur.fetchall()
+        cur = await db.execute(f"SELECT id, username, COALESCE(linux_user, username) as linux_user, role FROM users WHERE id IN ({placeholders}) AND role IN ('user', 'reseller')", req.user_ids)
+    top_users = [dict(r) for r in await cur.fetchall()]
+    users_to_del = list(top_users)
+    seen_del_ids = {int(u["id"]) for u in top_users}
+    for u in top_users:
+        if u.get("role") == "reseller":
+            c_cur = await db.execute("SELECT id, username, COALESCE(linux_user, username) as linux_user, role FROM users WHERE role = 'user' AND (parent_id = ? OR reseller_id = ?)", (u["id"], u["id"]))
+            for cr in await c_cur.fetchall():
+                cd = dict(cr)
+                if int(cd["id"]) not in seen_del_ids:
+                    seen_del_ids.add(int(cd["id"]))
+                    users_to_del.append(cd)
 
     for u in users_to_del:
-        u_name = u["username"]
+        u_linux = u["linux_user"] or u["username"]
         # Lấy domains của user để dọn vhost
-        d_cur = await db.execute("SELECT domain_name, webserver FROM domains WHERE user_id = ?", (u["id"],))
+        d_cur = await db.execute("SELECT id, domain_name, webserver, linux_user, app_user_id FROM domains WHERE user_id = ?", (u["id"],))
         u_domains = await d_cur.fetchall()
         for d in u_domains:
-            await run_gatekeeper("vhost", "remove", u_name, d["domain_name"], d["webserver"])
+            iso_u = d["linux_user"] or domain_to_linux_user(d["domain_name"])
+            await run_gatekeeper("vhost", "remove", iso_u, d["domain_name"], d["webserver"])
+            await db.execute("DELETE FROM users WHERE role = 'application' AND (id = ? OR linux_user = ?)", (d["app_user_id"] or -1, iso_u))
+            remove_os_account(iso_u, remove_home=True)
+        await db.execute("DELETE FROM users WHERE role = 'application' AND parent_id = ?", (u["id"],))
         # Xóa Linux user
-        await run_gatekeeper("user", "delete", u_name)
+        await run_gatekeeper("user", "delete", u_linux)
+        remove_os_account(u_linux, remove_home=True)
         # Xóa DB
         await db.execute("DELETE FROM domains WHERE user_id = ?", (u["id"],))
         await db.execute("DELETE FROM users WHERE id = ?", (u["id"],))
@@ -292,10 +347,7 @@ async def batch_delete_customers(req: CustomerDeleteRequest, current_user: dict 
 @router.post("/customers")
 async def create_customer(req: CustomerCreate, current_user: dict = Depends(require_role("admin", "reseller"))):
     """
-    Tạo tài khoản Customer mới:
-    1. Kiểm tra username chỉ gồm a-z, 0-9, _
-    2. Gọi gatekeeper/user create <username> <disk_mb> để tạo Linux user & thư mục
-    3. Thêm bản ghi vào bảng users của SQLite
+    Tạo tài khoản Reseller hoặc Hosting User theo phân cấp 4 tầng (admin -> reseller -> user -> application).
     """
     username = req.username.strip().lower()
     if not re.match(r"^[a-z0-9_-]{3,32}$", username):
@@ -310,27 +362,58 @@ async def create_customer(req: CustomerCreate, current_user: dict = Depends(requ
     if username in system_users:
         raise HTTPException(status_code=400, detail="Không được phép tạo tài khoản trùng với tên tài khoản hệ thống")
 
+    target_role = normalize_role(req.role)
+    if target_role not in ("user", "reseller"):
+        raise HTTPException(status_code=400, detail="Role không hợp lệ (chỉ hỗ trợ reseller hoặc user)")
+    if current_user["role"] == "reseller" and target_role != "user":
+        raise HTTPException(status_code=403, detail="Reseller chỉ có quyền tạo tài khoản Hosting User.")
+
     db = await get_db_connection()
+    await _ensure_user_resource_columns(db)
     cursor = await db.execute("SELECT id FROM users WHERE username = ? OR email = ?", (username, req.email.strip()))
     existing = await cursor.fetchone()
     if existing:
         await db.close()
         raise HTTPException(status_code=400, detail="Tên người dùng hoặc email đã tồn tại trong hệ thống")
 
-    # Gọi C gatekeeper: user create <username> <disk_mb>
-    res = await run_gatekeeper("user", "create", username, str(req.disk_mb))
+    assigned_reseller_id = None
+    if target_role == "reseller":
+        assigned_reseller_id = None
+    elif current_user["role"] == "reseller":
+        assigned_reseller_id = int(current_user["id"])
+
+    if assigned_reseller_id:
+        ok_alloc, alloc_msg = await validate_reseller_allocation(
+            db,
+            assigned_reseller_id,
+            add_users=1,
+            add_cpu_pct=int(req.cpu_pct),
+            add_mem_mb=int(req.mem_mb),
+            add_disk_mb=int(req.disk_mb),
+        )
+        if not ok_alloc:
+            await db.close()
+            raise HTTPException(status_code=400, detail=alloc_msg)
+
+    taken_cur = await db.execute("SELECT username, linux_user FROM users")
+    taken_rows = await taken_cur.fetchall()
+    taken_set = {str(r[1]).lower() for r in taken_rows if r[1]}
+    existing_usernames = {str(r[0]).lower() for r in taken_rows if r[0]}
+    linux_u = allocate_unique_linux_username(username, taken_set)
+    taken_set.add(linux_u.lower())
+
+    # Gọi C gatekeeper: user create <linux_u> <disk_mb> (nologin shell cho reseller & user theo chính sách B)
+    res = await run_gatekeeper("user", "create", linux_u, str(req.disk_mb))
     if res.get("status") == "error":
         await db.close()
         raise HTTPException(status_code=400, detail=res.get("message", "Không thể tạo tài khoản Linux hệ thống"))
 
-    # Thiết lập mật khẩu Linux user nếu cần
     try:
-        # Lưu vào SQLite
         pwd_hash = get_password_hash(req.password)
-        # Xác định Package ID
         package_id = req.package_id
         if not package_id:
-            pkg_cur = await db.execute("SELECT id FROM packages WHERE package_type = 'user' ORDER BY id ASC LIMIT 1")
+            pkg_type = "reseller" if target_role == "reseller" else "user"
+            pkg_cur = await db.execute("SELECT id FROM packages WHERE package_type = ? ORDER BY id ASC LIMIT 1", (pkg_type,))
             pkg = await pkg_cur.fetchone()
             if not pkg:
                 await db.execute("""
@@ -342,57 +425,81 @@ async def create_customer(req: CustomerCreate, current_user: dict = Depends(requ
             else:
                 package_id = pkg["id"]
 
+        oversell_val = 1 if (req.allow_overselling is None or req.allow_overselling) else 0
         await db.execute("""
-            INSERT INTO users (parent_id, username, password_hash, email, role, package_id, cpu_pct, mem_mb, disk_mb, io_weight, pids_max, status)
-            VALUES (?, ?, ?, ?, 'user', ?, ?, ?, ?, 100, 100, 'active')
-        """, (current_user["id"], username, pwd_hash, req.email.strip(), package_id, req.cpu_pct, req.mem_mb, req.disk_mb))
+            INSERT INTO users (parent_id, reseller_id, username, linux_user, password_hash, email, role, package_id, cpu_pct, mem_mb, disk_mb, io_weight, pids_max, allow_ssh, direct_login_enabled, allow_overselling, max_users, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 100, 100, 0, 1, ?, ?, 'active')
+        """, (current_user["id"], assigned_reseller_id, username, linux_u, pwd_hash, req.email.strip(), target_role, package_id, req.cpu_pct, req.mem_mb, req.disk_mb, oversell_val, req.max_users))
         await db.commit()
 
-        # Lấy id vừa tạo
         id_cur = await db.execute("SELECT id FROM users WHERE username = ?", (username,))
         created_user = await id_cur.fetchone()
-        user_id = created_user["id"]
+        user_id = int(created_user["id"])
+        slice_n = build_slice_name(target_role, user_id, parent_id=current_user["id"], reseller_id=assigned_reseller_id)
+        await db.execute("UPDATE users SET slice_name = ? WHERE id = ?", (slice_n, user_id))
+        await db.commit()
 
-        # Thiết lập hạn mức Cgroups v2 & Systemd User Slice (Khóa trần CPU, RAM, Tasks)
-        parent_reseller_id = str(current_user.get("id", 1))
-        await run_gatekeeper("cgroup", "set-user", parent_reseller_id, username, str(req.cpu_pct), str(req.mem_mb), "100", "100")
+        sync_os_account(linux_u, target_role, home_dir=f"/home/{linux_u}", allow_ssh=0)
 
-        # Xử lý Subscription nếu được chọn
+        if target_role == "reseller":
+            await run_gatekeeper("cgroup", "set-reseller", str(user_id), str(req.cpu_pct), str(req.mem_mb), "100", "100")
+        else:
+            reseller_cg_id = str(assigned_reseller_id or 0)
+            await run_gatekeeper("cgroup", "set-user", reseller_cg_id, linux_u, str(req.cpu_pct), str(req.mem_mb), "100", "100")
+
         subscription_info = None
-        if req.create_subscription:
+        if req.create_subscription and target_role == "user":
             d_name = (req.domain_name or "").strip().lower()
             if req.domain_type == "temporary" and not d_name:
-                # Tạo temporary domain dạng <username>.wpc.local hoặc <username>.temp
-                d_name = f"{username}.wpc.local"
+                d_name = f"{username}.presspanel.local"
 
             if d_name:
-                # Loại bỏ tiền tố www. hoặc http:// nếu người dùng vô tình dán vào
-                # Mỗi website là một Linux user độc lập: domain viết liền không dấu chấm
-                clean_d = re.sub(r"[^a-z0-9]", "", d_name)[:30] or "webuser"
+                clean_d = allocate_unique_linux_username(domain_to_linux_user(d_name), taken_set)
+                taken_set.add(clean_d.lower())
                 doc_root = f"/home/{clean_d}/domains/{d_name}/public_html"
                 ws = req.webserver or "ols"
                 php_v = req.php_version or "8.2"
+                cage_mode = "strict"
+                try:
+                    cm_cur = await db.execute("SELECT value FROM system_settings WHERE key = 'cage_runtime_mode' LIMIT 1")
+                    cm_row = await cm_cur.fetchone()
+                    if cm_row and str(cm_row["value"] or "").strip().lower() == "compat":
+                        cage_mode = "compat"
+                except Exception:
+                    cage_mode = "strict"
 
-                # 1. Gọi Gatekeeper tạo Vhost & tạo isolated user (gán vào Slice của hosting user này)
-                vhost_res = await run_gatekeeper("vhost", "add", clean_d, d_name, ws, php_v, username)
+                vhost_res = await run_gatekeeper("vhost", "add", clean_d, d_name, ws, php_v, linux_u, cage_mode)
                 vhost_status = "success" if vhost_res.get("status") != "error" else "warning"
 
-                # Gom website con vào chung Cgroup trần của Hosting User
-                if clean_d != username:
-                    await run_gatekeeper("cgroup", "attach-child", username, clean_d)
-                await run_gatekeeper("cgroup", "sync", username)
+                app_uname = allocate_unique_linux_username(f"app_{clean_d}", existing_usernames)
+                existing_usernames.add(app_uname.lower())
+                app_pwd_hash = get_password_hash(req.password)
+                await db.execute("""
+                    INSERT INTO users (parent_id, reseller_id, username, linux_user, password_hash, email, role, package_id, cpu_pct, mem_mb, disk_mb, io_weight, pids_max, allow_ssh, direct_login_enabled, status)
+                    VALUES (?, ?, ?, ?, ?, ?, 'application', ?, ?, ?, ?, 100, 100, 1, 0, 'active')
+                """, (user_id, assigned_reseller_id, app_uname, clean_d, app_pwd_hash, f"{clean_d}@app.presspanel.local", package_id, req.cpu_pct, req.mem_mb, req.disk_mb))
+                await db.commit()
+                app_id_cur = await db.execute("SELECT id FROM users WHERE username = ?", (app_uname,))
+                app_row = await app_id_cur.fetchone()
+                app_uid = int(app_row["id"]) if app_row else None
+                if app_uid:
+                    app_slice = build_slice_name("application", app_uid, parent_id=user_id, reseller_id=assigned_reseller_id)
+                    await db.execute("UPDATE users SET slice_name = ? WHERE id = ?", (app_slice, app_uid))
+                    await db.commit()
+                sync_os_account(clean_d, "application", home_dir=f"/home/{clean_d}", allow_ssh=1)
 
-                # 2. Lưu vào bảng domains
+                res_cg = str(assigned_reseller_id or 0)
+                await run_gatekeeper("cgroup", "set-app", res_cg, linux_u, clean_d, str(req.cpu_pct), str(req.mem_mb), "100", "100")
+
                 try:
                     await db.execute("""
-                        INSERT INTO domains (user_id, domain_name, document_root, webserver, php_version)
-                        VALUES (?, ?, ?, ?, ?)
-                    """, (user_id, d_name, doc_root, ws, php_v))
+                        INSERT INTO domains (user_id, reseller_id, app_user_id, domain_name, document_root, webserver, php_version, linux_user)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """, (user_id, assigned_reseller_id, app_uid, d_name, doc_root, ws, php_v, clean_d))
                     await db.commit()
-                except Exception as de:
+                except Exception:
                     pass
 
-                # 3. Cài đặt WordPress nếu được yêu cầu
                 wp_installed = False
                 if req.install_wp:
                     wp_res = await run_gatekeeper("wp", "install", clean_d, d_name)
@@ -407,6 +514,9 @@ async def create_customer(req: CustomerCreate, current_user: dict = Depends(requ
                     "wordpress_installed": wp_installed
                 }
 
+    except HTTPException:
+        await db.close()
+        raise
     except Exception as e:
         await db.close()
         raise HTTPException(status_code=500, detail=f"Lỗi lưu trữ cơ sở dữ liệu: {str(e)}")
@@ -414,12 +524,15 @@ async def create_customer(req: CustomerCreate, current_user: dict = Depends(requ
     await db.close()
     return {
         "status": "success",
-        "message": f"Tạo Customer '{username}'" + (f" kèm Subscription ({subscription_info['domain_name']})" if subscription_info else "") + " thành công!",
+        "message": f"Tạo {target_role.capitalize()} '{username}'" + (f" kèm Subscription ({subscription_info['domain_name']})" if subscription_info else "") + " thành công!",
         "customer": {
             "id": user_id,
             "username": username,
+            "linux_user": linux_u,
+            "slice_name": slice_n,
             "email": req.email.strip(),
-            "role": "user",
+            "role": target_role,
+            "reseller_id": assigned_reseller_id,
             "disk_mb": req.disk_mb,
             "cpu_pct": req.cpu_pct,
             "mem_mb": req.mem_mb,
@@ -435,7 +548,8 @@ async def impersonate_customer(user_id: int, current_user: dict = Depends(requir
     Trả về JWT access_token của Customer đó.
     """
     db = await get_db_connection()
-    cursor = await db.execute("SELECT id, username, email, role, parent_id, status FROM users WHERE id = ?", (user_id,))
+    await _ensure_user_resource_columns(db)
+    cursor = await db.execute("SELECT id, username, email, role, parent_id, reseller_id, status FROM users WHERE id = ?", (user_id,))
     target_user = await cursor.fetchone()
     await db.close()
 
@@ -445,8 +559,10 @@ async def impersonate_customer(user_id: int, current_user: dict = Depends(requir
     if target_user["role"] == "admin":
         raise HTTPException(status_code=400, detail="Không thể Login As vào một tài khoản Admin khác")
 
-    if current_user["role"] == "reseller" and target_user["parent_id"] != current_user["id"]:
-        raise HTTPException(status_code=403, detail="Bạn chỉ có thể Login As vào Customer do bạn trực tiếp quản lý")
+    if current_user["role"] == "reseller":
+        is_owned = (target_user["parent_id"] == current_user["id"] or target_user["reseller_id"] == current_user["id"])
+        if target_user["role"] != "user" or not is_owned:
+            raise HTTPException(status_code=403, detail="Bạn chỉ có thể Login As vào Hosting User do bạn trực tiếp quản lý")
 
     # Tạo JWT access_token đại diện cho target_user
     impersonate_token = create_access_token(
@@ -464,33 +580,35 @@ async def impersonate_customer(user_id: int, current_user: dict = Depends(requir
             "id": target_user["id"],
             "username": target_user["username"],
             "email": target_user["email"],
-            "role": target_user["role"]
+            "role": target_user["role"],
+            "reseller_id": target_user["reseller_id"]
         }
     }
 
 @router.put("/{user_id}/plan")
 async def change_customer_plan(user_id: int, req: CustomerChangePlan, current_user: dict = Depends(require_role("admin", "reseller"))):
     """
-    Đổi Service Plan (gói hosting) cho Hosting User:
-    - Cập nhật database (package_id, disk_mb, cpu_pct, mem_mb).
+    Đổi Service Plan (gói hosting) cho Hosting User / Reseller:
+    - Cập nhật database (package_id, disk_mb, cpu_pct, mem_mb, overselling/max_users).
     - Áp dụng ngay hạn mức Cgroup v2 (CPUQuota, MemoryMax) cho user và các isolated web users con.
     - Áp dụng ngay Disk Quota cho user Linux.
     """
     db = await get_db_connection()
-    cursor = await db.execute("SELECT id, username, parent_id, role, package_id FROM users WHERE id = ?", (user_id,))
+    await _ensure_user_resource_columns(db)
+    cursor = await db.execute("SELECT id, username, linux_user, parent_id, reseller_id, role, package_id FROM users WHERE id = ?", (user_id,))
     target_user = await cursor.fetchone()
 
     if not target_user:
         await db.close()
-        raise HTTPException(status_code=404, detail="Không tìm thấy Hosting User")
+        raise HTTPException(status_code=404, detail="Không tìm thấy tài khoản")
 
-    if current_user["role"] == "reseller" and target_user["parent_id"] != current_user["id"]:
+    if current_user["role"] == "reseller" and target_user["parent_id"] != current_user["id"] and target_user["reseller_id"] != current_user["id"]:
         await db.close()
         raise HTTPException(status_code=403, detail="Bạn chỉ có thể đổi plan cho user do bạn quản lý")
 
     # Lấy thông tin package mới
     pkg_cur = await db.execute(
-        "SELECT id, name, cpu_pct, mem_mb, disk_mb, max_domains, max_databases, io_weight, pids_max, io_mbps, iops_limit, max_inodes FROM packages WHERE id = ?",
+        "SELECT id, name, package_type, cpu_pct, mem_mb, disk_mb, max_domains, max_databases, max_sub_users, max_users, allow_overselling, io_weight, pids_max, io_mbps, iops_limit, max_inodes FROM packages WHERE id = ?",
         (req.package_id,)
     )
     pkg = await pkg_cur.fetchone()
@@ -508,50 +626,84 @@ async def change_customer_plan(user_id: int, req: CustomerChangePlan, current_us
             "message": f"Đã gán gói '{pkg['name']}' cho {target_user['username']} (giữ nguyên thông số đã cấu hình thủ công)."
         }
 
+    eff_reseller_id = target_user["reseller_id"] or (current_user["id"] if current_user["role"] == "reseller" else None)
+    if target_user["role"] == "user" and eff_reseller_id:
+        ok_alloc, alloc_msg = await validate_reseller_allocation(
+            db,
+            int(eff_reseller_id),
+            exclude_user_id=user_id,
+            add_cpu_pct=int(pkg["cpu_pct"]),
+            add_mem_mb=int(pkg["mem_mb"]),
+            add_disk_mb=int(pkg["disk_mb"]),
+        )
+        if not ok_alloc:
+            await db.close()
+            raise HTTPException(status_code=400, detail=alloc_msg)
+
     # Mặc định (overwrite_custom=True): Ghi đè thông số vào users table theo gói mới
-    await _ensure_user_resource_columns(db)
-    await db.execute("""
-        UPDATE users 
-        SET package_id = ?, disk_mb = ?, cpu_pct = ?, mem_mb = ?,
-            io_weight = ?, pids_max = ?, io_mbps = ?, iops_limit = ?, inode_limit = ?
-        WHERE id = ?
-    """, (
-        pkg["id"], pkg["disk_mb"], pkg["cpu_pct"], pkg["mem_mb"],
-        pkg["io_weight"] or 100, pkg["pids_max"] or 100,
-        pkg["io_mbps"] if pkg["io_mbps"] is not None else 50,
-        pkg["iops_limit"] if pkg["iops_limit"] is not None else 2000,
-        pkg["max_inodes"] if pkg["max_inodes"] is not None else 250000,
-        user_id
-    ))
+    if target_user["role"] == "reseller":
+        pkg_oversell = 1 if (pkg["allow_overselling"] is None or int(pkg["allow_overselling"]) == 1) else 0
+        pkg_max_users = int(pkg["max_users"] if pkg["max_users"] is not None else (pkg["max_sub_users"] or 0))
+        await db.execute("""
+            UPDATE users 
+            SET package_id = ?, disk_mb = ?, cpu_pct = ?, mem_mb = ?,
+                io_weight = ?, pids_max = ?, io_mbps = ?, iops_limit = ?, inode_limit = ?,
+                allow_overselling = ?, max_users = ?, allow_ssh = 0
+            WHERE id = ?
+        """, (
+            pkg["id"], pkg["disk_mb"], pkg["cpu_pct"], pkg["mem_mb"],
+            pkg["io_weight"] or 100, pkg["pids_max"] or 100,
+            pkg["io_mbps"] if pkg["io_mbps"] is not None else 50,
+            pkg["iops_limit"] if pkg["iops_limit"] is not None else 2000,
+            pkg["max_inodes"] if pkg["max_inodes"] is not None else 250000,
+            pkg_oversell, pkg_max_users, user_id
+        ))
+    else:
+        await db.execute("""
+            UPDATE users 
+            SET package_id = ?, disk_mb = ?, cpu_pct = ?, mem_mb = ?,
+                io_weight = ?, pids_max = ?, io_mbps = ?, iops_limit = ?, inode_limit = ?, allow_ssh = 0
+            WHERE id = ?
+        """, (
+            pkg["id"], pkg["disk_mb"], pkg["cpu_pct"], pkg["mem_mb"],
+            pkg["io_weight"] or 100, pkg["pids_max"] or 100,
+            pkg["io_mbps"] if pkg["io_mbps"] is not None else 50,
+            pkg["iops_limit"] if pkg["iops_limit"] is not None else 2000,
+            pkg["max_inodes"] if pkg["max_inodes"] is not None else 250000,
+            user_id
+        ))
     await db.commit()
 
-    username = target_user["username"]
-    parent_reseller_id = str(target_user["parent_id"] or 1)
+    linux_u = target_user["linux_user"] or target_user["username"]
 
     # 1. Cgroup v2 + Systemd User Slice (áp dụng ngay hạn mức mới)
     try:
-        await run_gatekeeper("cgroup", "set-user", parent_reseller_id, username, str(pkg["cpu_pct"]), str(pkg["mem_mb"]), "100", "100")
+        if target_user["role"] == "reseller":
+            await run_gatekeeper("cgroup", "set-reseller", str(user_id), str(pkg["cpu_pct"]), str(pkg["mem_mb"]), "100", "100")
+        else:
+            reseller_cg_id = str(target_user["reseller_id"] or 0)
+            await run_gatekeeper("cgroup", "set-user", reseller_cg_id, linux_u, str(pkg["cpu_pct"]), str(pkg["mem_mb"]), "100", "100")
     except Exception as e:
-        print(f"Warning: Failed to update cgroup for {username}: {e}")
+        print(f"Warning: Failed to update cgroup for {linux_u}: {e}")
 
     # 2. Disk Quota
     try:
-        await run_gatekeeper("user", "set-quota", username, str(pkg["disk_mb"]))
+        await run_gatekeeper("user", "set-quota", linux_u, str(pkg["disk_mb"]))
     except Exception as e:
-        print(f"Warning: Failed to update quota for {username}: {e}")
+        print(f"Warning: Failed to update quota for {linux_u}: {e}")
 
     # 3. Đồng bộ Cgroup gom toàn bộ website con vào Cgroup trần của Hosting User
-    dom_cur = await db.execute("SELECT domain_name FROM domains WHERE user_id = ?", (user_id,))
+    dom_cur = await db.execute("SELECT domain_name, linux_user FROM domains WHERE user_id = ?", (user_id,))
     domains = await dom_cur.fetchall()
     for d in domains:
-        clean_d = re.sub(r"[^a-z0-9]", "", d["domain_name"])[:30]
-        if clean_d and clean_d != username:
+        clean_d = d["linux_user"] or re.sub(r"[^a-z0-9]", "", d["domain_name"])[:30]
+        if clean_d and clean_d != linux_u:
             try:
-                await run_gatekeeper("cgroup", "attach-child", username, clean_d)
+                await run_gatekeeper("cgroup", "attach-child", linux_u, clean_d)
             except Exception:
                 pass
     try:
-        await run_gatekeeper("cgroup", "sync", username)
+        await run_gatekeeper("cgroup", "sync", linux_u)
     except Exception:
         pass
 
@@ -575,12 +727,14 @@ class PlanCreate(BaseModel):
     name: str = Field(..., min_length=2, max_length=64)
     package_type: str = Field("user", pattern="^(user|reseller)$")
     plan_type: str = Field("user", pattern="^(user|website)$")
+    allow_overselling: bool = True
+    max_users: int = Field(0, ge=0, le=10000)
     disk_mb: int = Field(5120, ge=100, le=500000)
     mem_mb: int = Field(1024, ge=128, le=65536)
     cpu_pct: int = Field(100, ge=10, le=1600)
     max_domains: int = Field(10, ge=1, le=1000)
     max_databases: int = Field(10, ge=0, le=1000)
-    allow_ssh: bool = True
+    allow_ssh: bool = False
     max_php_sites: int = Field(10, ge=0, le=1000)
     max_wp_sites: int = Field(5, ge=0, le=1000)
     max_nodejs_sites: int = Field(2, ge=0, le=1000)
@@ -602,7 +756,10 @@ class PlanCreate(BaseModel):
 
 class PlanUpdate(BaseModel):
     name: Optional[str] = None
+    package_type: Optional[str] = None
     plan_type: Optional[str] = None
+    allow_overselling: Optional[bool] = None
+    max_users: Optional[int] = Field(None, ge=0, le=10000)
     disk_mb: Optional[int] = None
     mem_mb: Optional[int] = None
     cpu_pct: Optional[int] = None
@@ -635,10 +792,12 @@ async def list_service_plans(
 ):
     """
     Lấy danh sách các gói dịch vụ (Service Plans)
-    - Admin: Chỉ xem các gói cấp cho User (plan_type='user')
-    - Hosting User: Chỉ xem các gói cấp cho Website (plan_type='website')
+    - Admin: Xem tất cả gói (hoặc lọc theo plan_type)
+    - Reseller: Xem gói cấp cho Hosting User (package_type='user') và Website Plan
+    - Hosting User / Application: Chỉ xem Website Plan (plan_type='website')
     """
     db = await get_db_connection()
+    await _ensure_user_resource_columns(db)
     query = """
         SELECT p.*, 
                (CASE WHEN p.plan_type = 'website' 
@@ -648,123 +807,87 @@ async def list_service_plans(
         FROM packages p
     """
     params = []
-    if (current_user["role"] in ("reseller", "user", "web_user") or current_user.get("web_domain_id")) and current_user["username"] != "admin":
-        # Hosting user / Web user CHỈ nhìn thấy Website Plan
+    role = (current_user.get("role") or "user").lower()
+    if (role in ("user", "application") or current_user.get("web_domain_id")) and current_user.get("username") != "admin":
         query += " WHERE p.plan_type = 'website' AND (p.owner_id = ? OR p.owner_id = 0)"
         params.append(current_user["id"])
-    elif current_user["role"] == "admin":
-        if plan_type:
+    elif role == "reseller":
+        query += " WHERE (p.owner_id = ? OR p.owner_id = 0) AND (p.plan_type = 'website' OR (p.plan_type = 'user' AND COALESCE(p.package_type, 'user') = 'user'))"
+        params.extend([current_user["id"], current_user["id"]])
+        if plan_type in ("user", "website"):
+            query += " AND p.plan_type = ?"
+            params.append(plan_type)
+    elif role == "admin":
+        if plan_type in ("user", "website"):
             query += " WHERE p.plan_type = ?"
             params.append(plan_type)
-    elif plan_type:
+    elif plan_type in ("user", "website"):
         query += " WHERE p.plan_type = ?"
         params.append(plan_type)
         
     query += " ORDER BY p.id ASC"
     cursor = await db.execute(query, params)
     rows = await cursor.fetchall()
-    customers = [dict(r) for r in rows]
-
-    domains_by_uid = {}
-    if customers:
-        uids = [c["id"] for c in customers]
-        ph = ",".join(["?"] * len(uids))
-        d_cur = await db.execute(
-            f"SELECT id, user_id, domain_name, document_root, status FROM domains WHERE user_id IN ({ph})",
-            uids,
-        )
-        for d_row in await d_cur.fetchall():
-            d_dict = dict(d_row)
-            domains_by_uid.setdefault(d_dict["user_id"], []).append(d_dict)
-
+    plans = [dict(r) for r in rows]
     await db.close()
-
-    hub_stats = {}
-    if platform.system() == "Linux" and customers:
-        linux_users = set()
-        for c in customers:
-            if c.get("username"):
-                linux_users.add(c["username"])
-            for d_item in domains_by_uid.get(c["id"], []):
-                linux_users.add(domain_to_linux_user(d_item["domain_name"]))
-        if linux_users:
-            try:
-                from app.services.realtime_metrics import get_all_domains_realtime_usage
-                hub_stats = await get_all_domains_realtime_usage(list(linux_users))
-            except Exception:
-                hub_stats = {}
-
-    for c in customers:
-        user_doms = domains_by_uid.get(c["id"], [])
-        total_disk_mb = 0.0
-        total_cpu_pct = 0.0
-        total_mem_bytes = 0
-        scanned_paths = set()
-        counted_users = set()
-
-        for d_item in user_doms:
-            iso_u = domain_to_linux_user(d_item["domain_name"])
-            home_dir = f"/home/{iso_u}"
-            doc_root = d_item.get("document_root") or ""
-            target_path = home_dir if os.path.isdir(home_dir) else doc_root
-            if target_path and target_path not in scanned_paths:
-                scanned_paths.add(target_path)
-                total_disk_mb += await get_path_disk_usage_mb(target_path)
-
-            if c.get("status") != "suspended" and d_item.get("status") != "suspended" and iso_u not in counted_users:
-                counted_users.add(iso_u)
-                st = hub_stats.get(iso_u, {})
-                total_cpu_pct += float(st.get("cpu_pct", 0.0))
-                total_mem_bytes += max(int(st.get("cgroup_mem_bytes", 0)), int(st.get("rss_bytes", 0)))
-
-        uname = c.get("username") or ""
-        if uname:
-            u_home = f"/home/{uname}"
-            if os.path.isdir(u_home) and u_home not in scanned_paths:
-                scanned_paths.add(u_home)
-                total_disk_mb += await get_path_disk_usage_mb(u_home)
-            if c.get("status") != "suspended" and uname not in counted_users:
-                counted_users.add(uname)
-                st = hub_stats.get(uname, {})
-                total_cpu_pct += float(st.get("cpu_pct", 0.0))
-                total_mem_bytes += max(int(st.get("cgroup_mem_bytes", 0)), int(st.get("rss_bytes", 0)))
-
-        c["cpu_usage_pct"] = round(total_cpu_pct, 1) if c.get("status") != "suspended" else 0.0
-        c["mem_usage_mb"] = round(total_mem_bytes / (1024 * 1024), 1) if c.get("status") != "suspended" else 0.0
-        c["disk_usage_mb"] = round(total_disk_mb, 1)
-
-    return customers
+    return plans
 
 @router.post("/plans")
 async def create_service_plan(req: PlanCreate, current_user: dict = Depends(require_role("admin", "reseller", "user"))):
     """
     Tạo gói dịch vụ (Service Plan) mới
-    - Admin: Tạo User Plan
-    - Reseller / Hosting User: Tạo Website Plan
+    - Admin: Tạo Reseller Plan hoặc Hosting User Plan hoặc Website Plan
+    - Reseller: Tạo Hosting User Plan hoặc Website Plan
+    - Hosting User: Tạo Website Plan
     """
     db = await get_db_connection()
+    await _ensure_user_resource_columns(db)
     try:
-        is_hosting = current_user["role"] in ("reseller", "user") and current_user["username"] != "admin"
-        actual_plan_type = "website" if is_hosting else req.plan_type
-        actual_max_domains = 1 if actual_plan_type == "website" else req.max_domains
+        role = (current_user.get("role") or "user").lower()
+        is_admin_actor = (role == "admin" or current_user.get("username") == "admin")
+        if is_admin_actor:
+            actual_plan_type = req.plan_type if req.plan_type in ("user", "website") else "user"
+            actual_pkg_type = req.package_type if req.package_type in ("reseller", "user") else "user"
+        elif role == "reseller":
+            actual_plan_type = req.plan_type if req.plan_type in ("user", "website") else "user"
+            actual_pkg_type = "user"
+        else:
+            actual_plan_type = "website"
+            actual_pkg_type = "user"
 
-        if is_hosting:
-            if req.disk_mb > current_user.get("disk_mb", 5120):
-                raise HTTPException(status_code=400, detail=f"Dung lượng website plan ({req.disk_mb}MB) vượt quá hạn mức User Plan của bạn ({current_user.get('disk_mb')}MB)")
-            if req.mem_mb > current_user.get("mem_mb", 1024):
-                raise HTTPException(status_code=400, detail=f"RAM website plan ({req.mem_mb}MB) vượt quá hạn mức User Plan của bạn ({current_user.get('mem_mb')}MB)")
+        actual_max_domains = 1 if actual_plan_type == "website" else req.max_domains
+        eff_ssh = (1 if req.allow_ssh else 0) if actual_plan_type == "website" else 0
+        oversell_int = 1 if req.allow_overselling else 0
+        max_users_int = int(req.max_users or 0)
+
+        if not is_admin_actor:
+            if role == "reseller":
+                r_cur = await db.execute("SELECT COALESCE(allow_overselling, 1) as ao FROM users WHERE id = ?", (current_user["id"],))
+                r_row = await r_cur.fetchone()
+                reseller_oversell = int(r_row["ao"] if r_row and r_row["ao"] is not None else 1) == 1
+                if not reseller_oversell:
+                    if req.disk_mb > int(current_user.get("disk_mb") or 5120):
+                        raise HTTPException(status_code=400, detail=f"Dung lượng gói ({req.disk_mb}MB) vượt quá hạn mức Reseller của bạn ({current_user.get('disk_mb')}MB)")
+                    if req.mem_mb > int(current_user.get("mem_mb") or 1024):
+                        raise HTTPException(status_code=400, detail=f"RAM gói ({req.mem_mb}MB) vượt quá hạn mức Reseller của bạn ({current_user.get('mem_mb')}MB)")
+            else:
+                if req.disk_mb > int(current_user.get("disk_mb") or 5120):
+                    raise HTTPException(status_code=400, detail=f"Dung lượng website plan ({req.disk_mb}MB) vượt quá hạn mức User Plan của bạn ({current_user.get('disk_mb')}MB)")
+                if req.mem_mb > int(current_user.get("mem_mb") or 1024):
+                    raise HTTPException(status_code=400, detail=f"RAM website plan ({req.mem_mb}MB) vượt quá hạn mức User Plan của bạn ({current_user.get('mem_mb')}MB)")
 
         await db.execute("""
             INSERT INTO packages (
-                owner_id, name, package_type, plan_type, cpu_pct, mem_mb, disk_mb,
-                io_weight, pids_max, max_domains, max_databases, allow_ssh,
+                owner_id, name, package_type, plan_type, allow_overselling, max_users, max_sub_users,
+                cpu_pct, mem_mb, disk_mb, io_weight, pids_max, max_domains, max_databases, allow_ssh,
                 max_php_sites, max_wp_sites, max_nodejs_sites, max_python_sites, max_go_sites,
                 max_inodes, max_mysql_dbs, max_mongo_dbs, bandwidth_mb, max_ftp_accounts, rate_limit, io_mbps, iops_limit,
                 mysql_max_user_connections, mysql_max_queries_per_hour, mysql_max_updates_per_hour, mysql_max_connections_per_hour, mysql_max_statement_time
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, 100, 100, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 100, 100, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
-            current_user["id"], req.name, req.package_type, actual_plan_type, req.cpu_pct, req.mem_mb, req.disk_mb,
-            actual_max_domains, req.max_databases, 1 if req.allow_ssh else 0,
+            current_user["id"], req.name, actual_pkg_type, actual_plan_type, oversell_int, max_users_int, max_users_int,
+            req.cpu_pct, req.mem_mb, req.disk_mb,
+            actual_max_domains, req.max_databases, eff_ssh,
             req.max_php_sites, req.max_wp_sites, req.max_nodejs_sites, req.max_python_sites, req.max_go_sites,
             req.max_inodes, req.max_mysql_dbs, req.max_mongo_dbs, req.bandwidth_mb, req.max_ftp_accounts,
             (req.rate_limit or "0").strip(), req.io_mbps, req.iops_limit,
@@ -785,6 +908,7 @@ async def create_service_plan(req: PlanCreate, current_user: dict = Depends(requ
 async def update_service_plan(plan_id: int, req: PlanUpdate, current_user: dict = Depends(require_role("admin", "reseller", "user"))):
     """Cập nhật thông tin chi tiết và hạn mức gói dịch vụ"""
     db = await get_db_connection()
+    await _ensure_user_resource_columns(db)
     cursor = await db.execute("SELECT * FROM packages WHERE id = ?", (plan_id,))
     plan = await cursor.fetchone()
     if not plan:
@@ -797,14 +921,28 @@ async def update_service_plan(plan_id: int, req: PlanUpdate, current_user: dict 
 
     updates = []
     params = []
+    eff_plan_type = plan["plan_type"] if "plan_type" in plan.keys() and plan["plan_type"] else "user"
     if req.name is not None:
         updates.append("name = ?")
         params.append(req.name)
-    if req.plan_type is not None and current_user["role"] == "admin":
+    if req.package_type is not None and current_user["role"] == "admin" and req.package_type in ("reseller", "user"):
+        updates.append("package_type = ?")
+        params.append(req.package_type)
+    if req.plan_type is not None and current_user["role"] == "admin" and req.plan_type in ("user", "website"):
+        eff_plan_type = req.plan_type
         updates.append("plan_type = ?")
         params.append(req.plan_type)
         if req.plan_type == "website":
             updates.append("max_domains = 1")
+            updates.append("allow_ssh = 0")
+    if req.allow_overselling is not None:
+        updates.append("allow_overselling = ?")
+        params.append(1 if req.allow_overselling else 0)
+    if req.max_users is not None:
+        updates.append("max_users = ?")
+        params.append(int(req.max_users))
+        updates.append("max_sub_users = ?")
+        params.append(int(req.max_users))
     if req.disk_mb is not None:
         updates.append("disk_mb = ?")
         params.append(req.disk_mb)
@@ -823,7 +961,9 @@ async def update_service_plan(plan_id: int, req: PlanUpdate, current_user: dict 
         params.append(req.max_databases)
     if req.allow_ssh is not None:
         updates.append("allow_ssh = ?")
-        params.append(1 if req.allow_ssh else 0)
+        params.append((1 if req.allow_ssh else 0) if eff_plan_type == "website" else 0)
+    elif eff_plan_type != "website":
+        updates.append("allow_ssh = 0")
     if req.max_php_sites is not None:
         updates.append("max_php_sites = ?")
         params.append(req.max_php_sites)
@@ -972,6 +1112,8 @@ class CustomerAdminEditRequest(BaseModel):
     mysql_max_statement_time: Optional[int] = Field(None, ge=1, le=3600)
     max_domains: Optional[int] = Field(None, ge=1, le=1000)
     max_databases: Optional[int] = Field(None, ge=0, le=1000)
+    allow_overselling: Optional[bool] = None
+    max_users: Optional[int] = Field(None, ge=0, le=10000)
     allow_ssh: Optional[bool] = None
     rate_limit: Optional[str] = None
 
@@ -979,23 +1121,37 @@ class CustomerAdminEditRequest(BaseModel):
 async def get_user_profile(current_user: dict = Depends(get_current_user)):
     """Lấy thông tin hồ sơ cá nhân và hạn mức tài nguyên của tài khoản hiện tại"""
     db = await get_db_connection()
+    await _ensure_user_resource_columns(db)
     try:
-        # Trường hợp 1: Đang đăng nhập dưới quyền Website User (Isolated Linux User của domain)
-        if current_user.get("web_domain_id"):
-            domain_id = current_user["web_domain_id"]
-            d_cur = await db.execute("""
-                SELECT d.id, d.domain_name, d.document_root, d.webserver, d.php_version,
-                       d.ssl_enabled, d.allow_ssh, d.created_at,
-                       u.username as owner_username, u.email as owner_email, u.full_name as owner_full_name,
-                       p.name as package_name, p.cpu_pct, p.mem_mb, p.disk_mb
-                FROM domains d
-                JOIN users u ON d.user_id = u.id
-                LEFT JOIN packages p ON u.package_id = p.id
-                WHERE d.id = ?
-            """, (domain_id,))
+        # Trường hợp 1: Đang đăng nhập dưới quyền Website User / Application (Isolated Linux User của domain)
+        if current_user.get("web_domain_id") or current_user.get("role") == "application":
+            domain_id = current_user.get("web_domain_id")
+            if domain_id:
+                d_cur = await db.execute("""
+                    SELECT d.id, d.domain_name, d.document_root, d.webserver, d.php_version,
+                           d.ssl_enabled, d.allow_ssh, d.created_at,
+                           u.username as owner_username, u.email as owner_email, u.full_name as owner_full_name,
+                           p.name as package_name, p.cpu_pct, p.mem_mb, p.disk_mb
+                    FROM domains d
+                    JOIN users u ON d.user_id = u.id
+                    LEFT JOIN packages p ON u.package_id = p.id
+                    WHERE d.id = ?
+                """, (domain_id,))
+            else:
+                d_cur = await db.execute("""
+                    SELECT d.id, d.domain_name, d.document_root, d.webserver, d.php_version,
+                           d.ssl_enabled, d.allow_ssh, d.created_at,
+                           u.username as owner_username, u.email as owner_email, u.full_name as owner_full_name,
+                           p.name as package_name, p.cpu_pct, p.mem_mb, p.disk_mb
+                    FROM domains d
+                    JOIN users u ON d.user_id = u.id
+                    LEFT JOIN packages p ON u.package_id = p.id
+                    WHERE d.app_user_id = ?
+                """, (current_user["id"],))
             d_row = await d_cur.fetchone()
             if not d_row:
                 raise HTTPException(status_code=404, detail="Không tìm thấy thông tin website này")
+            domain_id = d_row["id"]
 
             wp_cur = await db.execute("SELECT site_title, admin_user, admin_email FROM wp_instances WHERE domain_id = ?", (domain_id,))
             wp_row = await wp_cur.fetchone()
@@ -1037,7 +1193,7 @@ async def get_user_profile(current_user: dict = Depends(get_current_user)):
                 "full_name": (wp_row["site_title"] if wp_row and wp_row["site_title"] else d_row["domain_name"]),
                 "email": (wp_row["admin_email"] if wp_row and wp_row["admin_email"] else d_row["owner_email"]),
                 "phone": "",
-                "role": "user",
+                "role": "application",
                 "is_web_user": True,
                 "owner_username": d_row["owner_username"],
                 "status": "active",
@@ -1055,12 +1211,15 @@ async def get_user_profile(current_user: dict = Depends(get_current_user)):
                 "created_at": d_row["created_at"]
             }
 
-        # Trường hợp 2: Hosting User hoặc Super Admin
+        # Trường hợp 2: Hosting User, Reseller hoặc Super Admin
         user_id = current_user["id"]
         cur = await db.execute("""
-            SELECT u.id, u.username, u.email, COALESCE(u.full_name, '') as full_name, COALESCE(u.phone, '') as phone,
+            SELECT u.id, u.reseller_id, u.username, COALESCE(u.linux_user, u.username) as linux_user, u.slice_name,
+                   u.email, COALESCE(u.full_name, '') as full_name, COALESCE(u.phone, '') as phone,
                    u.role, u.status, u.package_id, u.disk_mb, u.cpu_pct, u.mem_mb, u.created_at,
-                   p.name as package_name, p.max_domains, p.max_databases, COALESCE(p.allow_ssh, 1) as allow_ssh
+                   COALESCE(u.allow_overselling, p.allow_overselling, 1) as allow_overselling,
+                   COALESCE(u.max_users, p.max_users, p.max_sub_users, 0) as max_users,
+                   p.name as package_name, p.max_domains, p.max_databases, 0 as allow_ssh
             FROM users u
             LEFT JOIN packages p ON u.package_id = p.id
             WHERE u.id = ?
@@ -1071,20 +1230,29 @@ async def get_user_profile(current_user: dict = Depends(get_current_user)):
 
         profile = dict(user_row)
         profile["is_web_user"] = False
+        profile["allow_ssh"] = (profile.get("role") == "admin")
 
-        # Tính toán số lượng domain sở hữu
-        d_cur = await db.execute("SELECT COUNT(*) as cnt FROM domains WHERE user_id = ?", (user_id,))
+        # Tính toán số lượng domain & database sở hữu
+        if profile.get("role") == "reseller":
+            d_cur = await db.execute(
+                "SELECT COUNT(*) as cnt FROM domains WHERE user_id = ? OR reseller_id = ? OR user_id IN (SELECT id FROM users WHERE role = 'user' AND (parent_id = ? OR reseller_id = ?))",
+                (user_id, user_id, user_id, user_id)
+            )
+            db_cur = await db.execute(
+                "SELECT COUNT(*) as cnt FROM databases WHERE user_id = ? OR user_id IN (SELECT id FROM users WHERE role = 'user' AND (parent_id = ? OR reseller_id = ?))",
+                (user_id, user_id, user_id)
+            )
+        else:
+            d_cur = await db.execute("SELECT COUNT(*) as cnt FROM domains WHERE user_id = ?", (user_id,))
+            db_cur = await db.execute("SELECT COUNT(*) as cnt FROM databases WHERE user_id = ?", (user_id,))
         d_row = await d_cur.fetchone()
         profile["domains_count"] = d_row["cnt"] if d_row else 0
-
-        # Tính toán số lượng database
-        db_cur = await db.execute("SELECT COUNT(*) as cnt FROM wp_instances WHERE domain_id IN (SELECT id FROM domains WHERE user_id = ?)", (user_id,))
         db_row = await db_cur.fetchone()
         profile["databases_count"] = db_row["cnt"] if db_row else 0
 
-        # Tính dung lượng ổ cứng thực tế đã sử dụng (/home/<username>)
+        # Tính dung lượng ổ cứng thực tế đã sử dụng (/home/<linux_user>)
         disk_used_mb = 0
-        target_dir = f"/home/{profile['username']}"
+        target_dir = f"/home/{profile['linux_user']}"
         if os.path.isdir(target_dir):
             try:
                 import subprocess
@@ -1238,7 +1406,7 @@ async def admin_edit_customer(target_id: int, req: CustomerAdminEditRequest, cur
     await _ensure_user_resource_columns(db)
     try:
         cur = await db.execute("""
-            SELECT id, username, parent_id, role, status, package_id,
+            SELECT id, username, COALESCE(linux_user, username) as linux_user, parent_id, reseller_id, role, status, package_id,
                    COALESCE(cpu_pct, 100) as cpu_pct, COALESCE(mem_mb, 1024) as mem_mb,
                    COALESCE(disk_mb, 5120) as disk_mb, COALESCE(io_weight, 100) as io_weight,
                    COALESCE(pids_max, 100) as pids_max
@@ -1249,7 +1417,7 @@ async def admin_edit_customer(target_id: int, req: CustomerAdminEditRequest, cur
             raise HTTPException(status_code=404, detail="Không tìm thấy người dùng này")
         if target["role"] == "admin" and current_user["id"] != target["id"]:
             raise HTTPException(status_code=403, detail="Không thể chỉnh sửa tài khoản Admin khác")
-        if current_user["role"] == "reseller" and target["parent_id"] != current_user["id"]:
+        if current_user["role"] == "reseller" and target["parent_id"] != current_user["id"] and target["reseller_id"] != current_user["id"]:
             raise HTTPException(status_code=403, detail="Bạn chỉ có thể chỉnh sửa khách hàng do bạn quản lý")
 
         updates = []
@@ -1346,39 +1514,65 @@ async def admin_edit_customer(target_id: int, req: CustomerAdminEditRequest, cur
         if req.max_databases is not None:
             updates.append("max_databases = ?")
             params.append(req.max_databases)
-        if req.allow_ssh is not None:
+        if req.allow_overselling is not None:
+            updates.append("allow_overselling = ?")
+            params.append(1 if req.allow_overselling else 0)
+        if req.max_users is not None:
+            updates.append("max_users = ?")
+            params.append(int(req.max_users))
+        if target["role"] != "admin":
+            updates.append("allow_ssh = 0")
+        elif req.allow_ssh is not None:
             updates.append("allow_ssh = ?")
             params.append(1 if req.allow_ssh else 0)
         if req.rate_limit is not None:
             updates.append("rate_limit = ?")
             params.append(req.rate_limit.strip() or "0")
 
+        eff_reseller_id = target["reseller_id"] or (current_user["id"] if current_user["role"] == "reseller" else None)
+        if target["role"] == "user" and eff_reseller_id and (req.cpu_pct is not None or req.mem_mb is not None or req.disk_mb is not None):
+            ok_alloc, alloc_msg = await validate_reseller_allocation(
+                db,
+                int(eff_reseller_id),
+                exclude_user_id=target_id,
+                add_cpu_pct=int(new_cpu),
+                add_mem_mb=int(new_mem),
+                add_disk_mb=int(new_disk),
+            )
+            if not ok_alloc:
+                raise HTTPException(status_code=400, detail=alloc_msg)
+
         if updates:
             params.append(target_id)
             await db.execute(f"UPDATE users SET {', '.join(updates)} WHERE id = ?", params)
             await db.commit()
 
-        if res_changed and target["role"] != "admin":
-            username = target["username"]
-            parent_reseller_id = str(target["parent_id"] or 1)
-            try:
-                await run_gatekeeper("cgroup", "set-user", parent_reseller_id, username, str(new_cpu), str(new_mem), str(new_io), str(new_pids))
-            except Exception as ce:
-                print(f"Warning: cgroup set-user for {username}: {ce}")
-            if req.disk_mb is not None:
+        if target["role"] != "admin":
+            linux_u = target["linux_user"] or target["username"]
+            sync_os_account(linux_u, target["role"], allow_ssh=0)
+            if res_changed:
                 try:
-                    await run_gatekeeper("user", "set-quota", username, str(new_disk))
-                except Exception as qe:
-                    print(f"Warning: user set-quota for {username}: {qe}")
-            try:
-                dom_cur = await db.execute("SELECT domain_name FROM domains WHERE user_id = ?", (target_id,))
-                for d in await dom_cur.fetchall():
-                    clean_d = domain_to_linux_user(d["domain_name"])
-                    if clean_d and clean_d != username:
-                        await run_gatekeeper("cgroup", "attach-child", username, clean_d)
-                await run_gatekeeper("cgroup", "sync", username)
-            except Exception:
-                pass
+                    if target["role"] == "reseller":
+                        await run_gatekeeper("cgroup", "set-reseller", str(target_id), str(new_cpu), str(new_mem), str(new_io), str(new_pids))
+                    else:
+                        reseller_cg_id = str(target["reseller_id"] or 0)
+                        await run_gatekeeper("cgroup", "set-user", reseller_cg_id, linux_u, str(new_cpu), str(new_mem), str(new_io), str(new_pids))
+                except Exception as ce:
+                    print(f"Warning: cgroup set for {linux_u}: {ce}")
+                if req.disk_mb is not None:
+                    try:
+                        await run_gatekeeper("user", "set-quota", linux_u, str(new_disk))
+                    except Exception as qe:
+                        print(f"Warning: user set-quota for {linux_u}: {qe}")
+                try:
+                    dom_cur = await db.execute("SELECT domain_name, linux_user FROM domains WHERE user_id = ?", (target_id,))
+                    for d in await dom_cur.fetchall():
+                        clean_d = d["linux_user"] or domain_to_linux_user(d["domain_name"])
+                        if clean_d and clean_d != linux_u:
+                            await run_gatekeeper("cgroup", "attach-child", linux_u, clean_d)
+                    await run_gatekeeper("cgroup", "sync", linux_u)
+                except Exception:
+                    pass
 
         return {"status": "ok", "message": f"Đã cập nhật User '{target['username']}' thành công!"}
     finally:

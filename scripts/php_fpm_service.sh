@@ -104,9 +104,12 @@ case "$ACTION" in
             FPM_BIN=$(resolve_fpm_bin "$PHP_VER")
         fi
 
-        # Đảm bảo user và group tồn tại
+        # Đảm bảo user và group tồn tại (mặc định nologin cho tài khoản hosting/app)
         if ! id "$USERNAME" &>/dev/null; then
-            useradd -m -s /bin/bash "$USERNAME" 2>/dev/null || true
+            NL_SH="/usr/sbin/nologin"
+            [ -x "$NL_SH" ] || NL_SH="/sbin/nologin"
+            [ -x "$NL_SH" ] || NL_SH="/bin/false"
+            useradd -m -s "$NL_SH" "$USERNAME" 2>/dev/null || true
         fi
         FPM_GRP="$USERNAME"
         if ! getent group "$USERNAME" &>/dev/null; then
@@ -263,6 +266,44 @@ EOF
         rm -f "$PHP_CONF_DIR/pool.d/${USERNAME}.conf" 2>/dev/null || true
 
         # 3. Đảm bảo Systemd Template Service tồn tại: /etc/systemd/system/presspanel-php${PHP_VER}-fpm@.service
+        EFF_FPM_CAGE_MODE="${CAGE_RUNTIME_MODE:-strict}"
+        if [ -f "/opt/presspanel/data/panel.db" ] && command -v python3 &>/dev/null; then
+            DB_FPM_CAGE=$(python3 - "/opt/presspanel/data/panel.db" <<'PYEOF' 2>/dev/null || true
+import sqlite3, sys
+try:
+    c = sqlite3.connect(sys.argv[1])
+    r = c.execute("SELECT value FROM system_settings WHERE key='cage_runtime_mode' LIMIT 1").fetchone()
+    if not r:
+        r = c.execute("SELECT value FROM settings WHERE key='cage_runtime_mode' LIMIT 1").fetchone()
+    if r and r[0] in ('strict', 'compat'):
+        print(r[0])
+except Exception:
+    pass
+PYEOF
+)
+            [ -n "$DB_FPM_CAGE" ] && EFF_FPM_CAGE_MODE="$DB_FPM_CAGE"
+        fi
+        if [ "$EFF_FPM_CAGE_MODE" = "strict" ]; then
+            CAGE_SYSTEMD_BLOCK="# Bước B: Cách ly PHP-FPM vào CageFS bằng Systemd Mount Namespace
+ProtectSystem=strict
+ProtectHome=tmpfs
+BindPaths=-/home/%i
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+TemporaryFileSystem=/var/log:mode=755
+ReadWritePaths=/run/php -/home/%i
+InaccessiblePaths=-/root -/boot -/opt/presspanel -/opt/wpc -/etc/nginx -/usr/local/lsws/conf -/swapfile -/sys/class/dmi -/sys/firmware"
+        else
+            CAGE_SYSTEMD_BLOCK="# Compat mode: bỏ qua mount namespace/filesystem hardening để tương thích VPS cũ"
+        fi
         ACTUAL_BIN="${FPM_BIN:-/usr/sbin/php-fpm${PHP_VER}}"
         TEMPLATE_FILE="/etc/systemd/system/presspanel-php${PHP_VER}-fpm@.service"
         TEMPLATE_TMP="${TEMPLATE_FILE}.tmp.$$"
@@ -285,23 +326,7 @@ Restart=always
 RestartSec=3
 TimeoutSec=15
 Slice=presspanel-user-%i.slice
-# Bước B: Cách ly PHP-FPM vào CageFS bằng Systemd Mount Namespace
-ProtectSystem=strict
-ProtectHome=tmpfs
-BindPaths=-/home/%i
-PrivateTmp=yes
-PrivateDevices=yes
-ProtectKernelTunables=yes
-ProtectKernelModules=yes
-ProtectControlGroups=yes
-ProtectKernelLogs=yes
-ProtectClock=yes
-ProtectHostname=yes
-RestrictSUIDSGID=yes
-LockPersonality=yes
-TemporaryFileSystem=/var/log:mode=755
-ReadWritePaths=/run/php -/home/%i
-InaccessiblePaths=-/root -/boot -/opt/presspanel -/opt/wpc -/etc/nginx -/usr/local/lsws/conf -/swapfile -/sys/class/dmi -/sys/firmware
+${CAGE_SYSTEMD_BLOCK}
 
 [Install]
 WantedBy=multi-user.target

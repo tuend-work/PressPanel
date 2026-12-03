@@ -26,6 +26,8 @@ CREATE TABLE IF NOT EXISTS packages (
     max_domains INTEGER NOT NULL DEFAULT 10,
     max_databases INTEGER NOT NULL DEFAULT 10,
     max_sub_users INTEGER DEFAULT 0,
+    max_users INTEGER DEFAULT 0,
+    allow_overselling INTEGER NOT NULL DEFAULT 1,
     allow_ssh INTEGER NOT NULL DEFAULT 1,
     plan_type TEXT NOT NULL DEFAULT 'user',
     max_php_sites INTEGER NOT NULL DEFAULT 10,
@@ -46,12 +48,19 @@ CREATE TABLE IF NOT EXISTS packages (
 CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     parent_id INTEGER DEFAULT NULL,
+    reseller_id INTEGER DEFAULT NULL,
+    linux_user TEXT DEFAULT NULL,
+    slice_name TEXT DEFAULT NULL,
+    direct_login_enabled INTEGER NOT NULL DEFAULT 1,
+    allow_ssh INTEGER DEFAULT NULL,
+    allow_overselling INTEGER DEFAULT NULL,
+    max_users INTEGER DEFAULT NULL,
     username TEXT UNIQUE NOT NULL,
     password_hash TEXT NOT NULL,
     full_name TEXT DEFAULT '',
     phone TEXT DEFAULT '',
     email TEXT UNIQUE NOT NULL,
-    role TEXT NOT NULL CHECK(role IN ('admin', 'user', 'application', 'reseller')),
+    role TEXT NOT NULL CHECK(role IN ('admin', 'reseller', 'user', 'application')),
     system_uid INTEGER UNIQUE,
     package_id INTEGER NOT NULL,
     cpu_pct INTEGER NOT NULL,
@@ -71,6 +80,9 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS domains (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,
+    reseller_id INTEGER DEFAULT NULL,
+    app_user_id INTEGER DEFAULT NULL,
+    linux_user TEXT DEFAULT NULL,
     domain_name TEXT UNIQUE NOT NULL,
     document_root TEXT NOT NULL,
     webserver TEXT NOT NULL CHECK(webserver IN ('ols', 'nginx')),
@@ -308,6 +320,7 @@ async def init_database():
             await db.execute("INSERT OR IGNORE INTO system_settings (key, value) VALUES ('mysql_controller_enabled', 'true')")
             await db.execute("INSERT OR IGNORE INTO system_settings (key, value) VALUES ('mysql_controller_auto_snipe', 'true')")
             await db.execute("INSERT OR IGNORE INTO system_settings (key, value) VALUES ('mysql_controller_circuit_breaker', 'true')")
+            await db.execute("INSERT OR IGNORE INTO system_settings (key, value) VALUES ('cage_runtime_mode', 'strict')")
             await db.commit()
         except Exception:
             pass
@@ -424,11 +437,8 @@ async def init_database():
             await db.execute("UPDATE packages SET max_domains = 1 WHERE plan_type = 'website'")
         except Exception:
             pass
-        try:
-            # Chuẩn hoá các tài khoản Hosting User (reseller cũ) thành role 'user' (3 cấp: admin, user, application)
-            await db.execute("UPDATE users SET role = 'user' WHERE role = 'reseller' AND username != 'admin'")
-        except Exception:
-            pass
+        # 4-Tier Hierarchy Migration (admin -> reseller -> user -> application)
+        await migrate_4tier_hierarchy(db)
         try:
             await db.execute("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1")
         except Exception:
@@ -500,6 +510,19 @@ async def init_database():
                 INSERT INTO packages (id, owner_id, name, package_type, cpu_pct, mem_mb, disk_mb, io_weight, pids_max, max_domains, max_databases, allow_ssh)
                 VALUES (1, 0, 'Admin Unlimited Plan', 'reseller', 400, 8192, 102400, 100, 500, 100, 100, 1)
             """)
+
+        # Gói 201 & 202: Default Reseller Plans
+        reseller_default_plans = [
+            (201, 'Reseller Starter', 200, 2048, 20480, 120, 200, 25, 25, 0, 10, 1),
+            (202, 'Reseller Pro', 400, 4096, 51200, 150, 400, 100, 100, 0, 50, 1),
+        ]
+        for rpid, rpname, rpcpu, rpmem, rpdisk, rpio, rppids, rpdoms, rpdbs, rpssh, rpmaxu, rpover in reseller_default_plans:
+            r_cur = await db.execute("SELECT id FROM packages WHERE id = ?", (rpid,))
+            if not await r_cur.fetchone():
+                await db.execute("""
+                    INSERT INTO packages (id, owner_id, name, package_type, plan_type, cpu_pct, mem_mb, disk_mb, io_weight, pids_max, max_domains, max_databases, allow_ssh, max_sub_users, max_users, allow_overselling)
+                    VALUES (?, 0, ?, 'reseller', 'reseller', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (rpid, rpname, rpcpu, rpmem, rpdisk, rpio, rppids, rpdoms, rpdbs, rpssh, rpmaxu, rpmaxu, rpover))
 
         # Gói 2: Standard Plan (Mặc định cho Customer)
         cursor = await db.execute("SELECT id FROM packages WHERE id = 2")
@@ -647,6 +670,120 @@ async def init_database():
         pass
     except Exception:
         pass
+
+
+async def migrate_4tier_hierarchy(db):
+    """Idempotent migration to 4-tier hierarchy: admin -> reseller -> user -> application."""
+    from app.services.hierarchy_service import (
+        normalize_role, sanitize_linux_username, build_slice_name, allocate_unique_linux_username
+    )
+    pkg_extra_cols = [
+        ("max_users", "INTEGER NOT NULL DEFAULT 0"),
+        ("allow_overselling", "INTEGER NOT NULL DEFAULT 1"),
+    ]
+    for col_name, col_type in pkg_extra_cols:
+        try:
+            await db.execute(f"ALTER TABLE packages ADD COLUMN {col_name} {col_type}")
+        except Exception:
+            pass
+
+    user_extra_cols = [
+        ("reseller_id", "INTEGER DEFAULT NULL"),
+        ("linux_user", "TEXT DEFAULT NULL"),
+        ("slice_name", "TEXT DEFAULT NULL"),
+        ("direct_login_enabled", "INTEGER NOT NULL DEFAULT 1"),
+        ("allow_ssh", "INTEGER DEFAULT NULL"),
+        ("allow_overselling", "INTEGER DEFAULT NULL"),
+        ("max_users", "INTEGER DEFAULT NULL"),
+    ]
+    for col_name, col_type in user_extra_cols:
+        try:
+            await db.execute(f"ALTER TABLE users ADD COLUMN {col_name} {col_type}")
+        except Exception:
+            pass
+
+    domain_extra_cols = [
+        ("reseller_id", "INTEGER DEFAULT NULL"),
+        ("app_user_id", "INTEGER DEFAULT NULL"),
+        ("linux_user", "TEXT DEFAULT NULL"),
+    ]
+    for col_name, col_type in domain_extra_cols:
+        try:
+            await db.execute(f"ALTER TABLE domains ADD COLUMN {col_name} {col_type}")
+        except Exception:
+            pass
+
+    # Restore legacy reseller users (excluding admin) if their package is reseller type
+    try:
+        await db.execute("""
+            UPDATE users SET role = 'reseller'
+            WHERE role = 'user' AND username != 'admin'
+              AND package_id IN (SELECT id FROM packages WHERE package_type = 'reseller' OR plan_type = 'reseller')
+        """)
+    except Exception:
+        pass
+
+    cur = await db.execute("SELECT id, username, role, parent_id, reseller_id, linux_user, slice_name FROM users ORDER BY id ASC")
+    users = [dict(r) for r in await cur.fetchall()]
+    user_map = {int(u["id"]): u for u in users}
+    taken_linux = {str(u["linux_user"]).lower() for u in users if u.get("linux_user")}
+
+    for u in users:
+        uid = int(u["id"])
+        role = normalize_role(u.get("role"))
+        pid = u.get("parent_id")
+        rid = u.get("reseller_id")
+        if role == "admin":
+            rid = None
+        elif role == "reseller":
+            rid = uid
+        elif role == "user":
+            if pid and int(pid) in user_map and normalize_role(user_map[int(pid)].get("role")) == "reseller":
+                rid = int(pid)
+            elif rid and int(rid) in user_map and normalize_role(user_map[int(rid)].get("role")) == "reseller":
+                rid = int(rid)
+            else:
+                rid = None
+        elif role == "application":
+            if pid and int(pid) in user_map:
+                parent_u = user_map[int(pid)]
+                if normalize_role(parent_u.get("role")) == "reseller":
+                    rid = int(pid)
+                else:
+                    rid = parent_u.get("reseller_id")
+
+        luser = u.get("linux_user")
+        if role == "admin":
+            luser = "root"
+        elif not luser:
+            luser = allocate_unique_linux_username(u.get("username") or f"u{uid}", taken_linux)
+            taken_linux.add(luser.lower())
+
+        slice_n = build_slice_name(role, uid, parent_id=pid, reseller_id=rid)
+        await db.execute(
+            "UPDATE users SET role = ?, reseller_id = ?, linux_user = ?, slice_name = ? WHERE id = ?",
+            (role, rid, luser, slice_n, uid),
+        )
+        user_map[uid].update({"role": role, "reseller_id": rid, "linux_user": luser, "slice_name": slice_n})
+
+    # Backfill domain owner reseller_id & linux_user
+    d_cur = await db.execute("SELECT id, user_id, reseller_id, app_user_id, linux_user, domain_name FROM domains ORDER BY id ASC")
+    domains = [dict(r) for r in await d_cur.fetchall()]
+    for d in domains:
+        owner = user_map.get(int(d["user_id"] or 0))
+        d_rid = d.get("reseller_id")
+        if owner:
+            if normalize_role(owner.get("role")) == "reseller":
+                d_rid = int(owner["id"])
+            elif owner.get("reseller_id"):
+                d_rid = int(owner["reseller_id"])
+            d_luser = d.get("linux_user") or sanitize_linux_username(owner.get("linux_user") or owner.get("username") or d["domain_name"])
+        else:
+            d_luser = d.get("linux_user") or sanitize_linux_username(d["domain_name"])
+        await db.execute(
+            "UPDATE domains SET reseller_id = ?, linux_user = ? WHERE id = ?",
+            (d_rid, d_luser, int(d["id"])),
+        )
 
 
 async def auto_fix_ols_vhosts(db):

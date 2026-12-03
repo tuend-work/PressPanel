@@ -510,12 +510,15 @@ for user_home in /home/*; do
         find "$user_home/public_html" -type f -exec chmod 644 {} + 2>/dev/null || true
     fi
 
-    # 4. Khóa quyền Linux SSH cho Hosting User thuần túy (bỏ qua tài khoản hệ thống / admin / wheel / sudo)
+    # 4. Khóa quyền Linux SSH cho Hosting User & Reseller (Option B: chỉ root và caged application được phép SSH khi bật)
     if [ "$u_name" = "root" ] || [ "$u_name" = "almalinux" ] || [ "$u_name" = "ubuntu" ] || [ "$u_name" = "rocky" ] || [ "$u_name" = "centos" ]; then
         continue
     fi
     if id -nG "$u_name" 2>/dev/null | grep -qE '\b(wheel|sudo)\b'; then
         usermod -aG procview "$u_name" 2>/dev/null || true
+        continue
+    fi
+    if [[ "$u_name" == app_* ]]; then
         continue
     fi
     NOLOGIN_SHELL="/usr/sbin/nologin"

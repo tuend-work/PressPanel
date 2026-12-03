@@ -5,6 +5,7 @@ from pydantic import BaseModel
 from app.core.security import verify_password, create_access_token
 from app.db.session import get_db_connection
 from app.api.deps import get_current_user
+from app.services.hierarchy_service import normalize_role, check_ancestors_active
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -52,10 +53,14 @@ async def login(req: LoginRequest, request: Request):
     db = await get_db_connection()
     try:
         cursor = await db.execute(
-            "SELECT id, username, password_hash, role, parent_id, status, COALESCE(token_version, 1) as token_version FROM users WHERE username = ?",
+            """SELECT id, username, password_hash, role, parent_id, reseller_id, status,
+                      COALESCE(direct_login_enabled, 1) as direct_login_enabled,
+                      COALESCE(token_version, 1) as token_version
+               FROM users WHERE username = ?""",
             (req.username.strip(),)
         )
         user = await cursor.fetchone()
+        anc_ok, anc_err = await check_ancestors_active(db, dict(user)) if user else (True, None)
     finally:
         await db.close()
 
@@ -75,13 +80,17 @@ async def login(req: LoginRequest, request: Request):
 
     if user["status"] == "suspended":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Tai khoan dang bi tam khoa")
+    if not anc_ok:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=anc_err or "Tai khoan cha dang bi tam khoa")
+    role = normalize_role(user["role"])
+    if role == "application" and int(user["direct_login_enabled"] if user["direct_login_enabled"] is not None else 0) == 0:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Direct login is disabled for this Web Application account; use Login As from owner or admin"
+        )
 
     # Đăng nhập thành công -> xóa bỏ theo dõi lỗi
     LOGIN_ATTEMPTS.pop(lock_key, None)
-
-    role = user["role"]
-    if role == "reseller":
-        role = "user"
 
     token = create_access_token(
         subject=user["id"],

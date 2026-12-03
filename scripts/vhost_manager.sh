@@ -12,6 +12,7 @@ DOMAIN="${3:-}"
 WEBSERVER="${4:-ols}"
 PHP_VER="${5:-8.2}"
 HOSTING_USER="${6:-$USERNAME}"
+CAGE_RUNTIME_MODE="${7:-}"
 
 if [ -d "/opt/presspanel" ]; then
     PRESSPANEL_DIR="/opt/presspanel"
@@ -40,6 +41,74 @@ ensure_linux_user() {
     if [ -n "$h_user" ] && [ "$h_user" != "$u" ]; then
         getent group "$h_user" &>/dev/null || groupadd "$h_user" 2>/dev/null || true
         usermod -a -G "$h_user" "$u" 2>/dev/null || true
+    fi
+}
+
+resolve_cage_runtime_mode() {
+    local mode="${CAGE_RUNTIME_MODE:-}"
+    if [ -z "$mode" ] && [ -d "$WPC_DIR/conf" ]; then
+        for cfg in "$WPC_DIR/conf/presspanel.conf" "$WPC_DIR/conf/wpc.conf"; do
+            if [ -f "$cfg" ]; then
+                local m_line
+                m_line=$(grep -E '^[[:space:]]*cage_runtime_mode[[:space:]]*=' "$cfg" 2>/dev/null | tail -n 1 | cut -d'=' -f2- | tr -d '[:space:]"\x27')
+                if [ "$m_line" = "strict" ] || [ "$m_line" = "compat" ]; then
+                    mode="$m_line"
+                    break
+                fi
+            fi
+        done
+    fi
+    if [ -z "$mode" ] && [ -f "$WPC_DIR/data/panel.db" ] && command -v python3 &>/dev/null; then
+        mode=$(python3 - "$WPC_DIR/data/panel.db" <<'PYEOF' 2>/dev/null || true
+import sqlite3, sys
+try:
+    c = sqlite3.connect(sys.argv[1])
+    r = c.execute("SELECT value FROM system_settings WHERE key='cage_runtime_mode' LIMIT 1").fetchone()
+    if not r:
+        r = c.execute("SELECT value FROM settings WHERE key='cage_runtime_mode' LIMIT 1").fetchone()
+    if r and r[0] in ('strict', 'compat'):
+        print(r[0])
+except Exception:
+    pass
+PYEOF
+)
+    fi
+    [ -z "$mode" ] && mode="strict"
+    if [ "$mode" = "strict" ]; then
+        local has_bwrap=0 has_ns=0
+        command -v bwrap &>/dev/null && has_bwrap=1
+        if [ -r /proc/self/ns/mnt ] && [ -e /proc/sys/user/max_user_namespaces ]; then
+            local max_ns
+            max_ns=$(cat /proc/sys/user/max_user_namespaces 2>/dev/null || echo 0)
+            if [ "${max_ns:-0}" -gt 0 ] 2>/dev/null; then
+                if [ "$(id -u)" -eq 0 ] && command -v unshare &>/dev/null; then
+                    unshare --mount true 2>/dev/null && has_ns=1
+                else
+                    has_ns=1
+                fi
+            fi
+        fi
+        if [ "$has_bwrap" -eq 0 ] && [ "$has_ns" -eq 0 ]; then
+            echo "compat"
+            return
+        fi
+    fi
+    echo "$mode"
+}
+
+apply_acl_or_group_access() {
+    local path="$1"
+    local u="$2"
+    local h_user="${3:-$u}"
+    local mode="${4:-compat}"
+    [ -e "$path" ] || return 0
+    if [ "$mode" = "strict" ] && command -v setfacl &>/dev/null; then
+        for svc_u in presspanel wpc nobody www-data; do
+            id "$svc_u" &>/dev/null && setfacl -m "u:${svc_u}:rx" "$path" 2>/dev/null || true
+        done
+        if [ -n "$h_user" ] && [ "$h_user" != "$u" ]; then
+            setfacl -m "u:${h_user}:rwx" "$path" 2>/dev/null || true
+        fi
     fi
 }
 
@@ -331,7 +400,8 @@ EOF_OLS_HTTPS
 # 2. Xử lý các hành động
 case "$ACTION" in
     add)
-        echo "[+] Tao vhost cho $DOMAIN ($WEBSERVER, PHP $PHP_VER) cua user $USERNAME (Hosting Owner: $HOSTING_USER)..."
+        EFF_CAGE_MODE=$(resolve_cage_runtime_mode)
+        echo "[+] Tao vhost cho $DOMAIN ($WEBSERVER, PHP $PHP_VER, cage=$EFF_CAGE_MODE) cua user $USERNAME (Hosting Owner: $HOSTING_USER)..."
         ensure_firewall_ports
         ensure_linux_user "$USERNAME" "$HOSTING_USER"
 
@@ -404,15 +474,26 @@ case "$ACTION" in
         [ -d "$DOMAIN_DIR/ssl" ] && chmod 700 "$DOMAIN_DIR/ssl" 2>/dev/null || true
         [ -d "$DOMAIN_DIR/backups" ] && chmod 700 "$DOMAIN_DIR/backups" 2>/dev/null || true
 
-        # 3.1 Khóa bảo vệ nghiêm ngặt file cấu hình nhạy cảm wp-config.php (0640)
+        # 3.1 Khóa bảo vệ nghiêm ngặt file cấu hình nhạy cảm wp-config.php
         for wp_cfg in "$DOC_ROOT/wp-config.php" "/home/$USERNAME/domains/$DOMAIN/wp-config.php"; do
             if [ -f "$wp_cfg" ]; then
-                chmod 640 "$wp_cfg" 2>/dev/null || true
-                if id "$USERNAME" &>/dev/null; then
-                    chown "$USERNAME:$USERNAME" "$wp_cfg" 2>/dev/null || true
+                if [ "$EFF_CAGE_MODE" = "strict" ]; then
+                    chmod 600 "$wp_cfg" 2>/dev/null || true
+                    if id "$USERNAME" &>/dev/null; then
+                        chown "$USERNAME:$target_grp" "$wp_cfg" 2>/dev/null || true
+                    fi
+                    apply_acl_or_group_access "$wp_cfg" "$USERNAME" "$HOSTING_USER" "$EFF_CAGE_MODE"
+                else
+                    chmod 640 "$wp_cfg" 2>/dev/null || true
+                    if id "$USERNAME" &>/dev/null; then
+                        chown "$USERNAME:$target_grp" "$wp_cfg" 2>/dev/null || true
+                    fi
                 fi
             fi
         done
+        apply_acl_or_group_access "/home/$USERNAME" "$USERNAME" "$HOSTING_USER" "$EFF_CAGE_MODE"
+        apply_acl_or_group_access "$DOMAIN_DIR" "$USERNAME" "$HOSTING_USER" "$EFF_CAGE_MODE"
+        apply_acl_or_group_access "$DOC_ROOT" "$USERNAME" "$HOSTING_USER" "$EFF_CAGE_MODE"
 
         # 3.2 Khóa chống thực thi PHP webshell trong thư mục Uploads
         if [ -d "$DOC_ROOT/wp-content/uploads" ] && [ ! -f "$DOC_ROOT/wp-content/uploads/.htaccess" ]; then
@@ -500,6 +581,10 @@ EOF
 
                     # Khai báo virtualhost block trong httpd_config.conf nếu chưa có
                     if ! grep -q "virtualhost $DOMAIN" "$OLS_MAIN_CONF"; then
+                        local bw_line=""
+                        if [ "$EFF_CAGE_MODE" = "strict" ] && command -v bwrap &>/dev/null; then
+                            bw_line="  bubblewrap              2"
+                        fi
                         cat <<EOF >> "$OLS_MAIN_CONF"
 
 virtualhost $DOMAIN {
@@ -509,6 +594,7 @@ virtualhost $DOMAIN {
   enableScript            1
   restrained              0
   setUIDMode              2
+${bw_line}
 }
 EOF
                     else
@@ -971,9 +1057,15 @@ EOF_RW
                 # Áp dụng cấu hình PHP chuyên sâu (Native LSPHP hoặc Bridge FastCGI nếu thiếu gói như PHP 5.6)
                 setup_ols_vhost_php "$DOMAIN" "$USERNAME" "$PHP_VER" "$HOSTING_USER" "$VH_CONF"
 
-                # Đảm bảo restrained 0 trong httpd_config.conf cho vhost này
+                # Đảm bảo restrained 0 và bubblewrap/setUIDMode trong httpd_config.conf cho vhost này
                 if [ -f "/usr/local/lsws/conf/httpd_config.conf" ]; then
+                    EFF_CAGE_MODE=$(resolve_cage_runtime_mode)
                     sed -i "/virtualhost[[:space:]]\+$DOMAIN[[:space:]]*{/,/^[[:space:]]*}/ s/restrained[[:space:]]\+1/restrained              0/" /usr/local/lsws/conf/httpd_config.conf 2>/dev/null || true
+                    if [ "$EFF_CAGE_MODE" = "strict" ] && command -v bwrap &>/dev/null; then
+                        if ! awk -v d="$DOMAIN" '/virtualhost[[:space:]]+/{in_vh=($2==d)} in_vh && /bubblewrap/{found=1} in_vh && /}/{if(!found) exit 1; in_vh=0}' /usr/local/lsws/conf/httpd_config.conf 2>/dev/null; then
+                            sed -i "/virtualhost[[:space:]]\+$DOMAIN[[:space:]]*{/,/^[[:space:]]*}/ s/setUIDMode[[:space:]]\+2/setUIDMode              2\n  bubblewrap              2/" /usr/local/lsws/conf/httpd_config.conf 2>/dev/null || true
+                        fi
+                    fi
                 fi
 
                 # Khởi động lại OLS để nhận cấu hình tức thì

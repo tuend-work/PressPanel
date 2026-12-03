@@ -31,11 +31,31 @@
                                 </div>
                                 <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
                                     <label class="font-semibold text-slate-200">Cấp Độ Gói</label>
-                                    <select v-model="activePlanForm.plan_type" :disabled="planEditorMode === 'edit' || isHostingUser"
-                                        class="w-full max-w-sm px-3 py-1.5 rounded bg-slate-900 border border-slate-700 text-white disabled:opacity-60">
-                                        <option value="user" v-if="!isHostingUser">User Package (Cấp cho Hosting User)</option>
-                                        <option value="website">Website Plan (Cấp cho từng Website)</option>
-                                    </select>
+                                    <div class="space-y-1.5">
+                                        <select v-model="activePlanForm.plan_type" :disabled="planEditorMode === 'edit' || isHostingUser"
+                                            class="w-full max-w-sm px-3 py-1.5 rounded bg-slate-900 border border-slate-700 text-white disabled:opacity-60">
+                                            <option value="reseller" v-if="!isHostingUser">Reseller Package (Cấp cho Reseller Hosting)</option>
+                                            <option value="user" v-if="!isHostingUser">User Package (Cấp cho Hosting User)</option>
+                                            <option value="website">Website Plan (Cấp cho từng Website)</option>
+                                        </select>
+                                        <p class="text-[11px] text-slate-400">
+                                            Reseller hỗ trợ Overselling mặc định (phân bổ tổng gói con vượt trần gói Reseller nhưng vẫn bị khóa cứng bởi Cgroup v2 &amp; Project Quota thực tế).
+                                        </p>
+                                    </div>
+                                </div>
+                                <div v-if="activePlanForm.plan_type === 'reseller'" class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                                    <label class="font-semibold text-slate-200">Max Hosting Users</label>
+                                    <div class="flex flex-wrap items-center gap-4">
+                                        <label class="inline-flex items-center gap-2 cursor-pointer">
+                                            <input type="radio" name="r_reseller_users" :checked="(activePlanForm.max_users || 0) > 0" @change="(!activePlanForm.max_users) && (activePlanForm.max_users = 20)" class="accent-blue-500">
+                                            <input type="number" v-model.number="activePlanForm.max_users" :disabled="!(activePlanForm.max_users || 0)" min="0" max="10000"
+                                                class="w-44 px-3 py-1.5 rounded bg-slate-900 border border-slate-700 text-white font-mono disabled:opacity-45">
+                                        </label>
+                                        <label class="inline-flex items-center gap-1.5 cursor-pointer text-slate-300">
+                                            <input type="radio" name="r_reseller_users" :checked="!(activePlanForm.max_users || 0)" @change="activePlanForm.max_users = 0" class="accent-blue-500">
+                                            <span>Unlimited</span>
+                                        </label>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -329,8 +349,8 @@
                                 </template>
 
                                 <!-- SSH Access -->
-                                <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
-                                    <label class="font-semibold text-slate-200">Shell / SSH Access (CageFS)</label>
+                                <div v-if="activePlanForm.plan_type === 'website'" class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                                    <label class="font-semibold text-slate-200">Shell / SSH Access (App Cage)</label>
                                     <div class="flex items-center gap-5">
                                         <label class="inline-flex items-center gap-1.5 cursor-pointer text-slate-200">
                                             <input type="radio" name="r_ssh" :checked="!!activePlanForm.allow_ssh" @change="activePlanForm.allow_ssh = true" class="accent-blue-500">
