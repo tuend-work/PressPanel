@@ -477,11 +477,16 @@ for user_home in /home/*; do
     owner_u=$(stat -c '%U' "$user_home" 2>/dev/null || echo "$u_name")
     owner_g=$(stat -c '%G' "$user_home" 2>/dev/null || echo "$u_name")
     
-    # Gán bổ sung quyền group cho user panel wpc, nobody (OLS), www-data (Nginx) để phục vụ website
-    for grp in "$u_name" "$owner_g" "$owner_u"; do
+    # Gán bổ sung quyền group cho user panel, nobody (OLS), www-data (Nginx) chỉ khi chưa thuộc group
+    for grp in $(printf '%s
+%s
+%s
+' "$u_name" "$owner_g" "$owner_u" | sort -u); do
         if getent group "$grp" &>/dev/null; then
             for svc_u in "$PANEL_USER" nobody www-data; do
-                id "$svc_u" &>/dev/null && usermod -a -G "$grp" "$svc_u" 2>/dev/null || true
+                if id "$svc_u" &>/dev/null && ! id -nG "$svc_u" 2>/dev/null | grep -qw "$grp"; then
+                    usermod -a -G "$grp" "$svc_u" >/dev/null 2>&1 || true
+                fi
             done
         fi
     done
@@ -494,17 +499,20 @@ for user_home in /home/*; do
         [ -d "$priv_dir" ] && chmod 700 "$priv_dir" 2>/dev/null || true
     done
 
-    # 3. Phân quyền cây thư mục web: Thư mục 755, File 644
-    # Do cửa /home/$u_name đã là 750 nên user khác không thể xâm phạm, Webserver đọc trơn tru 100%
+    # 3. Phân quyền nhanh thư mục gốc website (không duyệt đệ quy hàng trăm nghìn file WordPress khi update)
     if [ -d "$user_home/domains" ]; then
-        find "$user_home/domains" -type d -exec chmod 755 {} + 2>/dev/null || true
-        find "$user_home/domains" -type f -exec chmod 644 {} + 2>/dev/null || true
-        find "$user_home/domains" -type d \( -name "logs" -o -name "ssl" -o -name "backups" \) -exec chmod 700 {} + 2>/dev/null || true
+        chmod 711 "$user_home/domains" 2>/dev/null || true
+        for dom_d in "$user_home/domains"/*; do
+            [ -d "$dom_d" ] || continue
+            chmod 755 "$dom_d" 2>/dev/null || true
+            [ -d "$dom_d/public_html" ] && chmod 755 "$dom_d/public_html" 2>/dev/null || true
+            for sub_priv in "$dom_d/logs" "$dom_d/ssl" "$dom_d/backups"; do
+                [ -d "$sub_priv" ] && chmod 700 "$sub_priv" 2>/dev/null || true
+            done
+        done
     fi
     if [ -d "$user_home/public_html" ]; then
         chmod 755 "$user_home/public_html" 2>/dev/null || true
-        find "$user_home/public_html" -type d -exec chmod 755 {} + 2>/dev/null || true
-        find "$user_home/public_html" -type f -exec chmod 644 {} + 2>/dev/null || true
     fi
 
     # 4. Khóa quyền Linux SSH cho Hosting User & Reseller (Option B: chỉ root và caged application được phép SSH khi bật)
