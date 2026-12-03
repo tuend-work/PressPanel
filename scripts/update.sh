@@ -310,10 +310,6 @@ fi
 # Tạo symlink tương thích ngược cho wpc.service trỏ sang presspanel.service
 ln -sf /etc/systemd/system/presspanel.service /etc/systemd/system/wpc.service 2>/dev/null || true
 
-systemctl daemon-reload 2>/dev/null || true
-systemctl enable presspanel 2>/dev/null || true
-# Dịch vụ wpc sẽ được khởi động lại ở cuối cùng của script để không kill tiến trình update giữa chừng
-
 # Khởi tạo các Systemd Template Service presspanel-php<ver>-fpm@.service và wpc-php<ver>-fpm@.service cho tất cả các bản PHP
 for pver in 5.6 7.0 7.1 7.2 7.3 7.4 8.0 8.1 8.2 8.3 8.4 8.5; do
     pnum=$(echo "$pver" | tr -d '.')
@@ -363,6 +359,7 @@ EOF_TMP
 systemd-tmpfiles --create /etc/tmpfiles.d/php-fpm.conf 2>/dev/null || true
 mkdir -p /run/php /tmp/lshttpd 2>/dev/null || true
 systemctl daemon-reload 2>/dev/null || true
+systemctl enable presspanel 2>/dev/null || true
 
 # Tự động sửa lỗi 'cannot get uid for user www-data' trong pool config trên RHEL/AlmaLinux/CentOS
 if ! id "www-data" &>/dev/null; then
@@ -397,16 +394,16 @@ if ! systemctl is-active --quiet lshttpd 2>/dev/null && ! systemctl is-active --
         [ -f "$uconf" ] || continue
         UNAME=$(basename "$uconf" .conf)
         PVER=$(echo "$uconf" | cut -d'/' -f4)
-        bash "$INSTALL_DIR/scripts/php_fpm_service.sh" create "$UNAME" "$PVER" "$UNAME" 2>/dev/null || true
+        SKIP_RELOAD=1 bash "$INSTALL_DIR/scripts/php_fpm_service.sh" create "$UNAME" "$PVER" "$UNAME" 2>/dev/null || true
     done
 else
     # Đang chạy OpenLiteSpeed: Dừng và tắt toàn bộ PHP-FPM (user + system) để không tốn RAM
-    systemctl stop "presspanel-php*-fpm@*" 2>/dev/null || true
+    systemctl stop --no-block "presspanel-php*-fpm@*" 2>/dev/null || true
     systemctl disable "presspanel-php*-fpm@*" 2>/dev/null || true
-    systemctl stop "wpc-php*-fpm@*" 2>/dev/null || true
+    systemctl stop --no-block "wpc-php*-fpm@*" 2>/dev/null || true
     systemctl disable "wpc-php*-fpm@*" 2>/dev/null || true
     for php_ver in 5.6 7.0 7.1 7.2 7.3 7.4 8.0 8.1 8.2 8.3 8.4 8.5; do
-        systemctl stop "php${php_ver}-fpm" 2>/dev/null || true
+        systemctl stop --no-block "php${php_ver}-fpm" 2>/dev/null || true
         systemctl disable "php${php_ver}-fpm" 2>/dev/null || true
     done
     pkill -9 -f "php-fpm" 2>/dev/null || true
