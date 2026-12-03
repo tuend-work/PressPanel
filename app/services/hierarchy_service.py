@@ -316,3 +316,24 @@ def remove_os_account(username: str, home_dir: Optional[str] = None, remove_home
         return True
     except Exception:
         return False
+
+
+def resolve_cage_runtime_mode(db_or_mode=None) -> str:
+    mode = str(db_or_mode or "").strip().lower()
+    if mode in ("strict", "compat"):
+        return mode
+    try:
+        import sqlite3
+        from app.core.config import settings
+        if os.path.isfile(settings.DB_PATH):
+            conn = sqlite3.connect(settings.DB_PATH)
+            cur = conn.cursor()
+            cur.execute("SELECT value FROM system_settings WHERE key = 'cage_runtime_mode'")
+            row = cur.fetchone()
+            conn.close()
+            if row and str(row[0]).strip().lower() in ("strict", "compat"):
+                return str(row[0]).strip().lower()
+    except Exception:
+        pass
+    return "strict"
+
