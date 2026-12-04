@@ -5805,10 +5805,25 @@ async def get_domain_ssl(domain_id: int, current_user: dict = Depends(get_curren
         await db.close()
 
     clean_domain = domain["domain_name"]
-    iso_u = domain_to_linux_user(clean_domain)
+    iso_u = (domain["linux_user"] or "").strip() if "linux_user" in domain.keys() else ""
+    if not iso_u:
+        iso_u = domain_to_linux_user(clean_domain)
     cert_path = cert_row["cert_path"] if cert_row and cert_row["cert_path"] else f"/home/{iso_u}/domains/{clean_domain}/ssl/fullchain.pem"
     key_path = cert_row["key_path"] if cert_row and cert_row["key_path"] else f"/home/{iso_u}/domains/{clean_domain}/ssl/privkey.pem"
     parsed = _parse_cert_details(cert_path)
+
+    ws = str(domain["webserver"] or detect_running_webserver()).lower()
+    conf_path = f"/usr/local/lsws/conf/vhosts/{clean_domain}/vhconf.conf" if ws == "ols" else f"/etc/nginx/conf.d/{clean_domain}.conf"
+    vhost_content = read_file_privileged(conf_path)
+    vhost_parsed = parse_vhost_content(vhost_content, ws, clean_domain)
+    ssl_options = {
+        "enableHsts": bool(vhost_parsed.get("enableHsts", False)),
+        "http2Enabled": bool(vhost_parsed.get("http2Enabled", True)),
+        "http3Enabled": bool(vhost_parsed.get("http3Enabled", True)),
+        "enableBr": bool(vhost_parsed.get("enableBr", True)),
+        "enableGzip": bool(vhost_parsed.get("enableGzip", True)),
+        "secHeaders": bool(vhost_parsed.get("secHeaders", True)),
+    }
 
     ssl_enabled = bool(domain["ssl_enabled"])
     provider = cert_row["provider"] if cert_row else ("letsencrypt" if ssl_enabled else "none")
@@ -5843,8 +5858,50 @@ async def get_domain_ssl(domain_id: int, current_user: dict = Depends(get_curren
         "cert_path": cert_path,
         "key_path": key_path,
         "auto_renew": bool(cert_row["auto_renew"]) if cert_row else True,
-        "details": parsed
+        "details": parsed,
+        "ssl_options": ssl_options
     }
+
+
+class SslOptionsUpdateRequest(BaseModel):
+    enableHsts: Optional[bool] = None
+    http2Enabled: Optional[bool] = None
+    http3Enabled: Optional[bool] = None
+    enableBr: Optional[bool] = None
+    enableGzip: Optional[bool] = None
+    secHeaders: Optional[bool] = None
+
+
+@router.post("/{domain_id}/ssl/options")
+async def update_domain_ssl_options(
+    domain_id: int,
+    req: SslOptionsUpdateRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    """Cập nhật nhanh các tùy chọn SSL/HTTP (HSTS, HTTP/2, HTTP/3, Brotli, Gzip, Security Headers)."""
+    db = await get_db_connection()
+    try:
+        cur = await db.execute(
+            "SELECT d.*, u.parent_id FROM domains d JOIN users u ON d.user_id = u.id WHERE d.id = ?",
+            (domain_id,),
+        )
+        domain = await cur.fetchone()
+        if not domain:
+            raise HTTPException(status_code=404, detail="Không tìm thấy website")
+        _check_domain_access(domain, current_user)
+    finally:
+        await db.close()
+
+    vhost_req = VHostSettingsUpdateRequest(
+        enableHsts=req.enableHsts,
+        http2Enabled=req.http2Enabled,
+        http3Enabled=req.http3Enabled,
+        enableBr=req.enableBr,
+        enableGzip=req.enableGzip,
+        secHeaders=req.secHeaders,
+    )
+    proxy_user = {**current_user, "role": "admin"}
+    return await save_domain_vhost_settings(domain_id, vhost_req, proxy_user)
 
 
 @router.post("/{domain_id}/ssl/install")

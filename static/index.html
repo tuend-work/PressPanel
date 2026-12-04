@@ -5820,6 +5820,15 @@ geo $limit_rate {
                 const sslCertificate = ref('');
                 const sslInfo = ref(null);
                 const installingSSL = ref(false);
+                const savingSslOptions = ref(false);
+                const sslOptionsForm = ref({
+                    enableHsts: false,
+                    http2Enabled: true,
+                    http3Enabled: true,
+                    enableBr: true,
+                    enableGzip: true,
+                    secHeaders: true
+                });
 
                 const openSslModal = async (domain) => {
                     selectedSslDomain.value = domain;
@@ -5829,6 +5838,7 @@ geo $limit_rate {
                     sslPrivateKey.value = '';
                     sslCertificate.value = '';
                     sslInfo.value = null;
+                    sslOptionsForm.value = { enableHsts: false, http2Enabled: true, http3Enabled: true, enableBr: true, enableGzip: true, secHeaders: true };
                     showSslModal.value = true;
                     try {
                         const res = await fetch(`/api/v1/domains/${domain.id}/ssl`, {
@@ -5839,9 +5849,44 @@ geo $limit_rate {
                             if (sslInfo.value && selectedSslDomain.value) {
                                 selectedSslDomain.value.ssl_enabled = sslInfo.value.ssl_enabled;
                             }
+                            if (sslInfo.value?.ssl_options) {
+                                sslOptionsForm.value = {
+                                    enableHsts: !!sslInfo.value.ssl_options.enableHsts,
+                                    http2Enabled: sslInfo.value.ssl_options.http2Enabled !== false,
+                                    http3Enabled: sslInfo.value.ssl_options.http3Enabled !== false,
+                                    enableBr: sslInfo.value.ssl_options.enableBr !== false,
+                                    enableGzip: sslInfo.value.ssl_options.enableGzip !== false,
+                                    secHeaders: sslInfo.value.ssl_options.secHeaders !== false
+                                };
+                            }
                         }
                     } catch (e) {}
                     refreshLucideIcons();
+                };
+
+                const saveSslOptions = async (domain) => {
+                    if (!domain) return;
+                    savingSslOptions.value = true;
+                    try {
+                        const res = await fetch(`/api/v1/domains/${domain.id}/ssl/options`, {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Authorization': `Bearer ${token.value}`
+                            },
+                            body: JSON.stringify(sslOptionsForm.value)
+                        });
+                        const data = await res.json().catch(() => ({}));
+                        if (res.ok && data.status !== 'error') {
+                            showToast(data.message || 'Đã cập nhật tùy chọn SSL & giao thức!', 'success');
+                        } else {
+                            showAlert(data.detail || data.message || 'Không thể lưu tùy chọn SSL');
+                        }
+                    } catch (e) {
+                        showAlert('Lỗi kết nối: ' + e.message);
+                    } finally {
+                        savingSslOptions.value = false;
+                    }
                 };
 
                 const installSSL = async (domain) => {
@@ -15485,7 +15530,7 @@ if ($host ~* ^www\\.(.*)$) {
                     showDomainChangePlanModal, selectedDomainForPlan, targetDomainPlanId, changingDomainPlan, selectedDomainPlanPreview, openChangeDomainPlanModal, confirmChangeDomainPlan,
                     domainSearchQuery, domainCategoryFilter, filteredDomains,
                     showComingSoon, comingSoonFeature, showComingSoonModal,
-                    handleWPSSO, installSSL, showSslModal, selectedSslDomain, sslTab, sslVerifyMethod, sslForm, sslPrivateKey, sslCertificate, sslInfo, installingSSL, openSslModal, handleInstallLetsEncrypt, handleInstallZeroSSL, handleSaveManualSSL, handleRenewSSL, handleDisableSSL, handleWPClone, handleWPSecure, openFileManager,
+                    handleWPSSO, installSSL, showSslModal, selectedSslDomain, sslTab, sslVerifyMethod, sslForm, sslPrivateKey, sslCertificate, sslInfo, installingSSL, sslOptionsForm, savingSslOptions, saveSslOptions, openSslModal, handleInstallLetsEncrypt, handleInstallZeroSSL, handleSaveManualSSL, handleRenewSSL, handleDisableSSL, handleWPClone, handleWPSecure, openFileManager,
                     fetchSystemStatus, restartPanel, refreshLucideIcons,
                     filesList, fileCurrentPath, fileAbsolutePath, fileTargetUser, loadingFiles, uploadingFiles, isDraggingFiles, pathParts,
                     selectedFileNames, isAllFilesSelected, toggleSelectAllFiles,
