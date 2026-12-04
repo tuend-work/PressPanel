@@ -308,7 +308,7 @@
                                     </button>
 
                                     <!-- Customers (Admin & Reseller) -->
-                                    <button v-if="currentUser.role === 'admin' || currentUser.role === 'reseller'" @click="currentTab = 'customers'; customersSubTab = 'users'; fetchCustomers();"
+                                    <button v-if="(currentUser.role === 'admin' || currentUser.role === 'reseller') && !isWebUser" @click="currentTab = 'customers'; customersSubTab = 'users'; fetchCustomers();"
                                         :class="currentTab === 'customers' ? navClass('customers') : 'w-full flex items-center justify-between px-3.5 py-2 rounded-xl font-medium text-slate-400 hover:text-white hover:bg-[#142338] transition'">
                                         <div class="flex items-center space-x-3">
                                             <i data-lucide="users" class="w-4 h-4 text-slate-400 group-hover:text-slate-200 transition-colors"></i>
@@ -724,17 +724,27 @@
                 try {
                     const saved = localStorage.getItem('wpc_user');
                     if (saved) {
-                        initialUser = JSON.parse(saved);
-                        if (initialUser && initialUser.username !== 'admin' && initialUser.role === 'user') {
-                            if (initialUser.web_domain_id || initialUser.domain_name) {
-                                // Website User chuẩn (quản lý 1 web)
-                            } else {
-                                // Hosting User tạo trước đó
-                                initialUser.role = 'reseller';
-                                localStorage.setItem('wpc_user', JSON.stringify(initialUser));
+                        initialUser = JSON.parse(saved) || { username: 'admin', role: 'admin' };
+                    }
+                } catch(e) {}
+                if (token.value) {
+                    try {
+                        const parts = String(token.value).split('.');
+                        if (parts.length >= 2) {
+                            const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+                            const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+                            const payload = JSON.parse(atob(padded));
+                            if (payload && payload.role && !payload.web_domain_id) {
+                                initialUser.role = payload.role;
+                                delete initialUser.web_domain_id;
+                                delete initialUser.domain_name;
+                                delete initialUser.document_root;
+                                try {
+                                    localStorage.setItem('wpc_user', JSON.stringify(initialUser));
+                                } catch(e) {}
                             }
                         }
-                    }
+                    } catch(e) {}
                 } catch(e) {}
                 const currentUser = ref(initialUser);
 
@@ -759,6 +769,9 @@
                     }
                     if (chosen === 'resellers' && currentUser.value?.role !== 'admin') {
                         chosen = 'dashboard';
+                    }
+                    if (['customers', 'user_create', 'user_editor'].includes(chosen) && currentUser.value?.role !== 'admin' && currentUser.value?.role !== 'reseller') {
+                        chosen = isWebUser.value ? 'domains' : 'dashboard';
                     }
                     if (currentUser.value?.role !== 'admin' && !isHostingUser.value && chosen === 'service_plans') {
                         chosen = 'domains';
@@ -3535,6 +3548,8 @@ geo $limit_rate {
                             fetchDomains();
                             if (data.role === 'admin' || data.role === 'reseller') {
                                 fetchCustomers();
+                            }
+                            if (data.role !== 'application') {
                                 fetchServicePlans();
                             }
                             fetchSystemStatus();
@@ -3573,6 +3588,8 @@ geo $limit_rate {
                     fetchSystemStatus();
                     if (currentUser.value?.role === 'admin' || currentUser.value?.role === 'reseller') {
                         fetchCustomers();
+                    }
+                    if (!isWebUser.value) {
                         fetchServicePlans();
                     }
                     if (currentUser.value?.role === 'admin') {
@@ -4947,12 +4964,19 @@ geo $limit_rate {
                                 phone: data.phone || ''
                             };
                             if (!isWebUser.value) {
+                                if (data.role && !data.is_web_user) {
+                                    currentUser.value.role = data.role;
+                                }
                                 currentUser.value.full_name = data.full_name || '';
                                 currentUser.value.phone = data.phone || '';
                                 currentUser.value.email = data.email || '';
                                 try {
                                     localStorage.setItem('wpc_user', JSON.stringify(currentUser.value));
                                 } catch(e) {}
+                                if (currentUser.value.role !== 'admin' && currentUser.value.role !== 'reseller' && ['customers', 'resellers', 'user_create', 'user_editor'].includes(currentTab.value)) {
+                                    currentTab.value = 'dashboard';
+                                }
+                            }
                             } else {
                                 if (data.full_name) currentUser.value.full_name = data.full_name;
                             }
@@ -12810,14 +12834,12 @@ if ($host ~* ^www\\.(.*)$) {
                     window.addEventListener('hashchange', onHashChange);
                     window.addEventListener('click', closeFileContextMenu);
                     window.addEventListener('keydown', onGlobalKeydown);
-                    const savedUser = localStorage.getItem('wpc_user');
-                    if (savedUser) {
-                        try { currentUser.value = JSON.parse(savedUser); } catch(e){}
-                    }
                     if (token.value) {
                         fetchDomains();
                         if (currentUser.value?.role === 'admin' || currentUser.value?.role === 'reseller') {
                             fetchCustomers();
+                        }
+                        if (!isWebUser.value) {
                             fetchServicePlans();
                         }
                         fetchSystemStatus();

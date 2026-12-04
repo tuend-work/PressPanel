@@ -1,4 +1,4 @@
-                    <div v-if="currentTab === 'customers' || currentTab === 'resellers'" class="space-y-4 max-w-7xl mx-auto">
+                    <div v-if="(currentTab === 'customers' && (currentUser.role === 'admin' || currentUser.role === 'reseller')) || (currentTab === 'resellers' && currentUser.role === 'admin')" class="space-y-4 max-w-7xl mx-auto">
                         <div class="ui-tabs-bar">
                             <!-- Segmented Sub-Tab Switcher -->
                             <div class="ui-tabs-list">

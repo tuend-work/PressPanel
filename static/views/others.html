@@ -4,7 +4,7 @@
         :title="currentTab.replace('_', ' ')"
         description="Mô đun đang hoạt động đồng bộ với hệ thống máy chủ Linux. Bạn có thể chuyển nhanh tới các khu vực quản trị chính bên dưới.">
         <div class="flex flex-wrap items-center justify-center gap-2">
-            <ui-button variant="primary" size="sm" icon="users" @click="currentTab = 'customers'">
+            <ui-button v-if="currentUser.role === 'admin' || currentUser.role === 'reseller'" variant="primary" size="sm" icon="users" @click="currentTab = 'customers'">
                 Quản Lý Hosting Users
             </ui-button>
             <ui-button variant="outline" size="sm" icon="package" @click="currentTab = 'service_plans'">
