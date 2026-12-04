@@ -3,225 +3,148 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Website Tạm Khóa | Account Suspended</title>
+    <title>Website Tạm Khóa — PressPanel</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
     <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
+        :root {
+            --bg-canvas: #0b0f17;
+            --bg-surface: #111827;
+            --bg-surface-subtle: #0f1522;
+            --color-primary: #3b82f6;
+            --color-primary-hover: #2563eb;
+            --color-warning: #f59e0b;
+            --color-warning-soft: rgba(245, 158, 11, 0.14);
+            --text-primary: #f1f5f9;
+            --text-secondary: #cbd5e1;
+            --text-muted: #94a3b8;
+            --border-default: #1f293d;
+            --radius-control: 7px;
         }
+        @media (prefers-color-scheme: light) {
+            :root {
+                --bg-canvas: #f8fafc;
+                --bg-surface: #ffffff;
+                --bg-surface-subtle: #f1f5f9;
+                --color-primary: #2563eb;
+                --color-primary-hover: #1d4ed8;
+                --color-warning: #d97706;
+                --color-warning-soft: rgba(217, 119, 6, 0.1);
+                --text-primary: #0f172a;
+                --text-secondary: #475569;
+                --text-muted: #64748b;
+                --border-default: #e2e8f0;
+            }
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
         body {
-            font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-            background: radial-gradient(circle at 50% 20%, #171d2b 0%, #0b0f17 100%);
-            color: #e2e8f0;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background-color: var(--bg-canvas);
+            color: var(--text-primary);
             min-height: 100vh;
             display: flex;
             align-items: center;
             justify-content: center;
             padding: 24px;
+            line-height: 1.5;
         }
-        .container {
-            max-width: 620px;
+        .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace; }
+        .card {
             width: 100%;
-            background: rgba(18, 24, 38, 0.75);
-            backdrop-filter: blur(16px);
-            border: 1px solid rgba(244, 63, 94, 0.25);
-            border-radius: 28px;
-            padding: 48px 40px;
-            box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.7), 0 0 50px -10px rgba(244, 63, 94, 0.15);
-            text-align: center;
-            position: relative;
-            overflow: hidden;
+            max-width: 620px;
+            background-color: var(--bg-surface);
+            border: 1px solid var(--border-default);
+            border-radius: var(--radius-control);
+            padding: 28px;
+            box-shadow: 0 6px 20px -2px rgba(0, 0, 0, 0.25);
         }
-        .container::before {
-            content: '';
-            position: absolute;
-            top: 0;
-            left: 0;
-            right: 0;
-            height: 3px;
-            background: linear-gradient(90deg, #f43f5e, #fb7185, #fda4af, #f43f5e);
-            background-size: 200% 100%;
-            animation: gradientBorder 4s linear infinite;
-        }
-        @keyframes gradientBorder {
-            0% { background-position: 0% 0%; }
-            100% { background-position: 200% 0%; }
-        }
-        .icon-wrapper {
-            width: 88px;
-            height: 88px;
-            border-radius: 24px;
-            background: linear-gradient(135deg, rgba(244, 63, 94, 0.2), rgba(225, 29, 72, 0.05));
-            border: 1px solid rgba(244, 63, 94, 0.35);
+        .header {
             display: flex;
             align-items: center;
-            justify-content: center;
-            margin: 0 auto 28px auto;
-            box-shadow: 0 10px 25px -5px rgba(244, 63, 94, 0.3);
-        }
-        .icon-wrapper svg {
-            width: 44px;
-            height: 44px;
-            color: #fb7185;
+            justify-content: space-between;
+            gap: 12px;
+            padding-bottom: 16px;
+            margin-bottom: 20px;
+            border-bottom: 1px solid var(--border-default);
         }
         .badge {
             display: inline-flex;
             align-items: center;
             gap: 6px;
-            padding: 6px 14px;
+            padding: 4px 10px;
             border-radius: 9999px;
-            background: rgba(244, 63, 94, 0.12);
-            border: 1px solid rgba(244, 63, 94, 0.3);
-            color: #fb7185;
             font-size: 12px;
             font-weight: 700;
-            letter-spacing: 0.05em;
-            text-transform: uppercase;
+            background-color: var(--color-warning-soft);
+            color: var(--color-warning);
+        }
+        .dot { width: 7px; height: 7px; border-radius: 50%; background-color: currentColor; }
+        h1 { font-size: 20px; font-weight: 700; letter-spacing: -0.015em; margin-bottom: 8px; }
+        p.desc { font-size: 13.5px; color: var(--text-secondary); margin-bottom: 20px; }
+        .notice-box {
+            background-color: var(--bg-surface-subtle);
+            border: 1px solid var(--border-default);
+            border-radius: var(--radius-control);
+            padding: 14px 16px;
             margin-bottom: 20px;
-        }
-        .badge-dot {
-            width: 8px;
-            height: 8px;
-            border-radius: 50%;
-            background-color: #f43f5e;
-            animation: pulseDot 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-        }
-        @keyframes pulseDot {
-            0%, 100% { opacity: 1; transform: scale(1); }
-            50% { opacity: 0.4; transform: scale(0.85); }
-        }
-        h1 {
-            font-size: 28px;
-            font-weight: 800;
-            color: #ffffff;
-            margin-bottom: 14px;
-            letter-spacing: -0.02em;
-            line-height: 1.25;
-        }
-        p.subtitle {
-            font-size: 15px;
-            color: #94a3b8;
-            line-height: 1.6;
-            margin-bottom: 32px;
-        }
-        .notice-card {
-            background: rgba(11, 15, 23, 0.6);
-            border: 1px solid rgba(51, 65, 85, 0.5);
-            border-radius: 18px;
-            padding: 20px;
-            text-align: left;
-            margin-bottom: 32px;
-        }
-        .notice-item {
-            display: flex;
-            align-items: flex-start;
-            gap: 12px;
-            margin-bottom: 12px;
+            display: grid;
+            gap: 10px;
             font-size: 13px;
-            color: #cbd5e1;
-            line-height: 1.5;
+            color: var(--text-secondary);
         }
-        .notice-item:last-child {
-            margin-bottom: 0;
-        }
-        .notice-bullet {
-            color: #fb7185;
-            font-size: 16px;
-            line-height: 1;
-            margin-top: 2px;
-        }
-        .action-group {
-            display: flex;
-            flex-wrap: wrap;
-            justify-content: center;
-            gap: 12px;
-        }
+        .actions { display: flex; flex-wrap: wrap; gap: 10px; }
         .btn {
             display: inline-flex;
             align-items: center;
-            gap: 8px;
-            padding: 12px 24px;
-            border-radius: 14px;
+            justify-content: center;
+            gap: 7px;
+            height: 34px;
+            padding: 0 14px;
+            border-radius: var(--radius-control);
             font-size: 13px;
             font-weight: 600;
             text-decoration: none;
-            transition: all 0.2s ease;
+            border: 1px solid transparent;
             cursor: pointer;
         }
-        .btn-primary {
-            background: #2563eb;
-            color: #ffffff;
-            border: 1px solid rgba(59, 130, 246, 0.4);
-            box-shadow: 0 4px 14px rgba(37, 99, 235, 0.35);
-        }
-        .btn-primary:hover {
-            background: #1d4ed8;
-            transform: translateY(-1px);
-        }
-        .btn-secondary {
-            background: rgba(30, 41, 59, 0.8);
-            color: #e2e8f0;
-            border: 1px solid rgba(71, 85, 105, 0.4);
-        }
-        .btn-secondary:hover {
-            background: rgba(51, 65, 85, 0.8);
-            color: #ffffff;
-        }
+        .btn-primary { background-color: var(--color-primary); color: #ffffff; }
+        .btn-primary:hover { background-color: var(--color-primary-hover); }
+        .btn-secondary { background-color: var(--bg-surface-subtle); color: var(--text-primary); border-color: var(--border-default); }
         .footer {
-            margin-top: 36px;
+            margin-top: 20px;
+            padding-top: 14px;
+            border-top: 1px solid var(--border-default);
+            display: flex;
+            justify-content: space-between;
             font-size: 12px;
-            color: #64748b;
-            border-top: 1px solid rgba(51, 65, 85, 0.3);
-            padding-top: 20px;
+            color: var(--text-muted);
         }
     </style>
 </head>
 <body>
-    <div class="container">
-        <div class="icon-wrapper">
-            <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="6" y="4" width="4" height="16" rx="1.5"></rect>
-                <rect x="14" y="4" width="4" height="16" rx="1.5"></rect>
-            </svg>
-        </div>
-        <div class="badge">
-            <span class="badge-dot"></span>
-            <span>Trạng Thái: Tạm Khóa (Suspended)</span>
+    <main class="card">
+        <div class="header">
+            <span class="badge"><span class="dot"></span>Suspended</span>
+            <span class="mono" style="font-size:12px;color:var(--text-muted);">PressPanel</span>
         </div>
         <h1>Website Tạm Thời Bị Khóa</h1>
-        <p class="subtitle">
-            Website này đang tạm ngừng hoạt động do yêu cầu từ người quản trị hệ thống hosting hoặc tài khoản đã hết hạn dịch vụ.
-        </p>
-
-        <div class="notice-card">
-            <div class="notice-item">
-                <span class="notice-bullet">✦</span>
-                <span><strong>Đối với khách truy cập:</strong> Dịch vụ web tạm thời không khả dụng. Vui lòng quay lại sau ít phút hoặc liên hệ chủ sở hữu website.</span>
-            </div>
-            <div class="notice-item">
-                <span class="notice-bullet">✦</span>
-                <span><strong>Đối với chủ sở hữu website:</strong> Vui lòng đăng nhập vào tài khoản quản trị Control Panel để kiểm tra trạng thái hoặc liên hệ bộ phận hỗ trợ kỹ thuật để mở khóa ngay lập tức.</span>
-            </div>
+        <p class="desc">Website này đang tạm ngừng hoạt động do yêu cầu từ quản trị viên hệ thống hoặc tài khoản dịch vụ đã hết hạn.</p>
+        <div class="notice-box">
+            <div><strong>Khách truy cập:</strong> Dịch vụ web tạm thời chưa khả dụng, vui lòng thử lại sau.</div>
+            <div><strong>Chủ sở hữu:</strong> Kiểm tra trạng thái dịch vụ trong Control Panel hoặc liên hệ hỗ trợ kỹ thuật.</div>
         </div>
-
-        <div class="action-group">
-            <a href="javascript:location.reload()" class="btn btn-primary">
-                <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+        <div class="actions">
+            <a class="btn btn-primary" href="javascript:location.reload()">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
                 <span>Tải Lại Trang</span>
             </a>
-            <a href="mailto:support@wpcloud.vn" class="btn btn-secondary">
-                <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"></path></svg>
-                <span>Liên Hệ Hỗ Trợ</span>
-            </a>
+            <a class="btn btn-secondary" href="mailto:support@presspanel.org">Liên Hệ Hỗ Trợ</a>
         </div>
-
         <div class="footer">
-            Powered by PressPanel &bull; LiteSpeed SAPI Web Accelerator
+            <span>Powered by PressPanel</span>
+            <span class="mono">SERVICE SUSPENDED</span>
         </div>
-    </div>
+    </main>
 </body>
 </html>

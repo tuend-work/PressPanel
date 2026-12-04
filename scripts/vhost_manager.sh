@@ -520,32 +520,15 @@ EOF_UPLOADS
 
         # Tạo file index.html mẫu nếu thư mục đang trống
         if [ ! -f "$DOC_ROOT/index.html" ] && [ ! -f "$DOC_ROOT/index.php" ]; then
-            cat <<EOF > "$DOC_ROOT/index.html"
-<!DOCTYPE html>
-<html lang="vi">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Chào mừng tới $DOMAIN - PressPanel</title>
-    <style>
-        body { font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #f8fafc; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; }
-        .card { background: #1e293b; padding: 2.5rem; border-radius: 1.25rem; border: 1px solid #334155; text-align: center; max-width: 520px; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.5); }
-        h1 { color: #38bdf8; margin: 0.75rem 0; font-size: 1.75rem; }
-        p { color: #94a3b8; font-size: 0.95rem; line-height: 1.6; }
-        .badge { background: #0284c7; color: white; padding: 0.25rem 0.75rem; border-radius: 9999px; font-size: 0.75rem; font-weight: bold; text-transform: uppercase; }
-        code { background: #0f172a; padding: 0.2rem 0.4rem; border-radius: 0.375rem; font-family: monospace; color: #a5f3fc; }
-    </style>
-</head>
-<body>
-    <div class="card">
-        <span class="badge">PressPanel Powered</span>
-        <h1>$DOMAIN</h1>
-        <p>Website đã được khởi tạo thành công trên máy chủ Linux tối ưu WordPress.</p>
-        <p>Tải mã nguồn lên thư mục: <code>/home/$USERNAME/domains/$DOMAIN/public_html</code> (hoặc <code>/home/$USERNAME/public_html</code>) để bắt đầu.</p>
-    </div>
-</body>
-</html>
+            DEF_WEB_TPL="$WPC_DIR/templates/errors/default_web.html"
+            [ -f "$DEF_WEB_TPL" ] || DEF_WEB_TPL="/opt/presspanel/templates/errors/default_web.html"
+            if [ -f "$DEF_WEB_TPL" ]; then
+                sed -e "s/__DOMAIN__/$DOMAIN/g" -e "s/__USERNAME__/$USERNAME/g" "$DEF_WEB_TPL" > "$DOC_ROOT/index.html"
+            else
+                cat <<EOF > "$DOC_ROOT/index.html"
+<!DOCTYPE html><html lang="vi"><head><meta charset="UTF-8"><title>$DOMAIN - PressPanel</title></head><body><h1>$DOMAIN</h1><p>Website đã khởi tạo thành công trên PressPanel.</p></body></html>
 EOF
+            fi
             if id "$USERNAME" &>/dev/null; then
                 chown "$USERNAME:$USERNAME" "$DOC_ROOT/index.html" 2>/dev/null || true
             fi

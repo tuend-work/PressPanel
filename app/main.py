@@ -15,7 +15,7 @@ import sqlite3
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, RedirectResponse, JSONResponse
+from fastapi.responses import FileResponse, RedirectResponse, JSONResponse, HTMLResponse
 
 from app.core.config import settings, CONF_DATA
 from app.db.init_db import init_database
@@ -169,6 +169,24 @@ def _is_ip_authorized(client_ip: str, whitelist_csv: str) -> bool:
     return False
 
 
+def _render_error_template(template_name: str, status_code: int, title: str, detail: str, request_path: str) -> str:
+    import html as _html
+    tpl_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates", "errors", template_name)
+    if os.path.isfile(tpl_path):
+        try:
+            with open(tpl_path, "r", encoding="utf-8") as f:
+                content = f.read()
+            return (
+                content.replace("__STATUS_CODE__", _html.escape(str(status_code)))
+                .replace("__ERROR_TITLE__", _html.escape(title))
+                .replace("__ERROR_DETAIL__", _html.escape(detail))
+                .replace("__REQUEST_PATH__", _html.escape(request_path))
+            )
+        except Exception:
+            pass
+    return f"<h1>{status_code} - {_html.escape(title)}</h1><p>{_html.escape(detail)}</p>"
+
+
 def _portal_cookie_token(secret_uri: str) -> str:
     return hashlib.sha256(f"{secret_uri}:{settings.SECRET_KEY}".encode("utf-8")).hexdigest()[:24]
 
@@ -207,7 +225,15 @@ async def serve_root(request: Request):
     if secret_uri:
         cookie_val = request.cookies.get("pp_portal_ok", "")
         if cookie_val != _portal_cookie_token(secret_uri):
-            return JSONResponse(status_code=sec_rules["not_logged_in_code"], content={"detail": "Not Found"})
+            code = sec_rules["not_logged_in_code"]
+            body = _render_error_template(
+                "secret_uri_invalid.html",
+                code,
+                "Không Tìm Thấy Đường Dẫn Hoặc URI Bí Mật Không Khớp",
+                "Đường dẫn truy cập không tồn tại hoặc chưa vượt qua xác thực Secret URI của PressPanel.",
+                request.url.path,
+            )
+            return HTMLResponse(status_code=code, content=body)
     index_path = get_index_html_path()
     if index_path and os.path.isfile(index_path):
         return FileResponse(index_path, media_type="text/html")
@@ -245,7 +271,15 @@ async def serve_spa_fallback(full_path: str, request: Request):
         pass
 
     if secret_uri and request.cookies.get("pp_portal_ok", "") != _portal_cookie_token(secret_uri):
-        return JSONResponse(status_code=sec_rules["not_logged_in_code"], content={"detail": "Not Found"})
+        code = sec_rules["not_logged_in_code"]
+        body = _render_error_template(
+            "secret_uri_invalid.html",
+            code,
+            "Không Tìm Thấy Đường Dẫn Hoặc URI Bí Mật Không Khớp",
+            "Đường dẫn truy cập không tồn tại hoặc chưa vượt qua xác thực Secret URI của PressPanel.",
+            request.url.path,
+        )
+        return HTMLResponse(status_code=code, content=body)
 
     index_path = get_index_html_path()
     if index_path and os.path.isfile(index_path):

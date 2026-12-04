@@ -135,7 +135,7 @@
         <div id="pp-splash-stage">
             <div id="pp-splash-brand">
                 <div id="pp-splash-logo-box">
-                    <img id="pp-splash-logo-img" src="/static/img/logo.png" alt="PressPanel">
+                    <img id="pp-splash-logo-img" src="/static/img/logo.png" alt="PressPanel" onerror="this.onerror=null;this.src='/static/img/logo.png';">
                 </div>
                 <div id="pp-splash-text">
                     <div id="pp-splash-title-row">
@@ -745,6 +745,7 @@
                             }
                         }
                     } catch(e) {}
+                }
                 const currentUser = ref(initialUser);
 
                 const isWebUser = computed(() => {
@@ -4978,7 +4979,6 @@ geo $limit_rate {
                             }
                         } else {
                             if (data.full_name) currentUser.value.full_name = data.full_name;
-                        }
                         }
                     } catch (e) {
                         console.error('Lỗi tải thông tin hồ sơ:', e);
