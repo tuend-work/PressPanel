@@ -301,10 +301,10 @@
                                     <button v-if="currentUser.role === 'admin'" @click="currentTab = 'resellers'; customersSubTab = 'users'; fetchCustomers(); fetchServicePlans();"
                                         :class="currentTab === 'resellers' ? navClass('resellers') : 'w-full flex items-center justify-between px-3.5 py-2 rounded-xl font-medium text-slate-400 hover:text-white hover:bg-[#142338] transition'">
                                         <div class="flex items-center space-x-3">
-                                            <i data-lucide="briefcase" class="w-4 h-4 text-amber-400 group-hover:text-amber-300 transition-colors"></i>
+                                            <i data-lucide="briefcase" class="w-4 h-4 text-slate-400 group-hover:text-slate-200 transition-colors"></i>
                                             <span>Resellers</span>
                                         </div>
-                                        <span class="text-[11px] font-mono px-1.5 py-0.2 rounded-full bg-slate-800 text-amber-300 font-semibold">{{ resellerAccounts.length }}</span>
+                                        <span class="text-[11px] font-mono px-1.5 py-0.2 rounded-full bg-slate-800 text-slate-300 font-semibold">{{ resellerAccounts.length }}</span>
                                     </button>
 
                                     <!-- Customers (Admin & Reseller) -->
@@ -419,7 +419,7 @@
                                     <!-- Logs Center -->
                                     <button @click="currentTab = 'logs'; initLogsCenter();" :class="navClass('logs')">
                                         <div class="flex items-center space-x-3">
-                                            <i data-lucide="file-text" class="w-4 h-4 text-emerald-400 group-hover:text-emerald-300 transition-colors"></i>
+                                            <i data-lucide="file-text" class="w-4 h-4 text-slate-400 group-hover:text-slate-200 transition-colors"></i>
                                             <span>Logs</span>
                                         </div>
                                         <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-500"></i>
@@ -428,7 +428,7 @@
                                     <!-- Cloudflare Intelligent (Web Application & Admin) -->
                                     <button v-if="isWebUser || currentUser.role === 'admin'" @click="currentTab = 'cloudflare'; fetchCloudflareConfig();" :class="navClass('cloudflare')">
                                         <div class="flex items-center space-x-3">
-                                            <i data-lucide="cloud-lightning" class="w-4 h-4 text-amber-400 group-hover:text-amber-300 transition-colors"></i>
+                                            <i data-lucide="cloud-lightning" class="w-4 h-4 text-slate-400 group-hover:text-slate-200 transition-colors"></i>
                                             <span>Cloudflare Intelligent</span>
                                         </div>
                                         <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-500"></i>
