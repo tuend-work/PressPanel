@@ -19,9 +19,10 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 APP_ROOT = Path("/opt/presspanel")
-CONF_PATH = Path("/etc/presspanel/presspanel.conf")
+CONF_PATH = Path("/opt/presspanel/conf/presspanel.conf")
+ALT_CONF_PATH = Path("/etc/presspanel/presspanel.conf")
 VERSION_FILE = APP_ROOT / "VERSION"
-DEFAULT_DB_PATH = Path("/var/lib/presspanel/panel.db")
+DEFAULT_DB_PATH = Path("/opt/presspanel/data/panel.db")
 BACKUP_DIR = Path("/var/backups/presspanel")
 
 sys.path.insert(0, str(APP_ROOT))
@@ -41,28 +42,38 @@ def _read_version() -> str:
 
 def _load_conf() -> Dict[str, str]:
     cfg: Dict[str, str] = {}
-    if CONF_PATH.is_file():
-        try:
-            for raw in CONF_PATH.read_text(encoding="utf-8", errors="replace").splitlines():
-                line = raw.strip()
-                if not line or line.startswith("#") or "=" not in line:
-                    continue
-                k, v = line.split("=", 1)
-                cfg[k.strip()] = v.strip().strip('"').strip("'")
-        except Exception:
-            pass
+    for cp in (ALT_CONF_PATH, CONF_PATH):
+        if cp.is_file():
+            try:
+                for raw in cp.read_text(encoding="utf-8", errors="replace").splitlines():
+                    line = raw.strip()
+                    if not line or line.startswith("#") or "=" not in line:
+                        continue
+                    k, v = line.split("=", 1)
+                    cfg[k.strip().lower()] = v.strip().strip('"').strip("'")
+            except Exception:
+                pass
     return cfg
 
 
 def _get_db_path() -> Path:
     cfg = _load_conf()
-    raw = os.environ.get("PP_DB_PATH") or cfg.get("DB_PATH") or str(DEFAULT_DB_PATH)
-    return Path(raw)
+    raw = (
+        os.environ.get("PP_DB_PATH")
+        or cfg.get("database_path")
+        or cfg.get("db_path")
+    )
+    if raw:
+        return Path(raw)
+    for candidate in (DEFAULT_DB_PATH, Path("/var/lib/presspanel/panel.db")):
+        if candidate.is_file():
+            return candidate
+    return DEFAULT_DB_PATH
 
 
 def _get_panel_user() -> str:
     cfg = _load_conf()
-    return os.environ.get("PP_USER") or cfg.get("PANEL_USER") or "presspanel"
+    return os.environ.get("PP_USER") or cfg.get("panel_user") or "presspanel"
 
 
 def _sync_db_perms(db_path: Optional[Path] = None) -> None:
@@ -98,8 +109,8 @@ def _connect_db(db_path: Optional[Path] = None) -> sqlite3.Connection:
 
 def _detect_public_ip() -> str:
     cfg = _load_conf()
-    if cfg.get("SERVER_IP"):
-        return cfg["SERVER_IP"]
+    if cfg.get("server_ip"):
+        return cfg["server_ip"]
     for cmd in (
         ["curl", "-4", "-fsSL", "--max-time", "4", "https://api.ipify.org"],
         ["curl", "-4", "-fsSL", "--max-time", "4", "https://ifconfig.me"],
@@ -117,6 +128,45 @@ def _detect_public_ip() -> str:
             return s.getsockname()[0]
     except Exception:
         return "127.0.0.1"
+
+
+def _format_url(scheme: str, host: str, port: str) -> str:
+    p = (port or "").strip()
+    if (scheme == "https" and p == "443") or (scheme == "http" and p == "80") or not p:
+        return f"{scheme}://{host}"
+    return f"{scheme}://{host}:{p}"
+
+
+def _resolve_panel_endpoint(conn: Optional[sqlite3.Connection] = None) -> Tuple[str, str, str, str, str]:
+    cfg = _load_conf()
+    port = (
+        os.environ.get("PRESSPANEL_PORT")
+        or os.environ.get("WPC_PORT")
+        or cfg.get("port")
+        or cfg.get("panel_port")
+        or "8888"
+    ).strip()
+    ssl_enabled = cfg.get("ssl", "1").strip().lower() in ("1", "true", "yes")
+    if conn is not None:
+        db_ssl = _get_setting(conn, "panel_ssl_enabled", "").strip().lower()
+        if db_ssl in ("0", "false", "no"):
+            ssl_enabled = False
+        elif db_ssl in ("1", "true", "yes"):
+            ssl_enabled = True
+    scheme = "https" if ssl_enabled else "http"
+    ip = _detect_public_ip()
+    raw_dom = (
+        (_get_setting(conn, "panel_domain", "") if conn is not None else "")
+        or cfg.get("panel_domain", "")
+        or cfg.get("servername", "")
+    ).strip()
+    if raw_dom.lower() in ("localhost", "127.0.0.1", "0.0.0.0", ""):
+        raw_dom = ""
+    host = raw_dom or ip
+    secret_uri = (_get_setting(conn, "panel_secret_uri", "") if conn is not None else "").strip().lstrip("/")
+    base_url = _format_url(scheme, host, port)
+    ip_base_url = _format_url(scheme, ip, port)
+    return base_url, ip_base_url, port, host, secret_uri
 
 
 def _get_setting(conn: sqlite3.Connection, key: str, default: str = "") -> str:
@@ -160,25 +210,21 @@ def _run_cmd(args: List[str], timeout: int = 30) -> Tuple[int, str, str]:
 def cmd_info(_args: argparse.Namespace) -> int:
     ver = _read_version()
     ip = _detect_public_ip()
-    cfg = _load_conf()
-    port = cfg.get("PANEL_PORT", "8443")
     db_path = _get_db_path()
-    secret_uri = ""
-    panel_domain = ""
-    if db_path.is_file():
-        conn = _connect_db(db_path)
-        try:
-            secret_uri = _get_setting(conn, "panel_secret_uri", "")
-            panel_domain = _get_setting(conn, "panel_domain", cfg.get("PANEL_DOMAIN", ""))
-        finally:
+    conn = _connect_db(db_path) if db_path.is_file() else None
+    try:
+        base_url, ip_base_url, port, host, secret_uri = _resolve_panel_endpoint(conn)
+    finally:
+        if conn is not None:
             conn.close()
-    host = panel_domain or ip
-    base_url = f"https://{host}:{port}"
-    portal_url = f"{base_url}/{secret_uri.lstrip('/')}" if secret_uri else base_url
+    portal_url = f"{base_url}/{secret_uri}" if secret_uri else base_url
     print(f"PressPanel Version : {ver}")
     print(f"Server IP          : {ip}")
+    print(f"Panel Host         : {host}")
     print(f"Panel Port         : {port}")
     print(f"Panel URL          : {base_url}")
+    if ip_base_url != base_url:
+        print(f"Direct IP URL      : {ip_base_url}")
     print(f"Secret Portal URL  : {portal_url}")
     print(f"Database Path      : {db_path}")
     return 0
@@ -210,33 +256,128 @@ def cmd_services(_args: argparse.Namespace) -> int:
     return 0
 
 
+def _ensure_magic_table(conn: sqlite3.Connection) -> None:
+    conn.execute("""CREATE TABLE IF NOT EXISTS panel_magic_links (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        token_hash TEXT UNIQUE NOT NULL,
+        user_id INTEGER NOT NULL,
+        bypass_ip INTEGER NOT NULL DEFAULT 0,
+        web_domain_id INTEGER DEFAULT NULL,
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        used_at TEXT DEFAULT NULL,
+        used_ip TEXT DEFAULT NULL
+    )""")
+    try:
+        conn.execute("ALTER TABLE panel_magic_links ADD COLUMN web_domain_id INTEGER DEFAULT NULL")
+    except Exception:
+        pass
+
+
 def cmd_magic_login(args: argparse.Namespace) -> int:
-    username = (args.username or "").strip()
-    ttl_minutes = max(1, min(60, int(args.ttl or 5)))
+    pos_user = (getattr(args, "username", "") or "").strip()
+    opt_user = (getattr(args, "username_opt", "") or "").strip()
+    username = pos_user or opt_user
+    ttl_minutes = max(1, min(60, int(getattr(args, "ttl", 5) or 5)))
     bypass_ip = 1 if getattr(args, "bypass_ip", False) else 0
+    list_mode = bool(getattr(args, "list", False))
+    revoke_mode = bool(getattr(args, "revoke", False))
+    raw_mode = bool(getattr(args, "raw", False))
+
     db_path = _get_db_path()
     conn = _connect_db(db_path)
     try:
-        conn.execute("""CREATE TABLE IF NOT EXISTS panel_magic_links (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            token_hash TEXT UNIQUE NOT NULL,
-            user_id INTEGER NOT NULL,
-            bypass_ip INTEGER NOT NULL DEFAULT 0,
-            created_at TEXT NOT NULL,
-            expires_at TEXT NOT NULL,
-            used_at TEXT DEFAULT NULL,
-            used_ip TEXT DEFAULT NULL
-        )""")
+        _ensure_magic_table(conn)
+        if revoke_mode:
+            cur_rev = conn.execute("DELETE FROM panel_magic_links WHERE used_at IS NULL")
+            conn.commit()
+            print(f"Revoked unused magic links: {cur_rev.rowcount}")
+            return 0
+
+        if list_mode:
+            u_rows = conn.execute("SELECT id, username, role, status FROM users ORDER BY id ASC").fetchall()
+            print("=== Accounts ===")
+            for r in u_rows:
+                print(f"#{r['id']} | {r['username']} | role={r['role']} | status={r['status']}")
+            try:
+                d_rows = conn.execute("SELECT id, domain_name, linux_user, user_id FROM domains ORDER BY id ASC").fetchall()
+                if d_rows:
+                    print("=== Websites ===")
+                    for d in d_rows:
+                        print(f"domain#{d['id']} | {d['domain_name']} | linux_user={d['linux_user'] or '-'} | owner_id={d['user_id']}")
+            except Exception:
+                pass
+            return 0
+
+        web_domain_id: Optional[int] = None
+        display_account = ""
         if username:
-            cur = conn.execute("SELECT id, username, role, status FROM users WHERE username = ?", (username,))
+            try:
+                cur = conn.execute(
+                    "SELECT id, username, role, status, web_domain_id FROM users WHERE LOWER(username) = LOWER(?)",
+                    (username,),
+                )
+                row = cur.fetchone()
+            except sqlite3.OperationalError:
+                cur = conn.execute(
+                    "SELECT id, username, role, status, NULL AS web_domain_id FROM users WHERE LOWER(username) = LOWER(?)",
+                    (username,),
+                )
+                row = cur.fetchone()
+
+            if row:
+                display_account = f"{row['username']} ({row['role']})"
+                if row["web_domain_id"] is not None:
+                    web_domain_id = int(row["web_domain_id"])
+            else:
+                try:
+                    d_cur = conn.execute(
+                        """SELECT d.id AS domain_id, d.domain_name, d.linux_user, d.user_id,
+                                  u.username, u.role, u.status
+                           FROM domains d
+                           JOIN users u ON u.id = d.user_id
+                           WHERE LOWER(d.domain_name) = LOWER(?) OR LOWER(d.linux_user) = LOWER(?)
+                           LIMIT 1""",
+                        (username, username),
+                    )
+                    d_row = d_cur.fetchone()
+                except Exception:
+                    d_row = None
+                if d_row:
+                    row = d_row
+                    web_domain_id = int(d_row["domain_id"])
+                    w_label = (d_row["linux_user"] or d_row["domain_name"]).strip()
+                    display_account = f"{w_label} [website: {d_row['domain_name']}]"
+                else:
+                    all_u = [r["username"] for r in conn.execute("SELECT username FROM users ORDER BY id ASC").fetchall()]
+                    avail = ", ".join(all_u) if all_u else "(none)"
+                    print(f"Error: Account or website '{username}' not found. Available users: {avail}", file=sys.stderr)
+                    return 1
         else:
-            cur = conn.execute("SELECT id, username, role, status FROM users WHERE role = 'admin' ORDER BY id ASC LIMIT 1")
-        row = cur.fetchone()
-        if not row:
-            print("Error: Target user not found.", file=sys.stderr)
-            return 1
+            try:
+                cur = conn.execute(
+                    """SELECT id, username, role, status, web_domain_id
+                       FROM users WHERE role = 'admin' AND status != 'suspended'
+                       ORDER BY id ASC LIMIT 1"""
+                )
+                row = cur.fetchone()
+                if not row:
+                    cur = conn.execute(
+                        "SELECT id, username, role, status, web_domain_id FROM users WHERE role = 'admin' ORDER BY id ASC LIMIT 1"
+                    )
+                    row = cur.fetchone()
+            except sqlite3.OperationalError:
+                cur = conn.execute(
+                    "SELECT id, username, role, status, NULL AS web_domain_id FROM users WHERE role = 'admin' ORDER BY id ASC LIMIT 1"
+                )
+                row = cur.fetchone()
+            if not row:
+                print("Error: No admin account found.", file=sys.stderr)
+                return 1
+            display_account = f"{row['username']} ({row['role']})"
+
         if row["status"] == "suspended":
-            print(f"Error: User '{row['username']}' is suspended.", file=sys.stderr)
+            print(f"Error: Account '{row['username']}' is suspended.", file=sys.stderr)
             return 1
 
         raw_token = secrets.token_urlsafe(24)
@@ -244,20 +385,22 @@ def cmd_magic_login(args: argparse.Namespace) -> int:
         now_dt = datetime.now(timezone.utc)
         exp_dt = now_dt + timedelta(minutes=ttl_minutes)
         conn.execute(
-            """INSERT INTO panel_magic_links (token_hash, user_id, bypass_ip, created_at, expires_at)
-               VALUES (?, ?, ?, ?, ?)""",
-            (token_hash, row["id"], bypass_ip, now_dt.isoformat(), exp_dt.isoformat()),
+            """INSERT INTO panel_magic_links (token_hash, user_id, bypass_ip, web_domain_id, created_at, expires_at)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (token_hash, row["id"], bypass_ip, web_domain_id, now_dt.isoformat(), exp_dt.isoformat()),
         )
         conn.commit()
 
-        cfg = _load_conf()
-        port = cfg.get("PANEL_PORT", "8443")
+        base_url, ip_base_url, _port, host, _secret_uri = _resolve_panel_endpoint(conn)
         ip = _detect_public_ip()
-        domain = _get_setting(conn, "panel_domain", cfg.get("PANEL_DOMAIN", ""))
-        host = domain or ip
-        magic_url = f"https://{host}:{port}/api/v1/auth/magic/{raw_token}"
+        magic_url = f"{base_url}/api/v1/auth/magic/{raw_token}"
+        if raw_mode:
+            print(magic_url)
+            return 0
         print(f"Magic Login URL : {magic_url}")
-        print(f"Account         : {row['username']} ({row['role']})")
+        if host != ip and ip_base_url != base_url:
+            print(f"Direct IP URL   : {ip_base_url}/api/v1/auth/magic/{raw_token}")
+        print(f"Account         : {display_account}")
         print(f"Expires In      : {ttl_minutes} minutes (one-time use)")
         print(f"IP Bypass       : {'enabled' if bypass_ip else 'disabled'}")
         return 0
@@ -468,12 +611,16 @@ def cmd_port(args: argparse.Namespace) -> int:
     if port < 1 or port > 65535:
         print("Error: Invalid port", file=sys.stderr)
         return 1
-    if CONF_PATH.is_file():
-        lines = CONF_PATH.read_text(encoding="utf-8", errors="replace").splitlines()
-        out = [f'PANEL_PORT="{port}"' if l.startswith("PANEL_PORT=") else l for l in lines]
-        if not any(l.startswith("PANEL_PORT=") for l in lines):
-            out.append(f'PANEL_PORT="{port}"')
-        CONF_PATH.write_text("\n".join(out) + "\n", encoding="utf-8")
+    for cp in (CONF_PATH, ALT_CONF_PATH):
+        if cp.is_file():
+            lines = cp.read_text(encoding="utf-8", errors="replace").splitlines()
+            out = [f"port={port}" if l.strip().lower().startswith("port=") else l for l in lines]
+            if not any(l.strip().lower().startswith("port=") for l in lines):
+                out.append(f"port={port}")
+            cp.write_text("\n".join(out) + "\n", encoding="utf-8")
+    proxy_script = APP_ROOT / "scripts" / "panel_proxy.sh"
+    if proxy_script.is_file():
+        _run_cmd(["bash", str(proxy_script), "sync"], timeout=45)
     _run_cmd(["systemctl", "restart", "presspanel"], timeout=45)
     print(f"Panel port updated to {port}")
     return 0
@@ -597,7 +744,10 @@ def interactive_menu() -> int:
         elif choice == "3":
             cmd_service_action("restart", "presspanel")
         elif choice == "4":
-            cmd_magic_login(argparse.Namespace(username="", ttl=5, bypass_ip=False))
+            u_in = input("Target username (Enter = default admin): ").strip()
+            cmd_magic_login(argparse.Namespace(
+                username=u_in, username_opt="", ttl=5, bypass_ip=False, list=False, revoke=False, raw=False
+            ))
         elif choice == "5":
             u = input("Admin username [admin]: ").strip() or "admin"
             cmd_admin(argparse.Namespace(admin_action="create", username=u, password="", role="admin", email=""))
@@ -629,9 +779,13 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("backup-panel")
 
     p_magic = sub.add_parser("magic-login")
-    p_magic.add_argument("--username", default="")
-    p_magic.add_argument("--ttl", type=int, default=5)
-    p_magic.add_argument("--bypass-ip", action="store_true")
+    p_magic.add_argument("username", nargs="?", default="", help="Target username (admin, reseller, hosting user, or website domain/linux_user)")
+    p_magic.add_argument("-u", "--username", dest="username_opt", default="", help="Target username (optional flag alias)")
+    p_magic.add_argument("--ttl", type=int, default=5, help="Link validity in minutes (1-60, default: 5)")
+    p_magic.add_argument("--bypass-ip", action="store_true", help="Allow bypassing IP whitelist and authorize browser IP")
+    p_magic.add_argument("-l", "--list", action="store_true", help="List available accounts for magic-login")
+    p_magic.add_argument("--revoke", action="store_true", help="Revoke all unused magic-login links")
+    p_magic.add_argument("-q", "--raw", action="store_true", help="Print only the Magic Login URL")
 
     p_admin = sub.add_parser("admin")
     p_admin.add_argument("admin_action", choices=["list", "create", "delete", "unlock"])

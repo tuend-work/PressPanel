@@ -562,12 +562,17 @@ async def init_database():
                 token_hash TEXT UNIQUE NOT NULL,
                 user_id INTEGER NOT NULL,
                 bypass_ip INTEGER NOT NULL DEFAULT 0,
+                web_domain_id INTEGER DEFAULT NULL,
                 created_at TEXT NOT NULL,
                 expires_at TEXT NOT NULL,
                 used_at TEXT DEFAULT NULL,
                 used_ip TEXT DEFAULT NULL
             )
         """)
+        try:
+            await db.execute("ALTER TABLE panel_magic_links ADD COLUMN web_domain_id INTEGER DEFAULT NULL")
+        except Exception:
+            pass
 
         # Khởi tạo Secret URI bí mật cho Panel nếu chưa có
         import secrets

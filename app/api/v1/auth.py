@@ -151,7 +151,7 @@ def _get_secret_uri_and_cookie(conn) -> Tuple[str, str]:
     return secret_uri, cookie_val
 
 
-@router.get("/magic/{{raw_token}}", response_class=HTMLResponse, include_in_schema=False)
+@router.get("/magic/{raw_token}", response_class=HTMLResponse, include_in_schema=False)
 async def consume_magic_login(raw_token: str, request: Request):
     clean_token = (raw_token or "").strip()
     if not clean_token:
@@ -173,16 +173,30 @@ async def consume_magic_login(raw_token: str, request: Request):
     try:
         conn.execute("BEGIN IMMEDIATE")
         cur = conn.cursor()
-        cur.execute(
-            """SELECT id, user_id, bypass_ip, expires_at, used_at
-               FROM panel_magic_links WHERE token_hash = ?""",
-            (token_hash,),
-        )
-        link_row = cur.fetchone()
+        try:
+            cur.execute(
+                """SELECT id, user_id, bypass_ip, expires_at, used_at, web_domain_id
+                   FROM panel_magic_links WHERE token_hash = ?""",
+                (token_hash,),
+            )
+            link_row = cur.fetchone()
+        except sqlite3.OperationalError:
+            try:
+                cur.execute("ALTER TABLE panel_magic_links ADD COLUMN web_domain_id INTEGER DEFAULT NULL")
+            except Exception:
+                pass
+            cur.execute(
+                """SELECT id, user_id, bypass_ip, expires_at, used_at
+                   FROM panel_magic_links WHERE token_hash = ?""",
+                (token_hash,),
+            )
+            raw_lr = cur.fetchone()
+            link_row = (*raw_lr, None) if raw_lr else None
+
         if not link_row:
             conn.rollback()
             return _magic_error_html("Lien Ket Khong Ton Tai", "Lien ket magic login khong hop le hoac da bi xoa.")
-        link_id, user_id, bypass_ip, expires_at_str, used_at = link_row
+        link_id, user_id, bypass_ip, expires_at_str, used_at, link_web_domain_id = link_row
         if used_at:
             conn.rollback()
             return _magic_error_html("Lien Ket Da Duoc Su Dung", "Moi lien ket magic login chi dung duoc 1 lan duy nhat vi ly do bao mat.")
@@ -197,20 +211,40 @@ async def consume_magic_login(raw_token: str, request: Request):
             conn.rollback()
             return _magic_error_html("Lien Ket Da Het Han", "Lien ket magic login da qua thoi han 5 phut. Hay tao lien ket moi tu CLI.")
 
-        cur.execute(
-            """SELECT id, username, role, parent_id, status,
-                      COALESCE(token_version, 1)
-               FROM users WHERE id = ?""",
-            (user_id,),
-        )
-        u_row = cur.fetchone()
+        try:
+            cur.execute(
+                """SELECT id, username, role, parent_id, status,
+                          COALESCE(token_version, 1), web_domain_id
+                   FROM users WHERE id = ?""",
+                (user_id,),
+            )
+            u_row = cur.fetchone()
+        except sqlite3.OperationalError:
+            cur.execute(
+                """SELECT id, username, role, parent_id, status,
+                          COALESCE(token_version, 1)
+                   FROM users WHERE id = ?""",
+                (user_id,),
+            )
+            raw_ur = cur.fetchone()
+            u_row = (*raw_ur, None) if raw_ur else None
+
         if not u_row:
             conn.rollback()
             return _magic_error_html("Tai Khoan Khong Ton Tai", "Nguoi dung gan voi lien ket nay khong con ton tai.")
-        uid, uname, urole, uparent, ustatus, utv = u_row
+        uid, uname, urole, uparent, ustatus, utv, user_web_domain_id = u_row
         if ustatus == "suspended":
             conn.rollback()
             return _magic_error_html("Tai Khoan Bi Tam Khoa", "Tai khoan nay hien dang bi tam khoa.")
+
+        eff_web_domain_id = link_web_domain_id or user_web_domain_id
+        dom_info = None
+        if eff_web_domain_id:
+            cur.execute(
+                "SELECT id, domain_name, linux_user, document_root, user_id FROM domains WHERE id = ?",
+                (eff_web_domain_id,),
+            )
+            dom_info = cur.fetchone()
 
         cur.execute(
             "UPDATE panel_magic_links SET used_at = ?, used_ip = ? WHERE id = ? AND used_at IS NULL",
@@ -243,12 +277,40 @@ async def consume_magic_login(raw_token: str, request: Request):
     finally:
         conn.close()
 
+    suffix_lock = f":{(uname or '').strip().lower()}"
+    for k in [k for k in LOGIN_ATTEMPTS if k.endswith(suffix_lock)]:
+        LOGIN_ATTEMPTS.pop(k, None)
+
     norm_role = normalize_role(urole)
-    jwt_token = create_access_token(subject=uid, role=norm_role, parent_id=uparent, tv=utv)
     target_path = f"/{secret_uri}" if secret_uri else "/"
-    user_payload = json.dumps({"id": uid, "username": uname, "role": norm_role})
+    if dom_info:
+        dom_id, domain_name, linux_user, document_root, dom_user_id = dom_info
+        web_user_name = (linux_user or uname or "").strip()
+        jwt_token = create_access_token(
+            subject=uid,
+            role="application",
+            parent_id=dom_user_id,
+            tv=utv,
+            web_domain_id=dom_id,
+            web_user_name=web_user_name,
+        )
+        user_obj = {
+            "id": uid,
+            "username": web_user_name,
+            "role": "user",
+            "domain_name": domain_name,
+            "document_root": document_root,
+            "web_domain_id": dom_id,
+        }
+        redirect_target = f"{target_path}#domains"
+    else:
+        jwt_token = create_access_token(subject=uid, role=norm_role, parent_id=uparent, tv=utv)
+        user_obj = {"id": uid, "username": uname, "role": norm_role}
+        redirect_target = f"{target_path}#dashboard"
+
     token_json = json.dumps(jwt_token)
-    target_json = json.dumps(target_path)
+    user_str_json = json.dumps(json.dumps(user_obj))
+    target_json = json.dumps(redirect_target)
 
     html_body = f"""<!DOCTYPE html>
 <html lang="vi">
@@ -270,8 +332,10 @@ async def consume_magic_login(raw_token: str, request: Request):
   </div>
   <script>
     try {{
+      sessionStorage.removeItem("wpc_admin_backup_token");
+      sessionStorage.removeItem("wpc_admin_backup_user");
       localStorage.setItem("wpc_token", {token_json});
-      localStorage.setItem("wpc_user", JSON.stringify({user_payload}));
+      localStorage.setItem("wpc_user", {user_str_json});
     }} catch (e) {{}}
     window.location.replace({target_json});
   </script>
