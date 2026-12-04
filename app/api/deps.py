@@ -50,12 +50,17 @@ async def _apply_application_domain_scope(user_dict: dict, web_domain_id: int, w
             user_dict["disk_mb"] = eff_disk
             user_dict["domain_name"] = d_row["domain_name"]
             user_dict["document_root"] = d_row["document_root"]
-            if not user_dict.get("linux_user"):
-                user_dict["linux_user"] = d_row["domain_linux_user"] or d_row["owner_linux_user"]
+            eff_domain_linux = (d_row["domain_linux_user"] or web_user_name or "").strip()
+            if eff_domain_linux:
+                user_dict["linux_user"] = eff_domain_linux
+            elif not user_dict.get("linux_user"):
+                user_dict["linux_user"] = d_row["owner_linux_user"]
     finally:
         await db2.close()
     if web_user_name:
         user_dict["username"] = web_user_name
+        if not user_dict.get("linux_user") or user_dict["linux_user"] != web_user_name:
+            user_dict["linux_user"] = (user_dict.get("linux_user") if d_row and d_row["domain_linux_user"] else web_user_name)
 
 
 async def get_current_user(
