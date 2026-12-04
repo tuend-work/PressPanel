@@ -557,7 +557,7 @@ EOF
                 OLS_MAIN_CONF="/usr/local/lsws/conf/httpd_config.conf"
                 if [ -f "$OLS_MAIN_CONF" ]; then
                     # Đổi port 8088 thành 80 nếu còn tồn tại
-                    sed -i 's/address *:8088/address *:80/g' "$OLS_MAIN_CONF" 2>/dev/null || true
+                    sed -i -E 's/address[[:space:]]+(\*:|0\.0\.0\.0:)?8088/address *:80/g' "$OLS_MAIN_CONF" 2>/dev/null || true
                     
                     # Bổ sung listener HTTPS_443 (HTTP/2 & HTTP/3 QUIC)
                     setup_ols_https_listener
