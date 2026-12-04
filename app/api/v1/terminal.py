@@ -129,8 +129,10 @@ async def terminal_websocket(
                 await websocket.send_text("\r\n\x1b[31m[Chính sách bảo mật] Tài khoản Web Application chưa được cấp quyền SSH hoặc website đang bị tạm khóa.\x1b[0m\r\n")
                 await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
                 return
-            if not web_user_name:
-                web_user_name = dom_row["linux_user"] or re.sub(r'[^a-z0-9]', '', str(dom_row["domain_name"] or "").lower())
+            if dom_row["linux_user"]:
+                web_user_name = dom_row["linux_user"]
+            elif not web_user_name:
+                web_user_name = re.sub(r'[^a-z0-9]', '', str(dom_row["domain_name"] or "").lower())
         elif not web_user_name:
             await db.close()
             await websocket.send_text("\r\n\x1b[31m[Lỗi] Không tìm thấy Web Application mục tiêu cho phiên Terminal.\x1b[0m\r\n")

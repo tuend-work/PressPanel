@@ -1519,7 +1519,7 @@ async def impersonate_website_user(
     """
     db = await get_db_connection()
     cursor = await db.execute("""
-        SELECT d.id, d.domain_name, d.document_root, d.user_id, u.username as owner_username, u.parent_id
+        SELECT d.id, d.domain_name, d.linux_user, d.document_root, d.user_id, u.username as owner_username, u.parent_id
         FROM domains d
         JOIN users u ON d.user_id = u.id
         WHERE d.id = ?
@@ -1535,7 +1535,7 @@ async def impersonate_website_user(
         if current_user["id"] != domain["user_id"] and current_user["id"] != domain["parent_id"]:
             raise HTTPException(status_code=403, detail="Bạn không có quyền quản trị website này")
 
-    web_user_name = domain_to_linux_user(domain["domain_name"])
+    web_user_name = (domain["linux_user"] or "").strip() or domain_to_linux_user(domain["domain_name"])
     from app.core.security import create_access_token
     # Tạo JWT token mang role 'application' đại diện cho Web Application này
     web_user_token = create_access_token(
