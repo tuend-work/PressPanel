@@ -17,11 +17,11 @@ WPC_BASE = PRESSPANEL_BASE
 
 OS_PACKAGE_UPDATE_CMD = (
     "WAIT_LOCK_COUNT=0; "
-    "while fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock /var/cache/apt/archives/lock /var/run/dnf.pid /var/run/yum.pid >/dev/null 2>&1 || "
-    "pgrep -x 'apt-get|dpkg|apt|unattended-upgr|dnf|yum' >/dev/null 2>&1; do "
+    "while (command -v fuser >/dev/null 2>&1 && sudo fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock /var/cache/apt/archives/lock /var/run/dnf.pid /var/run/yum.pid >/dev/null 2>&1) || "
+    "pgrep -x 'apt-get|dpkg|apt|dnf|yum' >/dev/null 2>&1; do "
     "  if [ $WAIT_LOCK_COUNT -eq 0 ]; then echo '==> [0/2] Đang chờ tiến trình apt/dpkg/dnf khác giải phóng lock...'; fi; "
     "  WAIT_LOCK_COUNT=$((WAIT_LOCK_COUNT+1)); "
-    "  if [ $WAIT_LOCK_COUNT -ge 60 ]; then echo '[!] Hết thời gian chờ lock (120s), tiếp tục thử...'; break; fi; "
+    "  if [ $WAIT_LOCK_COUNT -ge 30 ]; then echo '[!] Hết thời gian chờ lock (60s), tiếp tục thử...'; break; fi; "
     "  sleep 2; "
     "done; "
     "if command -v apt-get >/dev/null 2>&1; then "
