@@ -459,6 +459,42 @@ static void cmd_php(int argc, char *argv[]) {
     (void)ret;
 }
 
+static int try_exec_python_cli(int argc, char *argv[]) {
+    const char *idir = get_install_dir();
+    char py_bin[256];
+    snprintf(py_bin, sizeof(py_bin), "%s/venv/bin/python", idir);
+    if (access(py_bin, X_OK) != 0) {
+        snprintf(py_bin, sizeof(py_bin), "python3");
+    }
+    setenv("PYTHONPATH", idir, 1);
+
+    if (argc < 2) {
+        char *m_argv[] = {py_bin, "-m", "app.cli.admin_cli", NULL};
+        execv(py_bin, m_argv);
+        return -1;
+    }
+
+    if (strcmp(argv[1], "menu") == 0) {
+        char *m_argv[] = {py_bin, "-m", "app.cli.admin_cli", NULL};
+        execv(py_bin, m_argv);
+        return -1;
+    }
+
+    int n = argc + 2;
+    char **new_argv = (char **)calloc((size_t)(n + 1), sizeof(char *));
+    if (!new_argv) return -1;
+    new_argv[0] = py_bin;
+    new_argv[1] = "-m";
+    new_argv[2] = "app.cli.admin_cli";
+    for (int i = 1; i < argc; i++) {
+        new_argv[i + 2] = argv[i];
+    }
+    new_argv[n] = NULL;
+    execv(py_bin, new_argv);
+    free(new_argv);
+    return -1;
+}
+
 static void show_interactive_menu(void) {
     while (1) {
         printf("\n==================== PressPanel CLI ====================\n");
@@ -525,6 +561,15 @@ static void show_interactive_menu(void) {
 }
 
 int main(int argc, char *argv[]) {
+    if (argc >= 2 && (strcmp(argv[1], "update") == 0 || strcmp(argv[1], "reinstall") == 0 || strcmp(argv[1], "version") == 0)) {
+        if (strcmp(argv[1], "update") == 0) cmd_update();
+        else if (strcmp(argv[1], "reinstall") == 0) cmd_reinstall();
+        else cmd_version();
+        return 0;
+    }
+
+    try_exec_python_cli(argc, argv);
+
     if (argc < 2) {
         show_interactive_menu();
         return 0;

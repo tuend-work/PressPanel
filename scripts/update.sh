@@ -197,7 +197,9 @@ elif [ -f "$TMP_DIR/scripts/presspanel" ]; then
     ln -sf /usr/local/bin/presspanel /usr/bin/presspanel 2>/dev/null || true
 fi
 
-# Symlink lệnh CLI wpc tương thích ngược 100%
+# Symlink lệnh CLI pp, wpc, 0 tương thích ngược 100%
+ln -sf /usr/local/bin/presspanel /usr/local/bin/pp 2>/dev/null || true
+ln -sf /usr/local/bin/presspanel /usr/bin/pp 2>/dev/null || true
 ln -sf /usr/local/bin/presspanel /usr/local/bin/wpc 2>/dev/null || true
 ln -sf /usr/local/bin/presspanel /usr/bin/wpc 2>/dev/null || true
 ln -sf /usr/local/bin/presspanel /usr/local/bin/0 2>/dev/null || true

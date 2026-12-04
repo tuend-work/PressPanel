@@ -316,7 +316,9 @@ elif [ -f "$INSTALL_DIR/scripts/presspanel" ]; then
     ln -sf /usr/local/bin/presspanel /usr/bin/presspanel 2>/dev/null || true
 fi
 
-# Luôn tạo symlink tương thích ngược: wpc -> presspanel
+# Luôn tạo symlink tương thích ngược: pp, wpc, 0 -> presspanel
+ln -sf /usr/local/bin/presspanel /usr/local/bin/pp 2>/dev/null || true
+ln -sf /usr/local/bin/presspanel /usr/bin/pp 2>/dev/null || true
 ln -sf /usr/local/bin/presspanel /usr/local/bin/wpc 2>/dev/null || true
 ln -sf /usr/local/bin/presspanel /usr/bin/wpc 2>/dev/null || true
 ln -sf /usr/local/bin/presspanel /usr/local/bin/0 2>/dev/null || true

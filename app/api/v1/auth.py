@@ -1,7 +1,14 @@
+import hashlib
+import html as _html
+import json
+import sqlite3
 import time
+from datetime import datetime, timezone
 from typing import Dict, Tuple
 from fastapi import APIRouter, HTTPException, status, Request
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
+from app.core.config import settings
 from app.core.security import verify_password, create_access_token
 from app.db.session import get_db_connection
 from app.api.deps import get_current_user
@@ -107,3 +114,176 @@ async def login(req: LoginRequest, request: Request):
         "username": user["username"],
         "role": role
     }
+
+
+def _magic_error_html(title: str, detail: str) -> HTMLResponse:
+    safe_t = _html.escape(title)
+    safe_d = _html.escape(detail)
+    body = f"""<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{safe_t}</title>
+<style>
+  body {{ font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #e2e8f0; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; }}
+  .card {{ max-width: 440px; width: 92%; background: #1e293b; border: 1px solid #334155; border-radius: 7px; padding: 28px; }}
+  h1 {{ font-size: 18px; margin: 0 0 10px; color: #f87171; }}
+  p {{ margin: 0; font-size: 14px; line-height: 1.5; color: #cbd5e1; }}
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>{safe_t}</h1>
+    <p>{safe_d}</p>
+  </div>
+</body>
+</html>"""
+    return HTMLResponse(status_code=410, content=body)
+
+
+def _get_secret_uri_and_cookie(conn) -> Tuple[str, str]:
+    cur = conn.cursor()
+    cur.execute("SELECT value FROM system_settings WHERE key = 'panel_secret_uri'")
+    row = cur.fetchone()
+    secret_uri = (row[0] or "").strip().lstrip("/") if row else ""
+    cookie_val = hashlib.sha256(f"{secret_uri}:{settings.SECRET_KEY}".encode("utf-8")).hexdigest()[:24] if secret_uri else ""
+    return secret_uri, cookie_val
+
+
+@router.get("/magic/{{raw_token}}", response_class=HTMLResponse, include_in_schema=False)
+async def consume_magic_login(raw_token: str, request: Request):
+    clean_token = (raw_token or "").strip()
+    if not clean_token:
+        return _magic_error_html("Lien Ket Khong Hop Le", "Ma dang nhap mot lan khong ton tai.")
+    token_hash = hashlib.sha256(clean_token.encode("utf-8")).hexdigest()
+    peer_ip = request.client.host if request.client else ""
+    if peer_ip in ("127.0.0.1", "::1"):
+        client_ip = (
+            request.headers.get("X-Real-IP", "").strip()
+            or request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+            or peer_ip
+        )
+    else:
+        client_ip = peer_ip
+
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.isoformat()
+    conn = sqlite3.connect(settings.DB_PATH, timeout=15)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        cur = conn.cursor()
+        cur.execute(
+            """SELECT id, user_id, bypass_ip, expires_at, used_at
+               FROM panel_magic_links WHERE token_hash = ?""",
+            (token_hash,),
+        )
+        link_row = cur.fetchone()
+        if not link_row:
+            conn.rollback()
+            return _magic_error_html("Lien Ket Khong Ton Tai", "Lien ket magic login khong hop le hoac da bi xoa.")
+        link_id, user_id, bypass_ip, expires_at_str, used_at = link_row
+        if used_at:
+            conn.rollback()
+            return _magic_error_html("Lien Ket Da Duoc Su Dung", "Moi lien ket magic login chi dung duoc 1 lan duy nhat vi ly do bao mat.")
+        try:
+            exp_dt = datetime.fromisoformat(expires_at_str)
+            if exp_dt.tzinfo is None:
+                exp_dt = exp_dt.replace(tzinfo=timezone.utc)
+        except Exception:
+            conn.rollback()
+            return _magic_error_html("Lien Ket Het Han", "Thoi gian hieu luc cua lien ket khong hop le.")
+        if now_dt > exp_dt:
+            conn.rollback()
+            return _magic_error_html("Lien Ket Da Het Han", "Lien ket magic login da qua thoi han 5 phut. Hay tao lien ket moi tu CLI.")
+
+        cur.execute(
+            """SELECT id, username, role, parent_id, status,
+                      COALESCE(token_version, 1)
+               FROM users WHERE id = ?""",
+            (user_id,),
+        )
+        u_row = cur.fetchone()
+        if not u_row:
+            conn.rollback()
+            return _magic_error_html("Tai Khoan Khong Ton Tai", "Nguoi dung gan voi lien ket nay khong con ton tai.")
+        uid, uname, urole, uparent, ustatus, utv = u_row
+        if ustatus == "suspended":
+            conn.rollback()
+            return _magic_error_html("Tai Khoan Bi Tam Khoa", "Tai khoan nay hien dang bi tam khoa.")
+
+        cur.execute(
+            "UPDATE panel_magic_links SET used_at = ?, used_ip = ? WHERE id = ? AND used_at IS NULL",
+            (now_iso, client_ip, link_id),
+        )
+        if cur.rowcount != 1:
+            conn.rollback()
+            return _magic_error_html("Lien Ket Da Duoc Su Dung", "Lien ket vua duoc su dung.")
+
+        if int(bypass_ip or 0) == 1 and client_ip and client_ip not in ("127.0.0.1", "::1"):
+            cur.execute("SELECT value FROM system_settings WHERE key = 'panel_authorized_ips'")
+            ip_row = cur.fetchone()
+            existing_ips = [x.strip() for x in ((ip_row[0] if ip_row and ip_row[0] else "").split(",")) if x.strip()]
+            if client_ip not in existing_ips:
+                existing_ips.append(client_ip)
+                new_csv = ",".join(existing_ips)
+                cur.execute(
+                    "INSERT OR REPLACE INTO system_settings (key, value) VALUES ('panel_authorized_ips', ?)",
+                    (new_csv,),
+                )
+
+        secret_uri, cookie_val = _get_secret_uri_and_cookie(conn)
+        conn.commit()
+    except Exception as exc:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        raise HTTPException(status_code=500, detail=f"Magic login error: {exc}")
+    finally:
+        conn.close()
+
+    norm_role = normalize_role(urole)
+    jwt_token = create_access_token(subject=uid, role=norm_role, parent_id=uparent, tv=utv)
+    target_path = f"/{secret_uri}" if secret_uri else "/"
+    user_payload = json.dumps({"id": uid, "username": uname, "role": norm_role})
+    token_json = json.dumps(jwt_token)
+    target_json = json.dumps(target_path)
+
+    html_body = f"""<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dang nhap PressPanel...</title>
+<style>
+  body {{ font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #e2e8f0; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; }}
+  .box {{ max-width: 420px; width: 92%; background: #1e293b; border: 1px solid #334155; border-radius: 7px; padding: 28px; text-align: center; }}
+  .title {{ font-size: 17px; font-weight: 600; margin-bottom: 8px; }}
+  .sub {{ font-size: 13px; color: #94a3b8; }}
+</style>
+</head>
+<body>
+  <div class="box">
+    <div class="title">Dang xac thuc phien dang nhap...</div>
+    <div class="sub">Dang chuyen huong vao PressPanel</div>
+  </div>
+  <script>
+    try {{
+      localStorage.setItem("wpc_token", {token_json});
+      localStorage.setItem("wpc_user", JSON.stringify({user_payload}));
+    }} catch (e) {{}}
+    window.location.replace({target_json});
+  </script>
+</body>
+</html>"""
+    resp = HTMLResponse(status_code=200, content=html_body)
+    if secret_uri and cookie_val:
+        resp.set_cookie(
+            key="pp_portal_ok",
+            value=cookie_val,
+            httponly=True,
+            samesite="lax",
+            max_age=86400 * 7,
+        )
+    return resp

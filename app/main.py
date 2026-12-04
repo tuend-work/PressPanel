@@ -191,14 +191,49 @@ def _portal_cookie_token(secret_uri: str) -> str:
     return hashlib.sha256(f"{secret_uri}:{settings.SECRET_KEY}".encode("utf-8")).hexdigest()[:24]
 
 
+def _extract_client_ip(request: Request) -> str:
+    peer_ip = request.client.host if request.client else ""
+    if peer_ip in ("127.0.0.1", "::1"):
+        xri = request.headers.get("X-Real-IP", "").strip()
+        xff = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+        return xri or xff or peer_ip
+    return peer_ip
+
+
+def _has_active_magic_bypass_ip(client_ip: str) -> bool:
+    if not client_ip or not os.path.isfile(settings.DB_PATH):
+        return False
+    from datetime import datetime, timezone
+    try:
+        conn = sqlite3.connect(settings.DB_PATH)
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT expires_at FROM panel_magic_links WHERE bypass_ip = 1 AND used_at IS NULL ORDER BY id DESC LIMIT 20"
+        )
+        now = datetime.now(timezone.utc)
+        for (exp_str,) in cur.fetchall():
+            try:
+                exp_dt = datetime.fromisoformat(exp_str)
+                if exp_dt.tzinfo is None:
+                    exp_dt = exp_dt.replace(tzinfo=timezone.utc)
+                if now <= exp_dt:
+                    conn.close()
+                    return True
+            except Exception:
+                continue
+        conn.close()
+    except Exception:
+        pass
+    return False
+
+
 @app.middleware("http")
 async def add_security_and_cache_headers(request: Request, call_next):
     path = request.url.path
     sec_rules = get_panel_security_rules()
     if sec_rules["authorized_ips"] and path != "/health":
-        fwd = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
-        cip = request.headers.get("X-Real-IP", "").strip() or fwd or (request.client.host if request.client else "")
-        if cip and not _is_ip_authorized(cip, sec_rules["authorized_ips"]):
+        cip = _extract_client_ip(request)
+        if cip and not _is_ip_authorized(cip, sec_rules["authorized_ips"]) and not _has_active_magic_bypass_ip(cip):
             return JSONResponse(status_code=403, content={"detail": "IP address is not authorized to access this panel"})
 
     response = await call_next(request)

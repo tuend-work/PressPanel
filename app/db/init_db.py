@@ -555,6 +555,20 @@ async def init_database():
             except Exception:
                 pass
 
+        # Bảng lưu token đăng nhập 1 lần (Magic Login) cho CLI / Rescue
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS panel_magic_links (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                token_hash TEXT UNIQUE NOT NULL,
+                user_id INTEGER NOT NULL,
+                bypass_ip INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                used_at TEXT DEFAULT NULL,
+                used_ip TEXT DEFAULT NULL
+            )
+        """)
+
         # Khởi tạo Secret URI bí mật cho Panel nếu chưa có
         import secrets
         import string
