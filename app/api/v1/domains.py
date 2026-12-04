@@ -1339,9 +1339,9 @@ async def batch_delete_domains(req: DomainBatchDeleteRequest, current_user: dict
 
     for d in domains_to_del:
         clean_d = d["domain_name"]
-        isolated_u = domain_to_linux_user(clean_d)
+        isolated_u = (d["linux_user"] if "linux_user" in d.keys() and d["linux_user"] else None) or domain_to_linux_user(clean_d)
         await run_gatekeeper("vhost", "remove", isolated_u, clean_d, d["webserver"])
-        await db.execute("DELETE FROM users WHERE web_domain_id = ? OR (username = ? AND role = 'application')", (d["id"], isolated_u))
+        await db.execute("DELETE FROM users WHERE web_domain_id = ? OR ((username = ? OR linux_user = ?) AND role = 'application')", (d["id"], isolated_u, isolated_u))
         await db.execute("DELETE FROM wp_instances WHERE domain_id = ?", (d["id"],))
         await db.execute("DELETE FROM ssl_certificates WHERE domain_id = ?", (d["id"],))
         await db.execute("DELETE FROM domains WHERE id = ?", (d["id"],))
@@ -1360,7 +1360,7 @@ async def delete_domain(domain_id: int, current_user: dict = Depends(get_current
     """
     db = await get_db_connection()
     cursor = await db.execute("""
-        SELECT d.id, d.domain_name, d.webserver, d.user_id, u.username 
+        SELECT d.id, d.domain_name, d.linux_user, d.webserver, d.user_id, u.username 
         FROM domains d 
         JOIN users u ON d.user_id = u.id 
         WHERE d.id = ?
@@ -1386,7 +1386,7 @@ async def delete_domain(domain_id: int, current_user: dict = Depends(get_current
 
     # Gọi C gatekeeper: vhost remove <isolated_user> <domain> <webserver>
     clean_d = domain["domain_name"]
-    isolated_u = domain_to_linux_user(clean_d)
+    isolated_u = (domain["linux_user"] or "").strip() or domain_to_linux_user(clean_d)
     res = await run_gatekeeper("vhost", "remove", isolated_u, clean_d, domain["webserver"])
     if clean_d in ("phpmyadmin.sys", "phpmyadmin"):
         script_pma = f"{PRESSPANEL_BASE}/scripts/apps/phpmyadmin.sh"
@@ -1395,7 +1395,7 @@ async def delete_domain(domain_id: int, current_user: dict = Depends(get_current
     
     # Xóa khỏi database SQLite
     try:
-        await db.execute("DELETE FROM users WHERE web_domain_id = ? OR (username = ? AND role = 'application')", (domain_id, isolated_u))
+        await db.execute("DELETE FROM users WHERE web_domain_id = ? OR ((username = ? OR linux_user = ?) AND role = 'application')", (domain_id, isolated_u, isolated_u))
         await db.execute("DELETE FROM wp_instances WHERE domain_id = ?", (domain_id,))
         await db.execute("DELETE FROM ssl_certificates WHERE domain_id = ?", (domain_id,))
         await db.execute("DELETE FROM domains WHERE id = ?", (domain_id,))
