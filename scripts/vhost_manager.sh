@@ -564,7 +564,7 @@ EOF
 
                     # Khai báo virtualhost block trong httpd_config.conf nếu chưa có
                     if ! grep -q "virtualhost $DOMAIN" "$OLS_MAIN_CONF"; then
-                        local bw_line=""
+                        bw_line=""
                         if [ "$EFF_CAGE_MODE" = "strict" ] && command -v bwrap &>/dev/null; then
                             bw_line="  bubblewrap              2"
                         fi
