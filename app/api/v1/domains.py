@@ -129,8 +129,8 @@ def domain_to_linux_user(domain: str) -> str:
         return "roundcube"
     if not clean:
         clean = "webuser"
-    # Giới hạn 30 ký tự để phù hợp giới hạn username của Linux (thường max 32)
-    return clean[:30]
+    # Giới hạn 32 ký tự theo giới hạn cứng của Linux useradd
+    return clean[:32]
 
 def check_file_exists_privileged(path: str) -> bool:
     """Kiểm tra sự tồn tại của file, tự động fallback qua sudo nếu bị chặn quyền thư mục cha"""
