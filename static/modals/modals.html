@@ -1994,10 +1994,7 @@
                                 </label>
                                 <input type="text" v-model="newCustomer.username" placeholder="vd: myclient, shoponline" required
                                     class="w-full px-3.5 py-2.5 rounded-xl bg-surface border border-default text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 font-mono text-xs shadow-inner transition">
-                                <p class="text-[11px] text-slate-400 mt-1.5 flex items-center gap-1.5">
-                                    <i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i>
-                                    <span>Tài khoản Web Panel (không cấp SSH). Mỗi website khi tạo sẽ có Web User Linux riêng biệt <code class="text-emerald-400 bg-emerald-950/40 px-1.5 py-0.5 rounded border border-emerald-900/60 font-mono text-[10px]">/home/&lt;domain&gt;</code></span>
-                                </p>
+
                             </div>
 
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -2172,30 +2169,7 @@
                             </div>
                         </div>
 
-                        <!-- 3. Hạn Mức Tài Nguyên Cho Gói Hosting (Resource Quotas) -->
-                        <div class="space-y-3 p-4 rounded-xl bg-surface border border-default">
-                            <label class="block font-bold text-blue-400 text-xs flex items-center gap-2 uppercase tracking-wider text-[11px]">
-                                <i data-lucide="pie-chart" class="w-3.5 h-3.5"></i>
-                                <span>Hạn mức tài nguyên lưu trữ (Resource Quotas)</span>
-                            </label>
-                            <div class="grid grid-cols-3 gap-3">
-                                <div>
-                                    <label class="block text-[10px] text-slate-400 mb-1">Ổ Cứng (MB)</label>
-                                    <input type="number" v-model.number="newCustomer.disk_mb" min="500" max="500000"
-                                        class="w-full px-2.5 py-2 rounded-xl bg-surface border border-default text-white font-mono text-center text-xs shadow-inner focus:outline-none focus:border-blue-500">
-                                </div>
-                                <div>
-                                    <label class="block text-[10px] text-slate-400 mb-1">RAM (MB)</label>
-                                    <input type="number" v-model.number="newCustomer.mem_mb" min="256" max="65536"
-                                        class="w-full px-2.5 py-2 rounded-xl bg-surface border border-default text-white font-mono text-center text-xs shadow-inner focus:outline-none focus:border-blue-500">
-                                </div>
-                                <div>
-                                    <label class="block text-[10px] text-slate-400 mb-1">CPU (%) <span class="text-[9px] text-blue-400 font-mono">({{ (sysStats.cpu_cores || 1) * 100 }}% max)</span></label>
-                                    <input type="number" v-model.number="newCustomer.cpu_pct" min="10" :max="(sysStats.cpu_cores || 16) * 100" placeholder="100 = 1 core"
-                                        class="w-full px-2.5 py-2 rounded-xl bg-surface border border-default text-white font-mono text-center text-xs shadow-inner focus:outline-none focus:border-blue-500">
-                                </div>
-                            </div>
-                        </div>
+
                         </div>
 
                         <!-- Modal Actions (Fixed at bottom of form) -->

@@ -35,7 +35,7 @@
                     <select v-model="newDomain.package_id" class="w-full max-w-md px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white focus:outline-none focus:border-blue-500 font-mono">
                         <option :value="null">-- Mặc định (Theo hạn mức Hosting User) --</option>
                         <option v-for="p in websitePlans" :key="p.id" :value="p.id">
-                            {{ p.name }} ({{ (p.disk_mb/1024).toFixed(1) }}G Disk, {{ p.mem_mb }}M RAM, {{ p.cpu_pct }}% CPU)
+                            {{ p.name }} ({{ p.disk_mb >= 500000 ? 'Unlimited' : (p.disk_mb/1024).toFixed(1) + 'G' }} Disk, {{ p.mem_mb >= 65536 ? 'Unlimited' : p.mem_mb + 'M' }} RAM, {{ p.cpu_pct >= 1600 ? 'Unlimited' : p.cpu_pct + '%' }} CPU)
                         </option>
                     </select>
                 </div>

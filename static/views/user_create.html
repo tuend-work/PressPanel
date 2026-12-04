@@ -30,14 +30,8 @@
             <div class="px-5 divide-y divide-slate-800/70">
                 <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-start gap-3 py-3">
                     <label class="font-semibold text-slate-200 pt-1.5">Tên Đăng Nhập (Username) <span class="text-rose-400">*</span></label>
-                    <div>
-                        <input type="text" v-model="newCustomer.username" placeholder="vd: myclient, shoponline" required
-                            class="w-full max-w-sm px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white placeholder-slate-500 font-mono focus:outline-none focus:border-blue-500">
-                        <p class="text-[11px] text-slate-400 mt-1.5 flex items-center gap-1.5">
-                            <i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i>
-                            <span>Tài khoản Web Panel (không cấp SSH). Mỗi website khi tạo sẽ có Web User Linux riêng biệt <code class="text-emerald-400 bg-emerald-950/40 px-1.5 py-0.5 rounded-[7px] border border-emerald-900/60 font-mono text-[10px]">/home/&lt;domain&gt;</code></span>
-                        </p>
-                    </div>
+                    <input type="text" v-model="newCustomer.username" placeholder="vd: myclient, shoponline" required
+                        class="w-full max-w-sm px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white placeholder-slate-500 font-mono focus:outline-none focus:border-blue-500">
                 </div>
                 <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
                     <label class="font-semibold text-slate-200">Email Khách Hàng <span class="text-rose-400">*</span></label>
@@ -63,16 +57,11 @@
                     <label class="font-semibold text-slate-200">Gói Reseller (Reseller Package)</label>
                     <select v-model="newCustomer.package_id"
                         class="w-full max-w-md px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white focus:outline-none focus:border-blue-500 cursor-pointer">
-                        <option :value="null">-- Mặc định (Tùy chỉnh Quota tài nguyên bên dưới) --</option>
+                        <option :value="null">-- Mặc định --</option>
                         <option v-for="plan in resellerPlans" :key="plan.id" :value="plan.id">
-                            {{ plan.name }} ({{ (plan.disk_mb / 1024).toFixed(1) }} GB Disk, {{ plan.max_users || 'Unlimited' }} Users)
+                            {{ plan.name }} ({{ plan.disk_mb >= 500000 ? 'Unlimited' : (plan.disk_mb / 1024).toFixed(1) + ' GB' }} Disk, {{ plan.max_users || 'Unlimited' }} Users)
                         </option>
                     </select>
-                </div>
-                <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
-                    <label class="font-semibold text-slate-200">Giới Hạn Hosting Users (0 = Unlimited)</label>
-                    <input type="number" v-model.number="newCustomer.max_users" min="0" max="10000"
-                        class="w-44 px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono focus:outline-none focus:border-blue-500">
                 </div>
                 <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
                     <label class="font-semibold text-slate-200">Overselling</label>
@@ -150,9 +139,9 @@
                     <label class="font-semibold text-slate-200">Gói Dịch Vụ Mẫu (User Package)</label>
                     <select v-model="newCustomer.package_id"
                         class="w-full max-w-md px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white focus:outline-none focus:border-blue-500 cursor-pointer">
-                        <option :value="null">-- Mặc định (Tùy chỉnh Quota tài nguyên bên dưới) --</option>
+                        <option :value="null">-- Mặc định --</option>
                         <option v-for="plan in userPlans" :key="plan.id" :value="plan.id">
-                            {{ plan.name }} ({{ (plan.disk_mb / 1024).toFixed(1) }} GB Disk, {{ plan.max_domains }} Sites)
+                            {{ plan.name }} ({{ plan.disk_mb >= 500000 ? 'Unlimited' : (plan.disk_mb / 1024).toFixed(1) + ' GB' }} Disk, {{ plan.max_domains >= 1000 ? 'Unlimited' : plan.max_domains }} Sites)
                         </option>
                     </select>
                 </div>
@@ -181,37 +170,6 @@
             </div>
         </div>
 
-        <!-- NHÓM 3: HẠN MỨC TÀI NGUYÊN -->
-        <div class="bg-surface-subtle border border-slate-800 rounded-[7px] overflow-hidden">
-            <div class="px-5 py-3 bg-slate-900/70 border-b border-slate-800 flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2">
-                    <i data-lucide="pie-chart" class="w-4 h-4 text-blue-400"></i>
-                    <h3 class="text-sm font-bold text-white">Hạn mức tài nguyên (Resource Quotas)</h3>
-                </div>
-                <div class="flex items-center gap-1 text-[10px]">
-                    <button type="button" @click="newCustomer.cpu_pct=100; newCustomer.mem_mb=1024; newCustomer.disk_mb=5120" class="px-2 py-0.5 rounded-[7px] bg-slate-800 hover:bg-slate-700 text-slate-300">1C/1G/5G</button>
-                    <button type="button" @click="newCustomer.cpu_pct=200; newCustomer.mem_mb=2048; newCustomer.disk_mb=10240" class="px-2 py-0.5 rounded-[7px] bg-slate-800 hover:bg-slate-700 text-slate-300">2C/2G/10G</button>
-                    <button type="button" @click="newCustomer.cpu_pct=400; newCustomer.mem_mb=4096; newCustomer.disk_mb=20480" class="px-2 py-0.5 rounded-[7px] bg-slate-800 hover:bg-slate-700 text-slate-300">4C/4G/20G</button>
-                </div>
-            </div>
-            <div class="px-5 divide-y divide-slate-800/70">
-                <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
-                    <label class="font-semibold text-slate-200">Disk Space Quota (MB)</label>
-                    <input type="number" v-model.number="newCustomer.disk_mb" min="500" max="5000000"
-                        class="w-44 px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono focus:outline-none focus:border-blue-500">
-                </div>
-                <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
-                    <label class="font-semibold text-slate-200">RAM Memory Limit (MB)</label>
-                    <input type="number" v-model.number="newCustomer.mem_mb" min="256" max="524288"
-                        class="w-44 px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono focus:outline-none focus:border-blue-500">
-                </div>
-                <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
-                    <label class="font-semibold text-slate-200">CPU Limit (%) <span class="text-[10px] text-blue-400 font-mono">({{ (sysStats.cpu_cores || 1) * 100 }}% max)</span></label>
-                    <input type="number" v-model.number="newCustomer.cpu_pct" min="10" :max="(sysStats.cpu_cores || 16) * 100" placeholder="100 = 1 core"
-                        class="w-44 px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono focus:outline-none focus:border-blue-500">
-                </div>
-            </div>
-        </div>
 
         <div class="flex justify-end items-center gap-2">
             <button type="button" @click="closeUserCreate" class="ui-btn ui-btn-outline ui-btn-sm">Hủy</button>

@@ -502,69 +502,32 @@ async def init_database():
             except Exception:
                 pass
 
-        # Tạo các gói Service Plans mẫu (Hosting Plans) nếu chưa có
-        cursor = await db.execute("SELECT id FROM packages WHERE id = 1")
-        pkg1 = await cursor.fetchone()
-        if not pkg1:
-            await db.execute("""
-                INSERT INTO packages (id, owner_id, name, package_type, cpu_pct, mem_mb, disk_mb, io_weight, pids_max, max_domains, max_databases, allow_ssh)
-                VALUES (1, 0, 'Admin Unlimited Plan', 'reseller', 400, 8192, 102400, 100, 500, 100, 100, 1)
-            """)
-
-        # Gói 201 & 202: Default Reseller Plans
-        reseller_default_plans = [
-            (201, 'Reseller Starter', 200, 2048, 20480, 120, 200, 25, 25, 0, 10, 1),
-            (202, 'Reseller Pro', 400, 4096, 51200, 150, 400, 100, 100, 0, 50, 1),
+        # Khởi tạo 2 gói mặc định Mini (tối thiểu 100% CPU / 1024MB RAM / 1024MB SSD) & Pro (Unlimited) cho mỗi phân cấp
+        # (id, name, package_type, plan_type, cpu_pct, mem_mb, disk_mb, io_weight, pids_max, max_domains, max_databases, allow_ssh, max_users, rate_limit, max_inodes, io_mbps, iops_limit)
+        default_tier_packages = [
+            (1, 'Admin Unlimited Plan', 'reseller', 'reseller', 1600, 65536, 500000, 100, 500, 1000, 0, 1, 0, '0', 10000000, 5000, 500000),
+            # Reseller Packages: Mini & Pro
+            (201, 'Mini', 'reseller', 'reseller', 100, 1024, 1024, 100, 100, 1, 1, 0, 1, '0', 250000, 50, 2000),
+            (202, 'Pro', 'reseller', 'reseller', 1600, 65536, 500000, 100, 500, 1000, 0, 0, 0, '0', 10000000, 5000, 500000),
+            # User (Hosting) Packages: Mini & Pro
+            (2, 'Mini', 'user', 'user', 100, 1024, 1024, 100, 100, 1, 1, 0, 0, '0', 250000, 50, 2000),
+            (3, 'Pro', 'user', 'user', 1600, 65536, 500000, 100, 500, 1000, 0, 0, 0, '0', 10000000, 5000, 500000),
+            # Website (Web App) Plans: Mini & Pro
+            (101, 'Mini', 'user', 'website', 100, 1024, 1024, 100, 100, 1, 1, 0, 0, '0', 250000, 50, 2000),
+            (102, 'Pro', 'user', 'website', 1600, 65536, 500000, 100, 500, 1, 0, 1, 0, '0', 10000000, 5000, 500000),
         ]
-        for rpid, rpname, rpcpu, rpmem, rpdisk, rpio, rppids, rpdoms, rpdbs, rpssh, rpmaxu, rpover in reseller_default_plans:
-            r_cur = await db.execute("SELECT id FROM packages WHERE id = ?", (rpid,))
-            if not await r_cur.fetchone():
+        for pid, pname, ppkg_type, pplan_type, pcpu, pmem, pdisk, pio, ppids, pdoms, pdbs, pssh, pmaxu, prate, pinodes, piombps, piops in default_tier_packages:
+            p_cur = await db.execute("SELECT id FROM packages WHERE id = ?", (pid,))
+            if not await p_cur.fetchone():
                 await db.execute("""
-                    INSERT INTO packages (id, owner_id, name, package_type, plan_type, cpu_pct, mem_mb, disk_mb, io_weight, pids_max, max_domains, max_databases, allow_ssh, max_sub_users, max_users, allow_overselling)
-                    VALUES (?, 0, ?, 'reseller', 'reseller', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, (rpid, rpname, rpcpu, rpmem, rpdisk, rpio, rppids, rpdoms, rpdbs, rpssh, rpmaxu, rpmaxu, rpover))
-
-        # Gói 2: Standard Plan (Mặc định cho Customer)
-        cursor = await db.execute("SELECT id FROM packages WHERE id = 2")
-        pkg2 = await cursor.fetchone()
-        if not pkg2:
-            await db.execute("""
-                INSERT INTO packages (id, owner_id, name, package_type, cpu_pct, mem_mb, disk_mb, io_weight, pids_max, max_domains, max_databases, allow_ssh)
-                VALUES (2, 0, 'Standard Web Hosting', 'user', 100, 1024, 5120, 100, 100, 5, 5, 1)
-            """)
-
-        # Gói 3: Pro WordPress Plan
-        cursor = await db.execute("SELECT id FROM packages WHERE id = 3")
-        pkg3 = await cursor.fetchone()
-        if not pkg3:
-            await db.execute("""
-                INSERT INTO packages (id, owner_id, name, package_type, cpu_pct, mem_mb, disk_mb, io_weight, pids_max, max_domains, max_databases, allow_ssh)
-                VALUES (3, 0, 'Pro WordPress Turbo', 'user', 200, 2048, 20480, 150, 200, 15, 15, 1)
-            """)
-
-        # Gói 4: Starter Mini Plan (User Package)
-        cursor = await db.execute("SELECT id FROM packages WHERE id = 4")
-        pkg4 = await cursor.fetchone()
-        if not pkg4:
-            await db.execute("""
-                INSERT INTO packages (id, owner_id, name, package_type, plan_type, cpu_pct, mem_mb, disk_mb, io_weight, pids_max, max_domains, max_databases, allow_ssh, rate_limit)
-                VALUES (4, 0, 'Starter Mini', 'user', 'user', 50, 512, 2048, 80, 50, 1, 1, 0, '0')
-            """)
-
-        # Seed các gói Website Plans chuẩn PressPanel (plan_type = 'website')
-        website_default_plans = [
-            (101, 'Website Starter Mini', 50, 512, 2048, 80, 50, 1, 1, 1, '512k'),
-            (102, 'Website Standard', 100, 1024, 5120, 100, 100, 1, 5, 1, '1m'),
-            (103, 'Website Pro Turbo', 200, 2048, 20480, 150, 200, 1, 15, 1, '2m'),
-            (104, 'Website Unlimited', 400, 4096, 40960, 150, 300, 1, 50, 1, '0'),
-        ]
-        for wpid, wpname, wpcpu, wpmem, wpdisk, wpio, wppids, wpdoms, wpdbs, wpssh, wprate in website_default_plans:
-            w_cur = await db.execute("SELECT id FROM packages WHERE id = ?", (wpid,))
-            if not await w_cur.fetchone():
-                await db.execute("""
-                    INSERT INTO packages (id, owner_id, name, package_type, plan_type, cpu_pct, mem_mb, disk_mb, io_weight, pids_max, max_domains, max_databases, allow_ssh, rate_limit)
-                    VALUES (?, 0, ?, 'user', 'website', ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, (wpid, wpname, wpcpu, wpmem, wpdisk, wpio, wppids, wpdoms, wpdbs, wpssh, wprate))
+                    INSERT INTO packages (
+                        id, owner_id, name, package_type, plan_type,
+                        cpu_pct, mem_mb, disk_mb, io_weight, pids_max,
+                        max_domains, max_databases, allow_ssh, max_sub_users, max_users, allow_overselling,
+                        rate_limit, max_inodes, io_mbps, iops_limit
+                    )
+                    VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
+                """, (pid, pname, ppkg_type, pplan_type, pcpu, pmem, pdisk, pio, ppids, pdoms, pdbs, pssh, pmaxu, pmaxu, prate, pinodes, piombps, piops))
 
         # Migration: Gỡ bỏ toàn bộ User Package bị gán nhầm vào bảng domains
         try:
