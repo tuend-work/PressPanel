@@ -669,7 +669,7 @@
             // Tải động các modules HTML riêng biệt trước khi Vue mount để tối ưu tốc độ
             const viewFiles = [
                 'dashboard.html', 'domains.html', 'wp.html', 'apps.html',
-                'customers.html', 'user_editor.html', 'domain_editor.html', 'service_plans.html', 'plan_editor.html', 'databases.html',
+                'customers.html', 'user_create.html', 'user_editor.html', 'domain_create.html', 'domain_editor.html', 'service_plans.html', 'plan_editor.html', 'databases.html',
                 'files.html', 'others.html', 'settings.html', 'profile.html', 'crons.html', 'monitoring.html',
                 'firewall.html', 'backups.html', 'cloudflare.html', 'logs.html', 'updates.html'
             ];
@@ -750,11 +750,11 @@
                     const hash = window.location.hash.replace('#', '').trim();
                     const validTabs = [
                         'dashboard', 'domains', 'mail', 'files', 'databases',
-                        'monitoring', 'wp', 'service_plans', 'plan_editor', 'resellers', 'customers', 'user_editor', 'domain_editor',
+                        'monitoring', 'wp', 'service_plans', 'plan_editor', 'resellers', 'customers', 'user_create', 'user_editor', 'domain_create', 'domain_editor',
                         'apps', 'firewall', 'backups', 'tools_settings', 'profile', 'crons', 'cloudflare', 'logs', 'updates'
                     ];
                     let chosen = validTabs.includes(hash) ? hash : (isWebUser.value ? 'domains' : 'dashboard');
-                    if (isWebUser.value && (chosen === 'dashboard' || chosen === 'service_plans' || chosen === 'plan_editor' || chosen === 'resellers' || chosen === 'customers' || chosen === 'apps' || chosen === 'firewall' || chosen === 'tools_settings')) {
+                    if (isWebUser.value && (chosen === 'dashboard' || chosen === 'service_plans' || chosen === 'plan_editor' || chosen === 'resellers' || chosen === 'customers' || chosen === 'user_create' || chosen === 'domain_create' || chosen === 'apps' || chosen === 'firewall' || chosen === 'tools_settings')) {
                         chosen = 'domains';
                     }
                     if (chosen === 'resellers' && currentUser.value?.role !== 'admin') {
@@ -826,8 +826,30 @@
                         php_version: '8.2',
                         install_wp: false
                     };
-                    showAddCustomerModal.value = true;
+                    showAddCustomerModal.value = false;
+                    if (currentTab.value !== 'user_create') {
+                        userCreateReturnTab.value = currentTab.value || (isRes ? 'resellers' : 'customers');
+                    }
+                    currentTab.value = 'user_create';
                     fetchServicePlans();
+                };
+                const userCreateReturnTab = ref('customers');
+                const closeUserCreate = () => {
+                    showAddCustomerModal.value = false;
+                    currentTab.value = userCreateReturnTab.value || (newCustomer.value?.role === 'reseller' ? 'resellers' : 'customers');
+                };
+                const domainCreateReturnTab = ref('domains');
+                const openAddDomainPage = () => {
+                    showAddDomainModal.value = false;
+                    if (currentTab.value !== 'domain_create') {
+                        domainCreateReturnTab.value = currentTab.value || 'domains';
+                    }
+                    currentTab.value = 'domain_create';
+                    fetchServicePlans();
+                };
+                const closeDomainCreate = () => {
+                    showAddDomainModal.value = false;
+                    currentTab.value = domainCreateReturnTab.value || 'domains';
                 };
                 const isImpersonating = ref(!!sessionStorage.getItem('wpc_admin_backup_token'));
                 const impersonatorTitle = computed(() => {
@@ -3582,6 +3604,7 @@ geo $limit_rate {
                         }
                         if (res.ok) {
                             showAddDomainModal.value = false;
+                            if (currentTab.value === 'domain_create') closeDomainCreate();
                             newDomain.value.domain_name = '';
                             fetchDomains();
                             fetchSystemStatus();
@@ -4368,6 +4391,7 @@ geo $limit_rate {
                         if (res.ok) {
                             showAlert(data.message || 'Tạo Customer thành công!');
                             showAddCustomerModal.value = false;
+                            if (currentTab.value === 'user_create') closeUserCreate();
                             newCustomer.value = {
                                 username: '',
                                 email: '',
@@ -15367,7 +15391,8 @@ if ($host ~* ^www\\.(.*)$) {
                 return {
                     token, currentUser, currentTab, domains, showAddDomainModal, isHostingUser, isWebUser,
                     pleskSubTab, showConnectionInfoModal,
-                    customers, resellerAccounts, hostingUserAccounts, resellerPlans, openAddCustomerModal,
+                    customers, resellerAccounts, hostingUserAccounts, resellerPlans, openAddCustomerModal, closeUserCreate,
+                    openAddDomainPage, closeDomainCreate,
                     showAddCustomerModal, creatingCustomer, newCustomer, isImpersonating, impersonatorTitle,
                     customerSearchQuery, customerStatusFilter, filteredCustomers,
                     selectedCustomerIds, selectedDomainIds, selectedSubIds, showCustomerStatusMenu, showSubStatusMenu,

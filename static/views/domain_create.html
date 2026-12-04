@@ -1,0 +1,379 @@
+<!-- VIEW: TRANG THÊM WEB APPLICATION MỚI (WHM STYLE) -->
+<div v-if="currentTab === 'domain_create'" class="space-y-4 max-w-7xl mx-auto pb-12">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+            <button type="button" @click="closeDomainCreate" class="ui-btn ui-btn-outline ui-btn-sm">
+                <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+                <span>Quay lại</span>
+            </button>
+            <span class="ui-badge ui-badge-info font-mono truncate">Thêm Web Application Mới</span>
+        </div>
+        <div class="flex items-center gap-2">
+            <button type="button" @click="closeDomainCreate" class="ui-btn ui-btn-outline ui-btn-sm">Hủy</button>
+            <button type="button" @click="handleAddDomain" class="ui-btn ui-btn-primary ui-btn-sm">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                <span>Tạo Website</span>
+            </button>
+        </div>
+    </div>
+
+    <form @submit.prevent="handleAddDomain" class="space-y-6 text-xs">
+        <!-- NHÓM 1: THÔNG TIN TÊN MIỀN & TÀI NGUYÊN -->
+        <div class="bg-surface-subtle border border-slate-800 rounded-[7px] overflow-hidden">
+            <div class="px-5 py-3 bg-slate-900/70 border-b border-slate-800 flex items-center gap-2">
+                <i data-lucide="globe" class="w-4 h-4 text-blue-400"></i>
+                <h3 class="text-sm font-bold text-white">1. Thông Tin Tên Miền &amp; Tài Nguyên</h3>
+            </div>
+            <div class="px-5 divide-y divide-slate-800/70">
+                <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                    <label class="font-semibold text-slate-200">Tên Miền (Domain) <span class="text-rose-400">*</span></label>
+                    <input type="text" v-model="newDomain.domain_name" placeholder="example.com" required
+                        class="w-full max-w-md px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 font-mono">
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                    <label class="font-semibold text-slate-200">Gói Tài Nguyên (Website Plan)</label>
+                    <select v-model="newDomain.package_id" class="w-full max-w-md px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white focus:outline-none focus:border-blue-500 font-mono">
+                        <option :value="null">-- Mặc định (Theo hạn mức Hosting User) --</option>
+                        <option v-for="p in websitePlans" :key="p.id" :value="p.id">
+                            {{ p.name }} ({{ (p.disk_mb/1024).toFixed(1) }}G Disk, {{ p.mem_mb }}M RAM, {{ p.cpu_pct }}% CPU)
+                        </option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <!-- NHÓM 2: KIỂU WEBSITE & CẤU HÌNH MÔI TRƯỜNG -->
+        <div class="bg-surface-subtle border border-slate-800 rounded-[7px] overflow-hidden">
+            <div class="px-5 py-3 bg-slate-900/70 border-b border-slate-800 flex items-center gap-2">
+                <i data-lucide="layers" class="w-4 h-4 text-blue-400"></i>
+                <h3 class="text-sm font-bold text-white">2. Kiểu Website &amp; Cấu Hình Môi Trường</h3>
+            </div>
+            <div class="p-5 space-y-5">
+                <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                    <button type="button" @click="newDomain.app_type = 'wordpress'; newDomain.install_wp = true"
+                        :class="newDomain.app_type === 'wordpress' ? 'bg-blue-600/20 border-blue-500 text-white shadow' : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'"
+                        class="p-3 rounded-[7px] border text-center transition flex flex-col items-center gap-1.5">
+                        <i data-lucide="globe" class="w-4 h-4 text-blue-400"></i>
+                        <span class="font-bold text-[11px]">WordPress</span>
+                    </button>
+                    <button type="button" @click="newDomain.app_type = 'laravel'; newDomain.install_wp = false"
+                        :class="newDomain.app_type === 'laravel' ? 'bg-rose-600/20 border-rose-500 text-white shadow' : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'"
+                        class="p-3 rounded-[7px] border text-center transition flex flex-col items-center gap-1.5">
+                        <i data-lucide="flame" class="w-4 h-4 text-rose-400"></i>
+                        <span class="font-bold text-[11px]">Laravel</span>
+                    </button>
+                    <button type="button" @click="newDomain.app_type = 'php'; newDomain.install_wp = false"
+                        :class="newDomain.app_type === 'php' ? 'bg-indigo-600/20 border-indigo-500 text-white shadow' : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'"
+                        class="p-3 rounded-[7px] border text-center transition flex flex-col items-center gap-1.5">
+                        <i data-lucide="code-2" class="w-4 h-4 text-indigo-400"></i>
+                        <span class="font-bold text-[11px]">PHP / Static</span>
+                    </button>
+                    <button type="button" @click="newDomain.app_type = 'nodejs'; newDomain.install_wp = false"
+                        :class="newDomain.app_type === 'nodejs' ? 'bg-emerald-600/20 border-emerald-500 text-white shadow' : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'"
+                        class="p-3 rounded-[7px] border text-center transition flex flex-col items-center gap-1.5">
+                        <i data-lucide="hexagon" class="w-4 h-4 text-emerald-400"></i>
+                        <span class="font-bold text-[11px]">Node.js</span>
+                    </button>
+                    <button type="button" @click="newDomain.app_type = 'proxy'; newDomain.install_wp = false"
+                        :class="newDomain.app_type === 'proxy' ? 'bg-amber-600/20 border-amber-500 text-white shadow' : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'"
+                        class="p-3 rounded-[7px] border text-center transition flex flex-col items-center gap-1.5">
+                        <i data-lucide="git-fork" class="w-4 h-4 text-amber-400"></i>
+                        <span class="font-bold text-[11px]">Reverse Proxy</span>
+                    </button>
+                </div>
+
+                <!-- A. WORDPRESS -->
+                <div v-if="newDomain.app_type === 'wordpress'" class="divide-y divide-slate-800/70">
+                    <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                        <label class="font-semibold text-slate-200">Phiên Bản PHP</label>
+                        <select v-model="newDomain.php_version" class="w-full max-w-md px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                            <option v-for="p in (installedPhpVersions.length ? installedPhpVersions : allPhpVersions)" :key="p.ver" :value="p.ver">
+                                {{ p.label }} {{ p.handler ? '— ' + p.handler : '' }}
+                            </option>
+                        </select>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                        <label class="font-semibold text-slate-200">Tiêu Đề Website</label>
+                        <input type="text" v-model="newDomain.wp_title" placeholder="My WordPress Site"
+                            class="w-full max-w-md px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white">
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                        <label class="font-semibold text-slate-200">Admin User / Pass</label>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-w-md">
+                            <input type="text" v-model="newDomain.wp_admin_user" placeholder="admin"
+                                class="w-full px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                            <div class="flex gap-1">
+                                <input type="text" v-model="newDomain.wp_admin_pass" placeholder="Mật khẩu WP Admin"
+                                    class="w-full px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                                <button type="button" @click="newDomain.wp_admin_pass = Math.random().toString(36).slice(-10) + 'A1!'"
+                                    class="px-2.5 rounded-[7px] bg-slate-800 hover:bg-slate-700 text-slate-300 inline-flex items-center justify-center" title="Tạo ngẫu nhiên">
+                                    <i data-lucide="shuffle" class="w-3.5 h-3.5"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                        <label class="font-semibold text-slate-200">Ngôn Ngữ &amp; Email</label>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-w-md">
+                            <select v-model="newDomain.wp_lang" class="w-full px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white">
+                                <option value="vi">Tiếng Việt (vi)</option>
+                                <option value="en_US">English (en_US)</option>
+                            </select>
+                            <input type="email" v-model="newDomain.wp_admin_email" placeholder="admin@example.com"
+                                class="w-full px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- B. LARAVEL -->
+                <div v-if="newDomain.app_type === 'laravel'" class="divide-y divide-slate-800/70">
+                    <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                        <label class="font-semibold text-slate-200">Phiên Bản PHP</label>
+                        <select v-model="newDomain.php_version" class="w-full max-w-md px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                            <option v-for="p in (installedPhpVersions.length ? installedPhpVersions : allPhpVersions)" :key="p.ver" :value="p.ver">
+                                {{ p.label }} {{ p.handler ? '— ' + p.handler : '' }}
+                            </option>
+                        </select>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                        <label class="font-semibold text-slate-200">Document Root</label>
+                        <input type="text" v-model="newDomain.doc_root_sub" placeholder="/public"
+                            class="w-full max-w-md px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                        <label class="font-semibold text-slate-200">Git Repo (Tùy chọn)</label>
+                        <input type="text" v-model="newDomain.git_url" placeholder="https://github.com/user/laravel-app.git"
+                            class="w-full max-w-md px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                        <label class="font-semibold text-slate-200">Queue Worker</label>
+                        <label class="inline-flex items-center gap-2 cursor-pointer text-slate-300">
+                            <input type="checkbox" v-model="newDomain.laravel_queue" class="accent-rose-500 w-4 h-4">
+                            <span>Bật Supervisor Queue Worker (<code>php artisan queue:work</code>)</span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- C. PHP THUẦN / STATIC -->
+                <div v-if="newDomain.app_type === 'php'" class="divide-y divide-slate-800/70">
+                    <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                        <label class="font-semibold text-slate-200">Phiên Bản PHP</label>
+                        <select v-model="newDomain.php_version" class="w-full max-w-md px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                            <option v-for="p in (installedPhpVersions.length ? installedPhpVersions : allPhpVersions)" :key="p.ver" :value="p.ver">
+                                {{ p.label }} {{ p.handler ? '— ' + p.handler : '' }}
+                            </option>
+                        </select>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                        <label class="font-semibold text-slate-200">Document Root</label>
+                        <input type="text" v-model="newDomain.doc_root_sub" placeholder="/ (mặc định public_html)"
+                            class="w-full max-w-md px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                    </div>
+                </div>
+
+                <!-- D. NODE.JS PROJECT -->
+                <div v-if="newDomain.app_type === 'nodejs'" class="space-y-3">
+                    <div class="ui-subtabs-bar">
+                        <div class="ui-subtabs-list">
+                            <button type="button" @click="newDomain.node_mode = 'default'" :class="['ui-subtab', newDomain.node_mode === 'default' ? 'active' : '']">Default Project</button>
+                            <button type="button" @click="newDomain.node_mode = 'pm2'" :class="['ui-subtab', newDomain.node_mode === 'pm2' ? 'active' : '']">PM2 Project</button>
+                        </div>
+                    </div>
+                    <div v-if="newDomain.node_mode === 'default'" class="divide-y divide-slate-800/70">
+                        <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                            <label class="font-semibold text-slate-200">Run Directory (Path)</label>
+                            <div class="flex flex-wrap gap-2 max-w-xl">
+                                <input type="text" v-model="newDomain.node_path" placeholder="/home/user/domains/example.com"
+                                    class="flex-1 min-w-[200px] px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                                <input type="text" v-model="newDomain.git_url" placeholder="Git URL (tùy chọn)"
+                                    class="w-52 px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                            <label class="font-semibold text-slate-200">Project Name <span class="text-rose-400">*</span></label>
+                            <input type="text" v-model="newDomain.node_name" placeholder="my-node-app"
+                                class="w-full max-w-md px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                            <label class="font-semibold text-slate-200">Run Opt (Startup)</label>
+                            <div class="flex items-center gap-2 max-w-md">
+                                <input type="text" v-model="newDomain.node_start" placeholder="npm start / node app.js"
+                                    class="w-full px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                                <span class="text-[10px] text-slate-400 shrink-0">* package.json script</span>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                            <label class="font-semibold text-slate-200">Port &amp; Node Version</label>
+                            <div class="grid grid-cols-2 gap-2 max-w-md">
+                                <input type="number" v-model.number="newDomain.node_port" min="1024" max="65535" placeholder="3000"
+                                    class="w-full px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                                <select v-model="newDomain.node_version" class="w-full px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                                    <option value="22">Node v22 LTS</option>
+                                    <option value="20">Node v20 LTS</option>
+                                    <option value="18">Node v18 LTS</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                            <label class="font-semibold text-slate-200">Remark</label>
+                            <input type="text" v-model="newDomain.remark" placeholder="Ghi chú project..."
+                                class="w-full max-w-md px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white">
+                        </div>
+                    </div>
+                    <div v-else class="divide-y divide-slate-800/70">
+                        <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                            <label class="font-semibold text-slate-200">Project Name <span class="text-rose-400">*</span></label>
+                            <input type="text" v-model="newDomain.node_name" placeholder="my-pm2-app"
+                                class="w-full max-w-md px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                            <label class="font-semibold text-slate-200">Node Version &amp; Port</label>
+                            <div class="grid grid-cols-2 gap-2 max-w-md">
+                                <select v-model="newDomain.node_version" class="w-full px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                                    <option value="22">Node v22 LTS</option>
+                                    <option value="20">Node v20 LTS</option>
+                                    <option value="18">Node v18 LTS</option>
+                                </select>
+                                <input type="number" v-model.number="newDomain.node_port" min="1024" max="65535" placeholder="3000"
+                                    class="w-full px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                            <label class="font-semibold text-slate-200">Startup File <span class="text-rose-400">*</span></label>
+                            <input type="text" v-model="newDomain.node_start" placeholder="app.js hoặc ecosystem.config.cjs"
+                                class="w-full max-w-md px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                            <label class="font-semibold text-slate-200">Run Directory <span class="text-rose-400">*</span></label>
+                            <input type="text" v-model="newDomain.node_path" placeholder="/home/user/domains/example.com"
+                                class="w-full max-w-md px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                            <label class="font-semibold text-slate-200">Cluster &amp; Memory Limit</label>
+                            <div class="grid grid-cols-2 gap-2 max-w-md">
+                                <input type="number" v-model.number="newDomain.pm2_cluster" min="1" max="32" placeholder="1 (instances)"
+                                    class="w-full px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                                <div class="flex items-center gap-1.5">
+                                    <input type="number" v-model.number="newDomain.pm2_mem_mb" min="128" max="32768" placeholder="1024"
+                                        class="w-full px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                                    <span class="text-slate-400 font-mono">MB</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                            <label class="font-semibold text-slate-200">Package Manager</label>
+                            <div class="flex flex-wrap items-center gap-3">
+                                <select v-model="newDomain.node_pkg_mgr" class="w-32 px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                                    <option value="npm">npm</option>
+                                    <option value="pnpm">pnpm</option>
+                                    <option value="yarn">yarn</option>
+                                    <option value="bun">bun</option>
+                                </select>
+                                <label class="inline-flex items-center gap-1.5 cursor-pointer text-slate-300">
+                                    <input type="checkbox" v-model="newDomain.node_no_install" class="accent-emerald-500">
+                                    <span>Do not install node_modules</span>
+                                </label>
+                                <label class="inline-flex items-center gap-1.5 cursor-pointer text-slate-300">
+                                    <input type="checkbox" v-model="newDomain.pm2_autorestart" class="accent-emerald-500">
+                                    <span>Auto Restart</span>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- E. REVERSE PROXY PROJECT -->
+                <div v-if="newDomain.app_type === 'proxy'" class="space-y-3">
+                    <div class="ui-subtabs-bar">
+                        <div class="ui-subtabs-list">
+                            <button type="button" @click="newDomain.proxy_mode = 'default'" :class="['ui-subtab', newDomain.proxy_mode === 'default' ? 'active' : '']">Default project</button>
+                            <button type="button" @click="newDomain.proxy_mode = 'supervisor'" :class="['ui-subtab', newDomain.proxy_mode === 'supervisor' ? 'active' : '']">Create with Supervisor</button>
+                        </div>
+                    </div>
+                    <div class="divide-y divide-slate-800/70">
+                        <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                            <label class="font-semibold text-slate-200">Target <span class="text-rose-400">*</span></label>
+                            <div class="flex gap-2 max-w-md">
+                                <select v-model="newDomain.proxy_target_type" class="w-36 px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white">
+                                    <option value="url">URL address</option>
+                                    <option value="unix">UNIX socket</option>
+                                </select>
+                                <input type="text" v-model="newDomain.proxy_target"
+                                    :placeholder="newDomain.proxy_target_type === 'unix' ? '/run/app.sock' : 'http://127.0.0.1:3000'"
+                                    class="w-full px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                            <label class="font-semibold text-slate-200">Send Host</label>
+                            <input type="text" v-model="newDomain.proxy_host" placeholder="$http_host"
+                                class="w-full max-w-md px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                            <label class="font-semibold text-slate-200">URL Rewrite</label>
+                            <div class="grid grid-cols-2 gap-2 max-w-md">
+                                <input type="text" v-model="newDomain.proxy_rewrite_from" placeholder="/aaa (tùy chọn)"
+                                    class="w-full px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                                <input type="text" v-model="newDomain.proxy_rewrite_to" placeholder="/bbb (tùy chọn)"
+                                    class="w-full px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                            <label class="font-semibold text-slate-200">Remark</label>
+                            <input type="text" v-model="newDomain.remark" placeholder="Ghi chú Reverse Proxy..."
+                                class="w-full max-w-md px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white">
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- NHÓM 3: TẠO DATABASE KÈM THEO -->
+        <div class="bg-surface-subtle border border-slate-800 rounded-[7px] overflow-hidden">
+            <div class="px-5 py-3 bg-slate-900/70 border-b border-slate-800 flex items-center justify-between">
+                <label class="flex items-center gap-2 font-bold text-white cursor-pointer select-none">
+                    <input type="checkbox" v-model="newDomain.create_db" class="w-4 h-4 accent-blue-500 rounded">
+                    <i data-lucide="database" class="w-4 h-4 text-blue-400"></i>
+                    <span>3. Tạo Database Kèm Theo</span>
+                </label>
+                <span class="text-[10px] text-slate-400">MySQL / MariaDB</span>
+            </div>
+            <div v-if="newDomain.create_db" class="px-5 divide-y divide-slate-800/70">
+                <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                    <label class="font-semibold text-slate-200">Kiểu Database</label>
+                    <select v-model="newDomain.db_type" class="w-full max-w-md px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white">
+                        <option value="mysql">MySQL / MariaDB</option>
+                    </select>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                    <label class="font-semibold text-slate-200">Tên Database <span class="text-rose-400">*</span></label>
+                    <input type="text" v-model="newDomain.db_name" placeholder="db_example" required
+                        class="w-full max-w-md px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                    <label class="font-semibold text-slate-200">Database User <span class="text-rose-400">*</span></label>
+                    <input type="text" v-model="newDomain.db_user" placeholder="user_example" required
+                        class="w-full max-w-md px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                    <label class="font-semibold text-slate-200">Mật Khẩu <span class="text-rose-400">*</span></label>
+                    <div class="flex gap-1.5 max-w-md">
+                        <input type="text" v-model="newDomain.db_password" placeholder="Mật khẩu mạnh" required
+                            class="w-full px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                        <button type="button" @click="newDomain.db_password = Math.random().toString(36).slice(-10) + 'A1!'"
+                            class="px-3 py-1.5 rounded-[7px] bg-slate-800 hover:bg-slate-700 text-slate-300 shrink-0 inline-flex items-center justify-center" title="Tạo ngẫu nhiên">
+                            <i data-lucide="shuffle" class="w-3.5 h-3.5"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="flex justify-end items-center gap-2">
+            <button type="button" @click="closeDomainCreate" class="ui-btn ui-btn-outline ui-btn-sm">Hủy</button>
+            <button type="submit" class="ui-btn ui-btn-primary ui-btn-sm">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                <span>Tạo Website</span>
+            </button>
+        </div>
+    </form>
+</div>

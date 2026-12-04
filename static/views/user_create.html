@@ -1,0 +1,225 @@
+<!-- VIEW: TRANG TẠO TÀI KHOẢN RESELLER / HOSTING USER (WHM STYLE) -->
+<div v-if="currentTab === 'user_create'" class="space-y-4 max-w-7xl mx-auto pb-12">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+            <button type="button" @click="closeUserCreate" class="ui-btn ui-btn-outline ui-btn-sm">
+                <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+                <span>Quay lại</span>
+            </button>
+            <span class="ui-badge ui-badge-info font-mono truncate">
+                {{ newCustomer.role === 'reseller' ? 'Thêm Tài Khoản Reseller Mới' : 'Thêm Hosting User Mới' }}
+            </span>
+        </div>
+        <div class="flex items-center gap-2">
+            <button type="button" @click="closeUserCreate" class="ui-btn ui-btn-outline ui-btn-sm">Hủy</button>
+            <button type="button" @click="handleAddCustomer" :disabled="creatingCustomer" class="ui-btn ui-btn-primary ui-btn-sm">
+                <span v-if="creatingCustomer" class="inline-flex items-center"><i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i></span>
+                <span v-else class="inline-flex items-center"><i data-lucide="check" class="w-3.5 h-3.5"></i></span>
+                <span>{{ creatingCustomer ? 'Đang Khởi Tạo...' : (newCustomer.role === 'reseller' ? 'Tạo Reseller' : 'Tạo Hosting User') }}</span>
+            </button>
+        </div>
+    </div>
+
+    <form @submit.prevent="handleAddCustomer" class="space-y-6 text-xs">
+        <!-- NHÓM 1: THÔNG TIN TÀI KHOẢN -->
+        <div class="bg-surface-subtle border border-slate-800 rounded-[7px] overflow-hidden">
+            <div class="px-5 py-3 bg-slate-900/70 border-b border-slate-800 flex items-center gap-2">
+                <i data-lucide="key" class="w-4 h-4 text-blue-400"></i>
+                <h3 class="text-sm font-bold text-white">Thông tin tài khoản (Account Info)</h3>
+            </div>
+            <div class="px-5 divide-y divide-slate-800/70">
+                <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-start gap-3 py-3">
+                    <label class="font-semibold text-slate-200 pt-1.5">Tên Đăng Nhập (Username) <span class="text-rose-400">*</span></label>
+                    <div>
+                        <input type="text" v-model="newCustomer.username" placeholder="vd: myclient, shoponline" required
+                            class="w-full max-w-sm px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white placeholder-slate-500 font-mono focus:outline-none focus:border-blue-500">
+                        <p class="text-[11px] text-slate-400 mt-1.5 flex items-center gap-1.5">
+                            <i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-400 shrink-0"></i>
+                            <span>Tài khoản Web Panel (không cấp SSH). Mỗi website khi tạo sẽ có Web User Linux riêng biệt <code class="text-emerald-400 bg-emerald-950/40 px-1.5 py-0.5 rounded-[7px] border border-emerald-900/60 font-mono text-[10px]">/home/&lt;domain&gt;</code></span>
+                        </p>
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                    <label class="font-semibold text-slate-200">Email Khách Hàng <span class="text-rose-400">*</span></label>
+                    <input type="email" v-model="newCustomer.email" placeholder="client@example.com" required
+                        class="w-full max-w-sm px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-blue-500">
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                    <label class="font-semibold text-slate-200">Mật Khẩu Đăng Nhập <span class="text-rose-400">*</span></label>
+                    <input type="password" v-model="newCustomer.password" placeholder="Tối thiểu 6 ký tự" required
+                        class="w-full max-w-sm px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-blue-500">
+                </div>
+            </div>
+        </div>
+
+        <!-- NHÓM 2A: CẤU HÌNH RESELLER -->
+        <div v-if="newCustomer.role === 'reseller'" class="bg-surface-subtle border border-slate-800 rounded-[7px] overflow-hidden">
+            <div class="px-5 py-3 bg-slate-900/70 border-b border-slate-800 flex items-center gap-2">
+                <i data-lucide="briefcase" class="w-4 h-4 text-blue-400"></i>
+                <h3 class="text-sm font-bold text-white">Cấu Hình Gói Reseller</h3>
+            </div>
+            <div class="px-5 divide-y divide-slate-800/70">
+                <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                    <label class="font-semibold text-slate-200">Gói Reseller (Reseller Package)</label>
+                    <select v-model="newCustomer.package_id"
+                        class="w-full max-w-md px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white focus:outline-none focus:border-blue-500 cursor-pointer">
+                        <option :value="null">-- Mặc định (Tùy chỉnh Quota tài nguyên bên dưới) --</option>
+                        <option v-for="plan in resellerPlans" :key="plan.id" :value="plan.id">
+                            {{ plan.name }} ({{ (plan.disk_mb / 1024).toFixed(1) }} GB Disk, {{ plan.max_users || 'Unlimited' }} Users)
+                        </option>
+                    </select>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                    <label class="font-semibold text-slate-200">Giới Hạn Hosting Users (0 = Unlimited)</label>
+                    <input type="number" v-model.number="newCustomer.max_users" min="0" max="10000"
+                        class="w-44 px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono focus:outline-none focus:border-blue-500">
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                    <label class="font-semibold text-slate-200">Overselling</label>
+                    <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+                        <input type="checkbox" v-model="newCustomer.allow_overselling" class="w-4 h-4 rounded text-blue-600 bg-surface border-default focus:ring-blue-500">
+                        <span class="text-xs text-slate-200 font-medium">Cho phép phân bổ vượt trần gói (Overselling — vẫn khóa cứng bằng Cgroup v2 &amp; Disk Quota thực tế)</span>
+                    </label>
+                </div>
+            </div>
+        </div>
+
+        <!-- NHÓM 2B: KHỞI TẠO WEBSITE ĐẦU TIÊN CHO HOSTING USER -->
+        <div v-if="newCustomer.role !== 'reseller'" class="bg-surface-subtle border border-slate-800 rounded-[7px] overflow-hidden">
+            <div class="px-5 py-3 bg-slate-900/70 border-b border-slate-800 flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="globe" class="w-4 h-4 text-blue-400"></i>
+                    <h3 class="text-sm font-bold text-white">Khởi Tạo Website Đầu Tiên</h3>
+                </div>
+                <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+                    <input type="checkbox" v-model="newCustomer.create_subscription" class="w-4 h-4 rounded text-blue-600 bg-surface border-default focus:ring-blue-500">
+                    <span class="font-semibold text-xs text-slate-200">Tạo website ngay</span>
+                </label>
+            </div>
+            <div v-if="!newCustomer.create_subscription" class="p-5">
+                <p class="text-[11px] text-slate-400 italic flex items-center gap-2">
+                    <i data-lucide="info" class="w-3.5 h-3.5 text-blue-400 shrink-0"></i>
+                    <span>Chỉ tạo tài khoản Hosting User rỗng. Người dùng có thể tự thêm các website vào tài khoản sau đó.</span>
+                </p>
+            </div>
+            <div v-else class="px-5 divide-y divide-slate-800/70">
+                <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-start gap-3 py-3">
+                    <label class="font-semibold text-slate-200 pt-1.5">Loại Tên Miền</label>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-xl">
+                        <div @click="newCustomer.domain_type = 'registered'"
+                            :class="newCustomer.domain_type === 'registered' ? 'border-blue-500 bg-blue-600/15 text-white ring-1 ring-blue-500/30' : 'border-default bg-slate-900 text-slate-400 hover:border-slate-600'"
+                            class="p-3 rounded-[7px] border cursor-pointer transition flex items-start space-x-3">
+                            <div class="w-8 h-8 rounded-[7px] bg-blue-500/20 text-blue-400 flex items-center justify-center shrink-0 border border-blue-500/30">
+                                <i data-lucide="award" class="w-4 h-4"></i>
+                            </div>
+                            <div>
+                                <div class="font-bold text-xs text-white">Tên miền riêng</div>
+                                <div class="text-[10px] text-slate-400 mt-0.5">Tôi đã sở hữu tên miền chính thức</div>
+                            </div>
+                        </div>
+                        <div @click="newCustomer.domain_type = 'temporary'"
+                            :class="newCustomer.domain_type === 'temporary' ? 'border-emerald-500 bg-emerald-600/15 text-white ring-1 ring-emerald-500/30' : 'border-default bg-slate-900 text-slate-400 hover:border-slate-600'"
+                            class="p-3 rounded-[7px] border cursor-pointer transition flex items-start space-x-3">
+                            <div class="w-8 h-8 rounded-[7px] bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0 border border-emerald-500/30">
+                                <i data-lucide="sparkles" class="w-4 h-4"></i>
+                            </div>
+                            <div>
+                                <div class="font-bold text-xs text-white">Tên miền tạm thời</div>
+                                <div class="text-[10px] text-slate-400 mt-0.5">Cấp subdomain test chạy thử ngay</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div v-if="newCustomer.domain_type === 'registered'" class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                    <label class="font-semibold text-slate-200">Tên miền chính thức <span class="text-rose-400">*</span></label>
+                    <div class="flex items-center max-w-md rounded-[7px] bg-slate-900 border border-slate-700 focus-within:border-blue-500 overflow-hidden">
+                        <span class="px-3 py-1.5 text-slate-400 bg-slate-900 border-r border-slate-700 font-mono text-xs select-none">www.</span>
+                        <input type="text" v-model="newCustomer.domain_name" placeholder="example.com" :required="newCustomer.create_subscription && newCustomer.domain_type === 'registered'"
+                            class="w-full px-3 py-1.5 bg-transparent text-white placeholder-slate-500 focus:outline-none font-mono text-xs">
+                    </div>
+                </div>
+                <div v-else class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                    <label class="font-semibold text-slate-200">Tên miền tạm thời</label>
+                    <div class="text-slate-300">
+                        <span class="font-mono text-emerald-400 font-bold bg-emerald-950/40 px-2 py-0.5 rounded-[7px] border border-emerald-900/60 text-xs">
+                            {{ (newCustomer.username || 'user') }}.presspanel.local
+                        </span>
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                    <label class="font-semibold text-slate-200">Gói Dịch Vụ Mẫu (User Package)</label>
+                    <select v-model="newCustomer.package_id"
+                        class="w-full max-w-md px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white focus:outline-none focus:border-blue-500 cursor-pointer">
+                        <option :value="null">-- Mặc định (Tùy chỉnh Quota tài nguyên bên dưới) --</option>
+                        <option v-for="plan in userPlans" :key="plan.id" :value="plan.id">
+                            {{ plan.name }} ({{ (plan.disk_mb / 1024).toFixed(1) }} GB Disk, {{ plan.max_domains }} Sites)
+                        </option>
+                    </select>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                    <label class="font-semibold text-slate-200">Web Server &amp; Phiên Bản PHP</label>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <div class="px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-slate-200 text-xs inline-flex items-center gap-2">
+                            <i data-lucide="server" class="w-3.5 h-3.5 text-blue-400"></i>
+                            <span class="text-white">{{ activeSystemWebserver === 'nginx' ? 'Nginx' : 'OpenLiteSpeed' }}</span>
+                        </div>
+                        <select v-model="newCustomer.php_version"
+                            class="w-52 px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono text-xs focus:outline-none focus:border-blue-500 cursor-pointer">
+                            <option v-for="p in allPhpVersions" :key="'cust_' + p.ver" :value="p.ver">
+                                {{ p.label }}
+                            </option>
+                        </select>
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                    <label class="font-semibold text-slate-200">WordPress 1-Click</label>
+                    <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+                        <input type="checkbox" v-model="newCustomer.install_wp" class="w-4 h-4 rounded text-blue-600 bg-surface border-default focus:ring-blue-500">
+                        <span class="text-xs text-slate-200 font-medium">Cài đặt sẵn WordPress 1-Click (tự động khởi tạo source code, DB MySQL và kích hoạt SSO)</span>
+                    </label>
+                </div>
+            </div>
+        </div>
+
+        <!-- NHÓM 3: HẠN MỨC TÀI NGUYÊN -->
+        <div class="bg-surface-subtle border border-slate-800 rounded-[7px] overflow-hidden">
+            <div class="px-5 py-3 bg-slate-900/70 border-b border-slate-800 flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="pie-chart" class="w-4 h-4 text-blue-400"></i>
+                    <h3 class="text-sm font-bold text-white">Hạn mức tài nguyên (Resource Quotas)</h3>
+                </div>
+                <div class="flex items-center gap-1 text-[10px]">
+                    <button type="button" @click="newCustomer.cpu_pct=100; newCustomer.mem_mb=1024; newCustomer.disk_mb=5120" class="px-2 py-0.5 rounded-[7px] bg-slate-800 hover:bg-slate-700 text-slate-300">1C/1G/5G</button>
+                    <button type="button" @click="newCustomer.cpu_pct=200; newCustomer.mem_mb=2048; newCustomer.disk_mb=10240" class="px-2 py-0.5 rounded-[7px] bg-slate-800 hover:bg-slate-700 text-slate-300">2C/2G/10G</button>
+                    <button type="button" @click="newCustomer.cpu_pct=400; newCustomer.mem_mb=4096; newCustomer.disk_mb=20480" class="px-2 py-0.5 rounded-[7px] bg-slate-800 hover:bg-slate-700 text-slate-300">4C/4G/20G</button>
+                </div>
+            </div>
+            <div class="px-5 divide-y divide-slate-800/70">
+                <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                    <label class="font-semibold text-slate-200">Disk Space Quota (MB)</label>
+                    <input type="number" v-model.number="newCustomer.disk_mb" min="500" max="5000000"
+                        class="w-44 px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono focus:outline-none focus:border-blue-500">
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                    <label class="font-semibold text-slate-200">RAM Memory Limit (MB)</label>
+                    <input type="number" v-model.number="newCustomer.mem_mb" min="256" max="524288"
+                        class="w-44 px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono focus:outline-none focus:border-blue-500">
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-center gap-3 py-3">
+                    <label class="font-semibold text-slate-200">CPU Limit (%) <span class="text-[10px] text-blue-400 font-mono">({{ (sysStats.cpu_cores || 1) * 100 }}% max)</span></label>
+                    <input type="number" v-model.number="newCustomer.cpu_pct" min="10" :max="(sysStats.cpu_cores || 16) * 100" placeholder="100 = 1 core"
+                        class="w-44 px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono focus:outline-none focus:border-blue-500">
+                </div>
+            </div>
+        </div>
+
+        <div class="flex justify-end items-center gap-2">
+            <button type="button" @click="closeUserCreate" class="ui-btn ui-btn-outline ui-btn-sm">Hủy</button>
+            <button type="submit" :disabled="creatingCustomer" class="ui-btn ui-btn-primary ui-btn-sm">
+                <span v-if="creatingCustomer" class="inline-flex items-center"><i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i></span>
+                <span v-else class="inline-flex items-center"><i data-lucide="check" class="w-3.5 h-3.5"></i></span>
+                <span>{{ creatingCustomer ? 'Đang Khởi Tạo...' : (newCustomer.role === 'reseller' ? 'Tạo Reseller' : 'Tạo Hosting User') }}</span>
+            </button>
+        </div>
+    </form>
+</div>

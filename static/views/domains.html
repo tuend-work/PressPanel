@@ -47,11 +47,11 @@
                         <div class="ui-toolbar">
                             <div class="flex flex-wrap items-center gap-2">
                                 <!-- Nút Add Site -->
-                                <button v-if="(currentUser.role === 'reseller' || isHostingUser) && !isWebUser" @click="showAddDomainModal = true"
+                                <button v-if="(currentUser.role === 'reseller' || isHostingUser) && !isWebUser" @click="openAddDomainPage()"
                                     class="ui-btn ui-btn-primary ui-btn-sm">
                                     <i data-lucide="plus" class="w-3.5 h-3.5"></i><span>Thêm Website</span>
                                 </button>
-                                <button v-if="currentUser.role === 'admin'" @click="showAddCustomerModal = true; fetchServicePlans();"
+                                <button v-if="currentUser.role === 'admin'" @click="openAddCustomerModal('user')"
                                     class="ui-btn ui-btn-primary ui-btn-sm">
                                     <i data-lucide="plus" class="w-3.5 h-3.5"></i><span>Thêm Website &amp; Khách Hàng</span>
                                 </button>
@@ -92,7 +92,7 @@
                             <p class="text-xs text-slate-400 mt-1.5 max-w-sm mx-auto leading-relaxed">
                                 {{ domainCategoryFilter === 'system' ? 'Cài đặt App Hệ Thống (như phpMyAdmin, Roundcube) từ App Store để quản lý tại đây.' : 'Hãy bắt đầu bằng cách thêm website đầu tiên hoặc kiểm tra bộ lọc tìm kiếm.' }}
                             </p>
-                            <button v-if="domainCategoryFilter !== 'system'" @click="showAddDomainModal = true" class="mt-4 ui-btn ui-btn-primary ui-btn-sm">
+                            <button v-if="domainCategoryFilter !== 'system'" @click="openAddDomainPage()" class="mt-4 ui-btn ui-btn-primary ui-btn-sm">
                                 <i data-lucide="plus" class="w-3.5 h-3.5"></i><span>Thêm Website Ngay</span>
                             </button>
                             <button v-else @click="currentTab = 'apps'" class="mt-4 ui-btn ui-btn-primary ui-btn-sm">
