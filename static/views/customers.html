@@ -1,31 +1,31 @@
-                    <div v-if="currentTab === 'customers'" class="space-y-4 max-w-7xl mx-auto">
+                    <div v-if="currentTab === 'customers' || currentTab === 'resellers'" class="space-y-4 max-w-7xl mx-auto">
                         <div class="ui-tabs-bar">
                             <!-- Segmented Sub-Tab Switcher -->
                             <div class="ui-tabs-list">
                                 <button @click="customersSubTab = 'users'"
                                     :class="['ui-tab', customersSubTab === 'users' ? 'active' : '']">
                                     <i data-lucide="users"></i>
-                                    <span>Danh Sách Users</span>
-                                    <span class="ui-tab-count">{{ customers.length }}</span>
+                                    <span>{{ currentTab === 'resellers' ? 'Danh Sách Resellers' : 'Danh Sách Users' }}</span>
+                                    <span class="ui-tab-count">{{ currentTab === 'resellers' ? resellerAccounts.length : hostingUserAccounts.length }}</span>
                                 </button>
                                 <button @click="customersSubTab = 'packages'; fetchServicePlans();"
                                     :class="['ui-tab', customersSubTab === 'packages' ? 'active' : '']">
                                     <i data-lucide="package"></i>
-                                    <span>User Packages</span>
-                                    <span class="ui-tab-count">{{ servicePlans.length }}</span>
+                                    <span>{{ currentTab === 'resellers' ? 'Reseller Packages' : 'User Packages' }}</span>
+                                    <span class="ui-tab-count">{{ currentTab === 'resellers' ? resellerPlans.length : userPlans.length }}</span>
                                 </button>
                             </div>
 
                             <!-- Primary Add Button -->
-                            <button v-if="customersSubTab === 'users'" @click="showAddCustomerModal = true; fetchServicePlans();"
+                            <button v-if="customersSubTab === 'users'" @click="openAddCustomerModal(currentTab === 'resellers' ? 'reseller' : 'user')"
                                 class="ui-btn ui-btn-primary ui-btn-sm">
                                 <i data-lucide="user-plus" class="w-3.5 h-3.5"></i>
-                                <span>Thêm User Mới</span>
+                                <span>{{ currentTab === 'resellers' ? 'Thêm Reseller Mới' : 'Thêm User Mới' }}</span>
                             </button>
-                            <button v-else @click="showAddPlanModal = true"
+                            <button v-else @click="newPlan.plan_type = (currentTab === 'resellers' ? 'reseller' : 'user'); showAddPlanModal = true"
                                 class="ui-btn ui-btn-primary ui-btn-sm">
                                 <i data-lucide="plus" class="w-3.5 h-3.5"></i>
-                                <span>Thêm User Package</span>
+                                <span>{{ currentTab === 'resellers' ? 'Thêm Reseller Package' : 'Thêm User Package' }}</span>
                             </button>
                         </div>
 
@@ -288,9 +288,9 @@
                         <!-- SUB-TAB 2: USER PACKAGES                   -->
                         <!-- ========================================== -->
                         <div v-if="customersSubTab === 'packages'" class="space-y-4">
-                            <!-- User Packages Cards Grid -->
-                            <div v-if="servicePlans.length > 0" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-                                <div v-for="plan in servicePlans" :key="plan.id"
+                            <!-- Packages Cards Grid -->
+                            <div v-if="(currentTab === 'resellers' ? resellerPlans : userPlans).length > 0" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                                <div v-for="plan in (currentTab === 'resellers' ? resellerPlans : userPlans)" :key="plan.id"
                                     class="bg-white dark:bg-slate-900/60 rounded-2xl p-5 flex flex-col justify-between border border-slate-200 dark:border-slate-800 hover:border-blue-500/60 transition shadow-sm hover:shadow-md space-y-4">
                                     <div>
                                         <!-- Card Header -->
@@ -299,7 +299,7 @@
                                                 <i data-lucide="package" class="w-4 h-4"></i>
                                             </div>
                                             <span class="text-[10px] font-mono px-2 py-0.5 rounded-full font-bold uppercase bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-                                                User Package
+                                                {{ plan.plan_type === 'reseller' ? 'Reseller Package' : 'User Package' }}
                                             </span>
                                         </div>
 

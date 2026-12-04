@@ -297,18 +297,28 @@
                             <div>
                                 <div class="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500 select-none">Website & Dữ Liệu</div>
                                 <div class="space-y-0.5">
-                                    <!-- Customers -->
-                                    <button v-if="currentUser.role === 'admin'" @click="currentTab = 'customers'; customersSubTab = 'users';"
+                                    <!-- Resellers (Admin Only) -->
+                                    <button v-if="currentUser.role === 'admin'" @click="currentTab = 'resellers'; customersSubTab = 'users'; fetchCustomers(); fetchServicePlans();"
+                                        :class="currentTab === 'resellers' ? navClass('resellers') : 'w-full flex items-center justify-between px-3.5 py-2 rounded-xl font-medium text-slate-400 hover:text-white hover:bg-[#142338] transition'">
+                                        <div class="flex items-center space-x-3">
+                                            <i data-lucide="briefcase" class="w-4 h-4 text-amber-400 group-hover:text-amber-300 transition-colors"></i>
+                                            <span>Resellers</span>
+                                        </div>
+                                        <span class="text-[11px] font-mono px-1.5 py-0.2 rounded-full bg-slate-800 text-amber-300 font-semibold">{{ resellerAccounts.length }}</span>
+                                    </button>
+
+                                    <!-- Customers (Admin & Reseller) -->
+                                    <button v-if="currentUser.role === 'admin' || currentUser.role === 'reseller'" @click="currentTab = 'customers'; customersSubTab = 'users'; fetchCustomers();"
                                         :class="(currentTab === 'customers' && customersSubTab !== 'packages') ? navClass('customers') : 'w-full flex items-center justify-between px-3.5 py-2 rounded-xl font-medium text-slate-400 hover:text-white hover:bg-[#142338] transition'">
                                         <div class="flex items-center space-x-3">
                                             <i data-lucide="users" class="w-4 h-4 text-slate-400 group-hover:text-slate-200 transition-colors"></i>
                                             <span>Customers</span>
                                         </div>
-                                        <span class="text-[11px] font-mono px-1.5 py-0.2 rounded-full bg-slate-800 text-slate-300 font-semibold">{{ customers.length }}</span>
+                                        <span class="text-[11px] font-mono px-1.5 py-0.2 rounded-full bg-slate-800 text-slate-300 font-semibold">{{ hostingUserAccounts.length }}</span>
                                     </button>
 
-                                    <!-- Packages -->
-                                    <button v-if="currentUser.role === 'admin'" @click="currentTab = 'customers'; customersSubTab = 'packages'; fetchServicePlans();"
+                                    <!-- Packages (Admin & Reseller) -->
+                                    <button v-if="currentUser.role === 'admin' || currentUser.role === 'reseller'" @click="currentTab = 'customers'; customersSubTab = 'packages'; fetchServicePlans();"
                                         :class="(currentTab === 'customers' && customersSubTab === 'packages') ? navClass('customers') : 'w-full flex items-center justify-between px-3.5 py-2 rounded-xl font-medium text-slate-400 hover:text-white hover:bg-[#142338] transition'">
                                         <div class="flex items-center space-x-3">
                                             <i data-lucide="package" class="w-4 h-4 text-slate-400 group-hover:text-slate-200 transition-colors"></i>
@@ -336,7 +346,7 @@
                                     </button>
 
                                     <!-- Packages (Hosting User) -->
-                                    <button v-if="isHostingUser" @click="currentTab = 'service_plans'; fetchServicePlans();" :class="navClass('service_plans')">
+                                    <button v-if="isHostingUser && currentUser.role !== 'reseller'" @click="currentTab = 'service_plans'; fetchServicePlans();" :class="navClass('service_plans')">
                                         <div class="flex items-center space-x-3">
                                             <i data-lucide="package" class="w-4 h-4 text-slate-400 group-hover:text-slate-200 transition-colors"></i>
                                             <span>Packages</span>
@@ -750,12 +760,15 @@
                     const hash = window.location.hash.replace('#', '').trim();
                     const validTabs = [
                         'dashboard', 'domains', 'mail', 'files', 'databases',
-                        'monitoring', 'wp', 'service_plans', 'plan_editor', 'customers', 'user_editor', 'domain_editor',
+                        'monitoring', 'wp', 'service_plans', 'plan_editor', 'resellers', 'customers', 'user_editor', 'domain_editor',
                         'apps', 'firewall', 'backups', 'tools_settings', 'profile', 'crons', 'cloudflare', 'logs', 'updates'
                     ];
                     let chosen = validTabs.includes(hash) ? hash : (isWebUser.value ? 'domains' : 'dashboard');
-                    if (isWebUser.value && (chosen === 'dashboard' || chosen === 'service_plans' || chosen === 'plan_editor' || chosen === 'customers' || chosen === 'apps' || chosen === 'firewall' || chosen === 'tools_settings')) {
+                    if (isWebUser.value && (chosen === 'dashboard' || chosen === 'service_plans' || chosen === 'plan_editor' || chosen === 'resellers' || chosen === 'customers' || chosen === 'apps' || chosen === 'firewall' || chosen === 'tools_settings')) {
                         chosen = 'domains';
+                    }
+                    if (chosen === 'resellers' && currentUser.value?.role !== 'admin') {
+                        chosen = 'dashboard';
                     }
                     if (currentUser.value?.role !== 'admin' && !isHostingUser.value && chosen === 'service_plans') {
                         chosen = 'domains';
@@ -789,7 +802,10 @@
                     username: '',
                     email: '',
                     password: '',
+                    role: 'user',
                     package_id: null,
+                    allow_overselling: true,
+                    max_users: 20,
                     disk_mb: 5120,
                     mem_mb: 1024,
                     cpu_pct: 100,
@@ -800,6 +816,29 @@
                     php_version: '8.2',
                     install_wp: false
                 });
+                const openAddCustomerModal = (role = 'user') => {
+                    const isRes = role === 'reseller';
+                    newCustomer.value = {
+                        username: '',
+                        email: '',
+                        password: '',
+                        role: isRes ? 'reseller' : 'user',
+                        package_id: null,
+                        allow_overselling: true,
+                        max_users: 20,
+                        disk_mb: isRes ? 20480 : 5120,
+                        mem_mb: isRes ? 4096 : 1024,
+                        cpu_pct: isRes ? 200 : 100,
+                        create_subscription: !isRes,
+                        domain_type: 'registered',
+                        domain_name: '',
+                        webserver: activeSystemWebserver.value || 'ols',
+                        php_version: '8.2',
+                        install_wp: false
+                    };
+                    showAddCustomerModal.value = true;
+                    fetchServicePlans();
+                };
                 const isImpersonating = ref(!!sessionStorage.getItem('wpc_admin_backup_token'));
                 const impersonatorTitle = computed(() => {
                     try {
@@ -816,8 +855,14 @@
                 // Customers Search & Filtering (Pro Max Enterprise Style)
                 const customerSearchQuery = ref('');
                 const customerStatusFilter = ref('all');
+                const resellerAccounts = computed(() => {
+                    return (customers.value || []).filter(c => c.role === 'reseller');
+                });
+                const hostingUserAccounts = computed(() => {
+                    return (customers.value || []).filter(c => c.role !== 'reseller');
+                });
                 const filteredCustomers = computed(() => {
-                    let list = customers.value || [];
+                    let list = currentTab.value === 'resellers' ? resellerAccounts.value : hostingUserAccounts.value;
                     if (customerStatusFilter.value !== 'all') {
                         list = list.filter(c => c.status === customerStatusFilter.value);
                     }
@@ -877,6 +922,9 @@
 
                 // Gói Dịch Vụ Lưu Trữ (Service Plans: Loại 1 User Plan, Loại 2 Website Plan)
                 const servicePlans = ref([]);
+                const resellerPlans = computed(() => {
+                    return servicePlans.value.filter(p => p.plan_type === 'reseller');
+                });
                 const userPlans = computed(() => {
                     return servicePlans.value.filter(p => (p.plan_type || 'user') === 'user');
                 });
@@ -15329,7 +15377,8 @@ if ($host ~* ^www\\.(.*)$) {
                 return {
                     token, currentUser, currentTab, domains, showAddDomainModal, isHostingUser, isWebUser,
                     pleskSubTab, showConnectionInfoModal,
-                    customers, showAddCustomerModal, creatingCustomer, newCustomer, isImpersonating, impersonatorTitle,
+                    customers, resellerAccounts, hostingUserAccounts, resellerPlans, openAddCustomerModal,
+                    showAddCustomerModal, creatingCustomer, newCustomer, isImpersonating, impersonatorTitle,
                     customerSearchQuery, customerStatusFilter, filteredCustomers,
                     selectedCustomerIds, selectedDomainIds, selectedSubIds, showCustomerStatusMenu, showSubStatusMenu,
                     isAllCustomersSelected, toggleSelectAllCustomers, isAllDomainsSelected, toggleSelectAllDomains,
