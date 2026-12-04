@@ -13,7 +13,7 @@ def normalize_role(role: Optional[str]) -> str:
     return r if r in VALID_ROLES else "user"
 
 
-def sanitize_linux_username(base: str, max_len: int = 24) -> str:
+def sanitize_linux_username(base: str, max_len: int = 30) -> str:
     cleaned = re.sub(r"[^a-z0-9]", "", (base or "").lower())
     if not cleaned:
         cleaned = "ppuser"
@@ -74,15 +74,15 @@ def shell_for_role(role: str, allow_ssh: int = 0) -> str:
 
 def allocate_unique_linux_username(base: str, existing_names: Optional[set] = None) -> str:
     taken = {str(x).lower() for x in (existing_names or set()) if x}
-    root = sanitize_linux_username(base, max_len=20)
+    root = sanitize_linux_username(base, max_len=30)
     if root not in taken:
         return root
     for idx in range(1, 1000):
         suffix = str(idx)
-        candidate = f"{root[:24 - len(suffix)]}{suffix}"
+        candidate = f"{root[:30 - len(suffix)]}{suffix}"
         if candidate not in taken:
             return candidate
-    return f"{root[:16]}{os.getpid() % 9999}"
+    return f"{root[:25]}{os.getpid() % 9999}"
 
 
 def can_manage_user(actor: Dict[str, Any], target: Dict[str, Any]) -> bool:
