@@ -13,10 +13,10 @@ def normalize_role(role: Optional[str]) -> str:
     return r if r in VALID_ROLES else "user"
 
 
-def sanitize_linux_username(base: str, max_len: int = 32) -> str:
+def sanitize_linux_username(base: str, max_len: int = 32, fallback: str = "ppuser") -> str:
     cleaned = re.sub(r"[^a-z0-9]", "", (base or "").lower())
     if not cleaned:
-        cleaned = "ppuser"
+        cleaned = re.sub(r"[^a-z0-9]", "", (fallback or "ppuser").lower()) or "ppuser"
     if not cleaned[0].isalpha():
         cleaned = "p" + cleaned
     return cleaned[:max_len]
