@@ -1323,14 +1323,14 @@ async def batch_delete_domains(req: DomainBatchDeleteRequest, current_user: dict
     placeholders = ",".join(["?"] * len(req.domain_ids))
     if current_user["role"] == "admin":
         cursor = await db.execute(f"""
-            SELECT d.id, d.domain_name, d.webserver, d.user_id, u.username
+            SELECT d.id, d.domain_name, d.linux_user, d.webserver, d.user_id, u.username
             FROM domains d
             JOIN users u ON d.user_id = u.id
             WHERE d.id IN ({placeholders})
         """, req.domain_ids)
     else:
         cursor = await db.execute(f"""
-            SELECT d.id, d.domain_name, d.webserver, d.user_id, u.username
+            SELECT d.id, d.domain_name, d.linux_user, d.webserver, d.user_id, u.username
             FROM domains d
             JOIN users u ON d.user_id = u.id
             WHERE d.id IN ({placeholders}) AND (d.user_id = ? OR u.parent_id = ?)
