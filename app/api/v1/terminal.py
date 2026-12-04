@@ -166,7 +166,10 @@ async def terminal_websocket(
                         return
                     target_username = u_row["username"]
                 else:
-                    target_username = t_clean
+                    await db.close()
+                    await websocket.send_text("\r\n\x1b[31m[Lỗi] Không tìm thấy tài khoản hoặc domain mục tiêu hợp lệ!\x1b[0m\r\n")
+                    await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+                    return
         else:
             target_username = "root"
     else:

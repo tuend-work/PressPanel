@@ -272,7 +272,7 @@ def resolve_safe_subitem(work_dir: str, rel_name: str, base_dir: str) -> str:
 def sync_owner(path: str):
     """Đồng bộ owner:group chuẩn xác với user sở hữu thư mục /home/<user> hoặc thư mục cha."""
     try:
-        m = re.match(r"^/home/([^/]+)", os.path.abspath(path))
+        m = re.match(r"^/home/([a-zA-Z0-9_-]{1,32})(/|$)", os.path.abspath(path))
         if m:
             u = m.group(1)
             subprocess.run(["sudo", "chown", "-R", f"{u}:{u}", path], check=False)

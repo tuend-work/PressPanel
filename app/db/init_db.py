@@ -611,10 +611,10 @@ async def init_database():
     try:
         import shutil, glob
         data_dir = os.path.dirname(settings.DB_PATH)
-        os.chmod(data_dir, 0o775)
+        os.chmod(data_dir, 0o750)
         for f in glob.glob(f"{data_dir}/panel.db*"):
             try:
-                os.chmod(f, 0o664)
+                os.chmod(f, 0o640)
             except Exception:
                 pass
         if hasattr(os, "geteuid") and os.geteuid() == 0:

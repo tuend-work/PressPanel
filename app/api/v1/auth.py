@@ -27,8 +27,10 @@ class LoginResponse(BaseModel):
 
 @router.post("/login", response_model=LoginResponse)
 async def login(req: LoginRequest, request: Request):
-    forwarded_for = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
-    client_ip = forwarded_for or (request.client.host if request.client else "unknown")
+    peer_ip = request.client.host if request.client else "unknown"
+    trusted_proxies = {"127.0.0.1", "::1"}
+    forwarded_for = request.headers.get("X-Forwarded-For", "").split(",")[0].strip() if peer_ip in trusted_proxies else ""
+    client_ip = forwarded_for or peer_ip
     lock_key = f"{client_ip}:{req.username.strip().lower()}"
     now = time.time()
 

@@ -578,7 +578,7 @@ async def impersonate_customer(user_id: int, current_user: dict = Depends(requir
     """
     db = await get_db_connection()
     await _ensure_user_resource_columns(db)
-    cursor = await db.execute("SELECT id, username, email, role, parent_id, reseller_id, status FROM users WHERE id = ?", (user_id,))
+    cursor = await db.execute("SELECT id, username, email, role, parent_id, reseller_id, status, COALESCE(token_version, 1) as token_version FROM users WHERE id = ?", (user_id,))
     target_user = await cursor.fetchone()
     await db.close()
 
@@ -597,7 +597,8 @@ async def impersonate_customer(user_id: int, current_user: dict = Depends(requir
     impersonate_token = create_access_token(
         subject=target_user["id"],
         role=target_user["role"],
-        parent_id=target_user["parent_id"]
+        parent_id=target_user["parent_id"],
+        tv=target_user["token_version"]
     )
 
     return {
