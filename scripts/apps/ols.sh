@@ -97,8 +97,8 @@ EOF_OPC
         # 3. CẤU HÌNH HTTP LISTENER & BROTLI & GZIP TRONG HTTPD_CONFIG.CONF
         OLS_CONF="/usr/local/lsws/conf/httpd_config.conf"
         if [ -f "$OLS_CONF" ]; then
-            sed -i 's/address *:8088/address *:80/g' "$OLS_CONF" || true
-            sed -i 's/listener Default {/listener HTTP_80 {/g' "$OLS_CONF" || true
+            sed -i -E 's/address[[:space:]]+(\*:|0\.0\.0\.0:)?8088/address *:80/g' "$OLS_CONF" || true
+            sed -i -E 's/listener Default[[:space:]]*\{/listener HTTP_80 {/g' "$OLS_CONF" || true
             
             # Đảm bảo bật Gzip và Brotli toàn cục trong OLS
             grep -q "enableGzip" "$OLS_CONF" && sed -i 's/enableGzip.*/enableGzip                1/' "$OLS_CONF" || echo "enableGzip                1" >> "$OLS_CONF"
