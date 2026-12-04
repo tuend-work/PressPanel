@@ -745,7 +745,6 @@
                             }
                         }
                     } catch(e) {}
-                } catch(e) {}
                 const currentUser = ref(initialUser);
 
                 const isWebUser = computed(() => {
@@ -4977,9 +4976,9 @@ geo $limit_rate {
                                     currentTab.value = 'dashboard';
                                 }
                             }
-                            } else {
-                                if (data.full_name) currentUser.value.full_name = data.full_name;
-                            }
+                        } else {
+                            if (data.full_name) currentUser.value.full_name = data.full_name;
+                        }
                         }
                     } catch (e) {
                         console.error('Lỗi tải thông tin hồ sơ:', e);
