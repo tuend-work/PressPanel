@@ -168,7 +168,7 @@ async def list_customers(current_user: dict = Depends(get_current_user)):
             f"SELECT id, user_id, reseller_id, domain_name, document_root, status, linux_user FROM domains WHERE user_id IN ({ph}) OR reseller_id IN ({ph})",
             uids + uids,
         )
-        seen_dom_by_key = {}
+        seen_dom_by_key = set()
         for d_row in await d_cur.fetchall():
             d_dict = dict(d_row)
             for bucket_id in (d_dict.get("user_id"), d_dict.get("reseller_id")):
@@ -382,14 +382,41 @@ async def create_customer(req: CustomerCreate, current_user: dict = Depends(requ
     elif current_user["role"] == "reseller":
         assigned_reseller_id = int(current_user["id"])
 
+    pkg_row = None
+    if req.package_id:
+        p_sel = await db.execute(
+            "SELECT id, cpu_pct, mem_mb, disk_mb, io_weight, pids_max, max_users, max_sub_users, allow_overselling FROM packages WHERE id = ?",
+            (int(req.package_id),),
+        )
+        pkg_fetched = await p_sel.fetchone()
+        if pkg_fetched:
+            pkg_row = dict(pkg_fetched)
+
+    eff_cpu_pct = int(pkg_row["cpu_pct"]) if (pkg_row and pkg_row.get("cpu_pct") is not None) else int(req.cpu_pct)
+    eff_mem_mb = int(pkg_row["mem_mb"]) if (pkg_row and pkg_row.get("mem_mb") is not None) else int(req.mem_mb)
+    eff_disk_mb = int(pkg_row["disk_mb"]) if (pkg_row and pkg_row.get("disk_mb") is not None) else int(req.disk_mb)
+    eff_io_weight = int(pkg_row["io_weight"]) if (pkg_row and pkg_row.get("io_weight") is not None) else 100
+    eff_pids_max = int(pkg_row["pids_max"]) if (pkg_row and pkg_row.get("pids_max") is not None) else 100
+    if req.allow_overselling is not None:
+        oversell_val = 1 if req.allow_overselling else 0
+    elif pkg_row and pkg_row.get("allow_overselling") is not None:
+        oversell_val = 1 if int(pkg_row["allow_overselling"]) else 0
+    else:
+        oversell_val = 1
+    eff_max_users = req.max_users
+    if eff_max_users is None and pkg_row:
+        pkg_mu = pkg_row.get("max_users") if pkg_row.get("max_users") is not None else pkg_row.get("max_sub_users")
+        if pkg_mu is not None:
+            eff_max_users = int(pkg_mu)
+
     if assigned_reseller_id:
         ok_alloc, alloc_msg = await validate_reseller_allocation(
             db,
             assigned_reseller_id,
             add_users=1,
-            add_cpu_pct=int(req.cpu_pct),
-            add_mem_mb=int(req.mem_mb),
-            add_disk_mb=int(req.disk_mb),
+            add_cpu_pct=eff_cpu_pct,
+            add_mem_mb=eff_mem_mb,
+            add_disk_mb=eff_disk_mb,
         )
         if not ok_alloc:
             await db.close()
@@ -403,14 +430,14 @@ async def create_customer(req: CustomerCreate, current_user: dict = Depends(requ
     taken_set.add(linux_u.lower())
 
     # Gọi C gatekeeper: user create <linux_u> <disk_mb> (nologin shell cho reseller & user theo chính sách B)
-    res = await run_gatekeeper("user", "create", linux_u, str(req.disk_mb))
+    res = await run_gatekeeper("user", "create", linux_u, str(eff_disk_mb))
     if res.get("status") == "error":
         await db.close()
         raise HTTPException(status_code=400, detail=res.get("message", "Không thể tạo tài khoản Linux hệ thống"))
 
     try:
         pwd_hash = get_password_hash(req.password)
-        package_id = req.package_id
+        package_id = pkg_row["id"] if pkg_row else req.package_id
         if not package_id:
             pkg_type = "reseller" if target_role == "reseller" else "user"
             pkg_cur = await db.execute("SELECT id FROM packages WHERE package_type = ? ORDER BY id ASC LIMIT 1", (pkg_type,))
@@ -425,27 +452,29 @@ async def create_customer(req: CustomerCreate, current_user: dict = Depends(requ
             else:
                 package_id = pkg["id"]
 
-        oversell_val = 1 if (req.allow_overselling is None or req.allow_overselling) else 0
         await db.execute("""
             INSERT INTO users (parent_id, reseller_id, username, linux_user, password_hash, email, role, package_id, cpu_pct, mem_mb, disk_mb, io_weight, pids_max, allow_ssh, direct_login_enabled, allow_overselling, max_users, status)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 100, 100, 0, 1, ?, ?, 'active')
-        """, (current_user["id"], assigned_reseller_id, username, linux_u, pwd_hash, req.email.strip(), target_role, package_id, req.cpu_pct, req.mem_mb, req.disk_mb, oversell_val, req.max_users))
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?, 'active')
+        """, (current_user["id"], assigned_reseller_id, username, linux_u, pwd_hash, req.email.strip(), target_role, package_id, eff_cpu_pct, eff_mem_mb, eff_disk_mb, eff_io_weight, eff_pids_max, oversell_val, eff_max_users))
         await db.commit()
 
         id_cur = await db.execute("SELECT id FROM users WHERE username = ?", (username,))
         created_user = await id_cur.fetchone()
         user_id = int(created_user["id"])
         slice_n = build_slice_name(target_role, user_id, parent_id=current_user["id"], reseller_id=assigned_reseller_id)
-        await db.execute("UPDATE users SET slice_name = ? WHERE id = ?", (slice_n, user_id))
+        if target_role == "reseller":
+            await db.execute("UPDATE users SET slice_name = ?, reseller_id = ? WHERE id = ?", (slice_n, user_id, user_id))
+        else:
+            await db.execute("UPDATE users SET slice_name = ? WHERE id = ?", (slice_n, user_id))
         await db.commit()
 
         sync_os_account(linux_u, target_role, home_dir=f"/home/{linux_u}", allow_ssh=0)
 
         if target_role == "reseller":
-            await run_gatekeeper("cgroup", "set-reseller", str(user_id), str(req.cpu_pct), str(req.mem_mb), "100", "100")
+            await run_gatekeeper("cgroup", "set-reseller", str(user_id), str(eff_cpu_pct), str(eff_mem_mb), str(eff_io_weight), str(eff_pids_max))
         else:
             reseller_cg_id = str(assigned_reseller_id or 0)
-            await run_gatekeeper("cgroup", "set-user", reseller_cg_id, linux_u, str(req.cpu_pct), str(req.mem_mb), "100", "100")
+            await run_gatekeeper("cgroup", "set-user", reseller_cg_id, linux_u, str(eff_cpu_pct), str(eff_mem_mb), str(eff_io_weight), str(eff_pids_max))
 
         subscription_info = None
         if req.create_subscription and target_role == "user":
@@ -710,7 +739,7 @@ async def change_customer_plan(user_id: int, req: CustomerChangePlan, current_us
     await db.close()
     return {
         "status": "success",
-        "message": f"Đã chuyển Hosting User '{username}' sang gói '{pkg['name']}' thành công!",
+        "message": f"Đã chuyển Hosting User '{target_user['username']}' sang gói '{pkg['name']}' thành công!",
         "package": {
             "id": pkg["id"],
             "name": pkg["name"],
@@ -726,7 +755,7 @@ async def change_customer_plan(user_id: int, req: CustomerChangePlan, current_us
 class PlanCreate(BaseModel):
     name: str = Field(..., min_length=2, max_length=64)
     package_type: str = Field("user", pattern="^(user|reseller)$")
-    plan_type: str = Field("user", pattern="^(user|website)$")
+    plan_type: str = Field("user", pattern="^(reseller|user|website)$")
     allow_overselling: bool = True
     max_users: int = Field(0, ge=0, le=10000)
     disk_mb: int = Field(5120, ge=100, le=500000)
@@ -813,15 +842,15 @@ async def list_service_plans(
         params.append(current_user["id"])
     elif role == "reseller":
         query += " WHERE (p.owner_id = ? OR p.owner_id = 0) AND (p.plan_type = 'website' OR (p.plan_type = 'user' AND COALESCE(p.package_type, 'user') = 'user'))"
-        params.extend([current_user["id"], current_user["id"]])
+        params.append(current_user["id"])
         if plan_type in ("user", "website"):
             query += " AND p.plan_type = ?"
             params.append(plan_type)
     elif role == "admin":
-        if plan_type in ("user", "website"):
+        if plan_type in ("reseller", "user", "website"):
             query += " WHERE p.plan_type = ?"
             params.append(plan_type)
-    elif plan_type in ("user", "website"):
+    elif plan_type in ("reseller", "user", "website"):
         query += " WHERE p.plan_type = ?"
         params.append(plan_type)
         
@@ -846,8 +875,8 @@ async def create_service_plan(req: PlanCreate, current_user: dict = Depends(requ
         role = (current_user.get("role") or "user").lower()
         is_admin_actor = (role == "admin" or current_user.get("username") == "admin")
         if is_admin_actor:
-            actual_plan_type = req.plan_type if req.plan_type in ("user", "website") else "user"
-            actual_pkg_type = req.package_type if req.package_type in ("reseller", "user") else "user"
+            actual_plan_type = req.plan_type if req.plan_type in ("reseller", "user", "website") else "user"
+            actual_pkg_type = "reseller" if actual_plan_type == "reseller" else (req.package_type if req.package_type in ("reseller", "user") else "user")
         elif role == "reseller":
             actual_plan_type = req.plan_type if req.plan_type in ("user", "website") else "user"
             actual_pkg_type = "user"
@@ -928,11 +957,14 @@ async def update_service_plan(plan_id: int, req: PlanUpdate, current_user: dict 
     if req.package_type is not None and current_user["role"] == "admin" and req.package_type in ("reseller", "user"):
         updates.append("package_type = ?")
         params.append(req.package_type)
-    if req.plan_type is not None and current_user["role"] == "admin" and req.plan_type in ("user", "website"):
+    if req.plan_type is not None and current_user["role"] == "admin" and req.plan_type in ("reseller", "user", "website"):
         eff_plan_type = req.plan_type
         updates.append("plan_type = ?")
         params.append(req.plan_type)
-        if req.plan_type == "website":
+        if req.plan_type == "reseller":
+            updates.append("package_type = ?")
+            params.append("reseller")
+        elif req.plan_type == "website":
             updates.append("max_domains = 1")
             updates.append("allow_ssh = 0")
     if req.allow_overselling is not None:

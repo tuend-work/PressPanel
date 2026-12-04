@@ -795,7 +795,7 @@
                     role: 'user',
                     package_id: null,
                     allow_overselling: true,
-                    max_users: 20,
+                    max_users: null,
                     disk_mb: 5120,
                     mem_mb: 1024,
                     cpu_pct: 100,
@@ -815,7 +815,7 @@
                         role: isRes ? 'reseller' : 'user',
                         package_id: null,
                         allow_overselling: true,
-                        max_users: 20,
+                        max_users: null,
                         disk_mb: isRes ? 20480 : 5120,
                         mem_mb: isRes ? 4096 : 1024,
                         cpu_pct: isRes ? 200 : 100,
@@ -3571,9 +3571,11 @@ geo $limit_rate {
                     } catch(e) {}
                     fetchDomains();
                     fetchSystemStatus();
-                    if (currentUser.value?.role === 'admin') {
+                    if (currentUser.value?.role === 'admin' || currentUser.value?.role === 'reseller') {
                         fetchCustomers();
                         fetchServicePlans();
+                    }
+                    if (currentUser.value?.role === 'admin') {
                         fetchTasks();
                         fetchAppsList();
                     }
@@ -4396,7 +4398,10 @@ geo $limit_rate {
                                 username: '',
                                 email: '',
                                 password: '',
+                                role: form.role || 'user',
                                 package_id: null,
+                                allow_overselling: true,
+                                max_users: null,
                                 disk_mb: 5120,
                                 mem_mb: 1024,
                                 cpu_pct: 100,
@@ -4407,7 +4412,7 @@ geo $limit_rate {
                                 php_version: '8.2',
                                 install_wp: false
                             };
-                            fetchCustomers();
+                            await fetchCustomers();
                             fetchDomains();
                         } else {
                             showAlert('Lỗi: ' + formatErrorDetail(data.detail, 'Không thể tạo Customer'));
@@ -12670,7 +12675,7 @@ if ($host ~* ^www\\.(.*)$) {
                     if (newTab === 'apps') {
                         fetchAppsList();
                     }
-                    if (newTab === 'customers') {
+                    if (newTab === 'customers' || newTab === 'resellers') {
                         fetchCustomers();
                         fetchServicePlans();
                     }
