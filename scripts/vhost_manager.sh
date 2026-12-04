@@ -315,6 +315,83 @@ ensure_server_default_ssl() {
     fi
 }
 
+ensure_default_ip_page() {
+    mkdir -p /var/www/html 2>/dev/null || true
+    local def_tpl="$WPC_DIR/templates/errors/default_ip.html"
+    [ -f "$def_tpl" ] || def_tpl="/opt/presspanel/templates/errors/default_ip.html"
+    if [ -f "$def_tpl" ]; then
+        cp -f "$def_tpl" /var/www/html/index.html 2>/dev/null || true
+        chmod 644 /var/www/html/index.html 2>/dev/null || true
+    fi
+    local ols_conf="/usr/local/lsws/conf/httpd_config.conf"
+    if [ -f "$ols_conf" ]; then
+        mkdir -p /usr/local/lsws/conf/vhosts/_default_ip 2>/dev/null || true
+        cat << 'EOF_DEF_VH' > /usr/local/lsws/conf/vhosts/_default_ip/vhconf.conf
+docRoot                   /var/www/html
+vhDomain                  *
+enableGzip                1
+enableBr                  1
+indexFiles                index.html
+
+accessControl {
+  allow                   *
+}
+
+context / {
+  type                    null
+  location                $DOC_ROOT/
+  allow                   *
+  addDefaultCharset       utf-8
+}
+EOF_DEF_VH
+        chown -R lsadm:lsadm /usr/local/lsws/conf/vhosts/_default_ip 2>/dev/null || true
+        chmod 755 /usr/local/lsws/conf/vhosts/_default_ip 2>/dev/null || true
+        chmod 644 /usr/local/lsws/conf/vhosts/_default_ip/vhconf.conf 2>/dev/null || true
+        if ! grep -q "virtualhost _default_ip" "$ols_conf"; then
+            cat << 'EOF_DEF_BLK' >> "$ols_conf"
+
+virtualhost _default_ip {
+  vhRoot                  /var/www/html
+  configFile              conf/vhosts/_default_ip/vhconf.conf
+  allowSymbolLink         2
+  enableScript            0
+  restrained              0
+}
+EOF_DEF_BLK
+        fi
+        for lpat in 'listener[[:space:]]+(Default|HTTP_80|HTTP)[[:space:]]*{' 'listener[[:space:]]+(HTTPS_443|HTTPS)[[:space:]]*{'; do
+            if grep -Eq "$lpat" "$ols_conf"; then
+                has_def_map=$(awk -v pat="$lpat" '
+                    $0 ~ pat { in_l=1 }
+                    in_l && /}/ { in_l=0 }
+                    in_l && $1=="map" && $2=="_default_ip" { print "yes" }
+                ' "$ols_conf")
+                if [ "$has_def_map" != "yes" ]; then
+                    awk -v pat="$lpat" '
+                        $0 ~ pat { in_l=1 }
+                        in_l && /}/ { print "    map                      _default_ip *"; in_l=0 }
+                        { print }
+                    ' "$ols_conf" > "$ols_conf.tmp" && mv "$ols_conf.tmp" "$ols_conf"
+                fi
+            fi
+        done
+    fi
+    if [ -d /etc/nginx/conf.d ]; then
+        cat << 'EOF_NGX_DEF' > /etc/nginx/conf.d/00_default_ip.conf
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name _;
+    root /var/www/html;
+    index index.html;
+    location / {
+        try_files $uri $uri/ /index.html =404;
+    }
+}
+EOF_NGX_DEF
+    fi
+}
+
 ensure_ssl_certs() {
     local domain="$1"
     local username="$2"
@@ -559,8 +636,9 @@ EOF
                     # Đổi port 8088 thành 80 nếu còn tồn tại
                     sed -i -E 's/address[[:space:]]+(\*:|0\.0\.0\.0:)?8088/address *:80/g' "$OLS_MAIN_CONF" 2>/dev/null || true
                     
-                    # Bổ sung listener HTTPS_443 (HTTP/2 & HTTP/3 QUIC)
+                    # Bổ sung listener HTTPS_443 (HTTP/2 & HTTP/3 QUIC) & Default IP Page
                     setup_ols_https_listener
+                    ensure_default_ip_page
 
                     # Khai báo virtualhost block trong httpd_config.conf nếu chưa có
                     if ! grep -q "virtualhost $DOMAIN" "$OLS_MAIN_CONF"; then
