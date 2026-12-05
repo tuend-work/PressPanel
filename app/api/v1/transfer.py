@@ -40,6 +40,8 @@ class TransferDomainItem(BaseModel):
 
 class TransferUserSelection(BaseModel):
     username: str
+    usertype: str = "user"
+    creator: str = ""
     email: str = ""
     transfer_files: bool = True
     transfer_ssl: bool = False
@@ -146,6 +148,8 @@ async def start_transfer_job(req: TransferStartRequest, current_user: dict = Dep
         )
         for u in req.users:
             sel = {
+                "usertype": u.usertype,
+                "creator": u.creator,
                 "email": u.email,
                 "transfer_files": u.transfer_files,
                 "transfer_ssl": u.transfer_ssl,

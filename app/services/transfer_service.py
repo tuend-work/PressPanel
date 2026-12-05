@@ -366,6 +366,7 @@ for uname in sorted(os.listdir(da_users_dir)):
     users_out.append({
         "username": uname,
         "usertype": utype,
+        "creator": uconf.get("creator", "admin"),
         "email": uconf.get("email", f"{uname}@localhost"),
         "package": uconf.get("package", "default"),
         "suspended": uconf.get("suspended", "no").lower() == "yes",
@@ -481,8 +482,11 @@ async def _ensure_presspanel_user(
     conflict_policy: str,
     admin_id: int,
     log_file: str,
+    usertype: str = "user",
+    creator: str = "",
 ) -> Tuple[Optional[Dict[str, Any]], str]:
-    """Tạo hoặc lấy PressPanel Hosting User theo conflict_policy ('skip' | 'overwrite')."""
+    """Tạo hoặc lấy PressPanel Reseller / Hosting User theo conflict_policy ('skip' | 'overwrite')."""
+    target_role = "reseller" if str(usertype).lower() == "reseller" else "user"
     db = await get_db_connection()
     try:
         cur = await db.execute("SELECT * FROM users WHERE LOWER(username) = LOWER(?)", (da_username,))
@@ -490,20 +494,30 @@ async def _ensure_presspanel_user(
         if existing:
             user_dict = dict(existing)
             if conflict_policy == "skip":
-                _append_log(log_file, f"  [User] '{da_username}' đã tồn tại -> Bỏ qua tạo mới, giữ nguyên user hiện có.")
+                _append_log(log_file, f"  [{target_role.title()}] '{da_username}' đã tồn tại -> Bỏ qua tạo mới, giữ nguyên tài khoản hiện có.")
             else:
-                _append_log(log_file, f"  [User] '{da_username}' đã tồn tại -> Chế độ Overwrite/Sync trên user hiện có.")
+                _append_log(log_file, f"  [{target_role.title()}] '{da_username}' đã tồn tại -> Chế độ Overwrite/Sync trên tài khoản hiện có.")
             return user_dict, "existing"
+
+        # Nếu là user thuộc một Reseller đã có trên PressPanel thì tự động gắn reseller_id
+        assigned_reseller_id = None
+        eff_parent_id = admin_id
+        if target_role == "user" and creator and creator.lower() not in ("admin", "root"):
+            r_cur = await db.execute("SELECT id FROM users WHERE LOWER(username) = LOWER(?) AND role = 'reseller'", (creator.strip(),))
+            r_row = await r_cur.fetchone()
+            if r_row:
+                assigned_reseller_id = int(r_row["id"])
+                eff_parent_id = assigned_reseller_id
 
         # Lấy package info
         pkg_row = None
-        if package_id:
+        if package_id and target_role == "user":
             p_cur = await db.execute("SELECT * FROM packages WHERE id = ?", (int(package_id),))
             p_f = await p_cur.fetchone()
             if p_f:
                 pkg_row = dict(p_f)
         if not pkg_row:
-            p_cur = await db.execute("SELECT * FROM packages WHERE package_type = 'user' ORDER BY id ASC LIMIT 1")
+            p_cur = await db.execute("SELECT * FROM packages WHERE package_type = ? ORDER BY id ASC LIMIT 1", (target_role,))
             p_f = await p_cur.fetchone()
             if p_f:
                 pkg_row = dict(p_f)
@@ -534,19 +548,23 @@ async def _ensure_presspanel_user(
         await db.execute(
             """
             INSERT INTO users (parent_id, reseller_id, username, linux_user, password_hash, email, role, package_id, cpu_pct, mem_mb, disk_mb, io_weight, pids_max, allow_ssh, direct_login_enabled, status)
-            VALUES (?, NULL, ?, ?, ?, ?, 'user', ?, ?, ?, ?, ?, ?, 0, 1, 'active')
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, 'active')
             """,
-            (admin_id, da_username, linux_u, pwd_hash, safe_email, eff_pkg_id, eff_cpu, eff_mem, eff_disk, eff_io, eff_pids),
+            (eff_parent_id, assigned_reseller_id, da_username, linux_u, pwd_hash, safe_email, target_role, eff_pkg_id, eff_cpu, eff_mem, eff_disk, eff_io, eff_pids),
         )
         await db.commit()
 
         u_cur = await db.execute("SELECT * FROM users WHERE username = ?", (da_username,))
         created = dict(await u_cur.fetchone())
-        slice_n = build_slice_name("user", int(created["id"]), parent_id=admin_id, reseller_id=None)
-        await db.execute("UPDATE users SET slice_name = ? WHERE id = ?", (slice_n, int(created["id"])))
+        slice_n = build_slice_name(target_role, int(created["id"]), parent_id=eff_parent_id, reseller_id=assigned_reseller_id)
+        if target_role == "reseller":
+            await db.execute("UPDATE users SET slice_name = ?, reseller_id = ? WHERE id = ?", (slice_n, int(created["id"]), int(created["id"])))
+            created["reseller_id"] = int(created["id"])
+        else:
+            await db.execute("UPDATE users SET slice_name = ? WHERE id = ?", (slice_n, int(created["id"])))
         await db.commit()
         created["slice_name"] = slice_n
-        _append_log(log_file, f"  [User] Đã tạo Hosting User '{da_username}' (linux_user={linux_u}, plan={eff_pkg_id}).")
+        _append_log(log_file, f"  [{target_role.title()}] Đã tạo {target_role} '{da_username}' (linux_user={linux_u}, plan={eff_pkg_id}).")
         return created, "created"
     finally:
         await db.close()
@@ -875,6 +893,9 @@ async def run_transfer_job(job_id: str, ssh_cfg: SSHConnectionConfig, admin_id: 
     completed_count = 0
     failed_count = 0
 
+    # Xử lý Reseller trước để User con có thể tự động gắn vào Reseller chủ quản
+    items.sort(key=lambda it: 0 if json.loads(it.get("selections_json") or "{}").get("usertype") == "reseller" else 1)
+
     try:
         with SSHRunner(ssh_cfg) as runner:
             for idx, item in enumerate(items, start=1):
@@ -896,6 +917,8 @@ async def run_transfer_job(job_id: str, ssh_cfg: SSHConnectionConfig, admin_id: 
                         conflict_policy=job["conflict_policy"],
                         admin_id=admin_id,
                         log_file=log_file,
+                        usertype=selections.get("usertype", "user"),
+                        creator=selections.get("creator", ""),
                     )
 
                     selected_domains = selections.get("domains") or []

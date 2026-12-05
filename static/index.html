@@ -12824,6 +12824,7 @@ if ($host ~* ^www\\.(.*)$) {
                 const transferConnectError = ref('');
                 const transferUsers = ref([]);
                 const transferUserSearch = ref('');
+                const transferRoleFilter = ref('all');
                 const transferStarting = ref(false);
                 const transferLoadingJobs = ref(false);
                 const transferJobs = ref([]);
@@ -12834,11 +12835,18 @@ if ($host ~* ^www\\.(.*)$) {
 
                 const filteredTransferUsers = computed(() => {
                     const q = (transferUserSearch.value || '').toLowerCase().trim();
-                    if (!q) return transferUsers.value;
-                    return transferUsers.value.filter(u =>
-                        u.username.toLowerCase().includes(q) ||
-                        (u.domains || []).some(d => d.domain_name.toLowerCase().includes(q))
-                    );
+                    const rf = transferRoleFilter.value || 'all';
+                    return transferUsers.value.filter(u => {
+                        const ut = (u.usertype || 'user').toLowerCase();
+                        if (rf === 'reseller' && ut !== 'reseller') return false;
+                        if (rf === 'user' && ut === 'reseller') return false;
+                        if (!q) return true;
+                        return (
+                            u.username.toLowerCase().includes(q) ||
+                            (u.creator || '').toLowerCase().includes(q) ||
+                            (u.domains || []).some(d => d.domain_name.toLowerCase().includes(q))
+                        );
+                    });
                 });
 
                 const selectedTransferUsersCount = computed(() => {
@@ -12979,6 +12987,8 @@ if ($host ~* ^www\\.(.*)$) {
                             },
                             users: selected.map(u => ({
                                 username: u.username,
+                                usertype: u.usertype || 'user',
+                                creator: u.creator || '',
                                 email: u.email || '',
                                 transfer_files: !!u._transfer_files,
                                 transfer_ssl: !!u._transfer_ssl,
@@ -15796,7 +15806,7 @@ if ($host ~* ^www\\.(.*)$) {
                     changePlanOverwriteCustom, openChangePlanModal, confirmChangePlan,
                     panelVersion, showUpdateModal, isUpdating, updateCompleted, updateCountdown, updateLogText, handlePanelUpdate, reloadNow,
                     transferPlatforms, transferPlatformTab, transferConn, transferConfig, transferConnecting, transferConnectError,
-                    transferUsers, transferUserSearch, transferStarting, transferLoadingJobs, transferJobs,
+                    transferUsers, transferUserSearch, transferRoleFilter, transferStarting, transferLoadingJobs, transferJobs,
                     activeTransferJob, activeTransferItems, activeTransferLogs,
                     filteredTransferUsers, selectedTransferUsersCount,
                     switchTransferPlatform, toggleSelectAllTransferUsers, toggleUserAllDbs,

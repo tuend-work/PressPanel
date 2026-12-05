@@ -146,6 +146,11 @@
                                         </span>
                                     </div>
                                     <div class="flex flex-wrap items-center gap-2">
+                                        <select v-model="transferRoleFilter" class="px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-[7px]">
+                                            <option value="all">Tất cả vai trò</option>
+                                            <option value="reseller">Chỉ Reseller</option>
+                                            <option value="user">Chỉ Hosting User</option>
+                                        </select>
                                         <input v-model.trim="transferUserSearch" type="text" placeholder="Tìm user hoặc domain..."
                                             class="px-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-[7px] w-48">
                                         <button @click="toggleSelectAllTransferUsers(true)" class="ui-btn ui-btn-outline ui-btn-xs">Chọn tất cả</button>
@@ -177,11 +182,17 @@
                                                         <input type="checkbox" v-model="u._selected" class="rounded border-slate-300 text-blue-600">
                                                     </td>
                                                     <td class="py-2.5 px-3 align-top">
-                                                        <div class="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                                                        <div class="font-bold text-slate-800 dark:text-slate-100 flex flex-wrap items-center gap-1.5">
                                                             <span>{{ u.username }}</span>
+                                                            <span v-if="u.usertype === 'reseller'" class="text-[10px] px-1.5 py-0.5 rounded-[7px] bg-indigo-100 text-indigo-700 dark:bg-indigo-900/50 dark:text-indigo-300 font-semibold">Reseller</span>
+                                                            <span v-else-if="u.usertype === 'admin'" class="text-[10px] px-1.5 py-0.5 rounded-[7px] bg-purple-100 text-purple-700 dark:bg-purple-900/50 dark:text-purple-300 font-semibold">Admin</span>
+                                                            <span v-else class="text-[10px] px-1.5 py-0.5 rounded-[7px] bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300 font-medium">User</span>
                                                             <span v-if="u.exists_in_panel" class="text-[10px] px-1.5 py-0.5 rounded-[7px] bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300 font-medium">Đã tồn tại</span>
                                                         </div>
-                                                        <div class="text-[11px] text-slate-500 dark:text-slate-400">{{ u.email }}</div>
+                                                        <div class="text-[11px] text-slate-500 dark:text-slate-400">
+                                                            {{ u.email }}
+                                                            <span v-if="u.creator && u.creator !== 'admin' && u.creator !== 'root'" class="ml-1 text-indigo-500 dark:text-indigo-400">· Reseller: {{ u.creator }}</span>
+                                                        </div>
                                                     </td>
                                                     <td class="py-2.5 px-3 align-top">
                                                         <label class="inline-flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
