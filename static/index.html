@@ -458,6 +458,14 @@
                                         </div>
                                     </button>
 
+                                    <!-- Transfer Tools -->
+                                    <button v-if="currentUser.role === 'admin'" @click="currentTab = 'transfer'" :class="navClass('transfer')">
+                                        <div class="flex items-center space-x-3">
+                                            <i data-lucide="arrow-left-right" class="w-4 h-4 text-cyan-400"></i>
+                                            <span>Transfer Tools</span>
+                                        </div>
+                                    </button>
+
                                     <!-- Profile & Security -->
                                     <button @click="currentTab = 'profile'" :class="navClass('profile')">
                                         <div class="flex items-center space-x-3">
@@ -751,7 +759,7 @@
                 'dashboard.html', 'domains.html', 'wp.html', 'apps.html',
                 'customers.html', 'user_create.html', 'user_editor.html', 'domain_create.html', 'domain_editor.html', 'service_plans.html', 'plan_editor.html', 'databases.html',
                 'files.html', 'others.html', 'settings.html', 'profile.html', 'crons.html', 'monitoring.html',
-                'firewall.html', 'backups.html', 'cloudflare.html', 'logs.html', 'updates.html'
+                'firewall.html', 'backups.html', 'cloudflare.html', 'logs.html', 'updates.html', 'transfer.html'
             ];
             try {
                 const assetVer = '0.9.7_' + Date.now();
@@ -841,10 +849,10 @@
                     const validTabs = [
                         'dashboard', 'domains', 'mail', 'files', 'databases',
                         'monitoring', 'wp', 'service_plans', 'plan_editor', 'resellers', 'customers', 'user_create', 'user_editor', 'domain_create', 'domain_editor',
-                        'apps', 'firewall', 'backups', 'tools_settings', 'profile', 'crons', 'cloudflare', 'logs', 'updates'
+                        'apps', 'firewall', 'backups', 'tools_settings', 'transfer', 'profile', 'crons', 'cloudflare', 'logs', 'updates'
                     ];
                     let chosen = validTabs.includes(hash) ? hash : (isWebUser.value ? 'domains' : 'dashboard');
-                    if (isWebUser.value && (chosen === 'dashboard' || chosen === 'service_plans' || chosen === 'plan_editor' || chosen === 'resellers' || chosen === 'customers' || chosen === 'user_create' || chosen === 'domain_create' || chosen === 'apps' || chosen === 'firewall' || chosen === 'tools_settings')) {
+                    if (isWebUser.value && (chosen === 'dashboard' || chosen === 'service_plans' || chosen === 'plan_editor' || chosen === 'resellers' || chosen === 'customers' || chosen === 'user_create' || chosen === 'domain_create' || chosen === 'apps' || chosen === 'firewall' || chosen === 'tools_settings' || chosen === 'transfer')) {
                         chosen = 'domains';
                     }
                     if (chosen === 'resellers' && currentUser.value?.role !== 'admin') {
@@ -3378,6 +3386,7 @@ geo $limit_rate {
                         backups: 'Trung Tâm Sao Lưu & Đám Mây',
                         updates: 'Update Manager',
                         tools_settings: 'System Settings',
+                        transfer: 'Transfer Tools',
                         profile: 'Profile & Security'
                     };
                     return titles[currentTab.value] || 'Tổng quan';
@@ -12786,6 +12795,213 @@ if ($host ~* ^www\\.(.*)$) {
                     }
                 };
 
+                // === TRANSFER TOOLS STATE & METHODS ===
+                const transferPlatforms = ref([
+                    { id: 'directadmin', name: 'DirectAdmin', status: 'active', description: 'Chuyển User, Website, Database, SSL và Cron Job từ DirectAdmin.' },
+                    { id: 'cpanel', name: 'cPanel / WHM', status: 'coming_soon', description: 'Hỗ trợ chuyển đổi tài khoản từ cPanel / WHM (Sắp ra mắt).' },
+                    { id: 'plesk', name: 'Plesk', status: 'coming_soon', description: 'Hỗ trợ chuyển đổi subscription, domain và database từ Plesk (Sắp ra mắt).' },
+                    { id: 'aapanel', name: 'aaPanel / BT', status: 'coming_soon', description: 'Hỗ trợ chuyển đổi website và database từ aaPanel (Sắp ra mắt).' }
+                ]);
+                const transferPlatformTab = ref('directadmin');
+                const transferConn = ref({
+                    platform: 'directadmin',
+                    method: 'rsync_ssh',
+                    host: '',
+                    port: 22,
+                    username: 'root',
+                    auth_type: 'password',
+                    password: '',
+                    private_key: ''
+                });
+                const transferConfig = ref({
+                    package_id: null,
+                    conflict_policy: 'skip',
+                    delete_extra: false,
+                    bwlimit_kbps: 0,
+                    excludesText: ''
+                });
+                const transferConnecting = ref(false);
+                const transferConnectError = ref('');
+                const transferUsers = ref([]);
+                const transferUserSearch = ref('');
+                const transferStarting = ref(false);
+                const transferLoadingJobs = ref(false);
+                const transferJobs = ref([]);
+                const activeTransferJob = ref(null);
+                const activeTransferItems = ref([]);
+                const activeTransferLogs = ref('');
+                let transferPollTimer = null;
+
+                const filteredTransferUsers = computed(() => {
+                    const q = (transferUserSearch.value || '').toLowerCase().trim();
+                    if (!q) return transferUsers.value;
+                    return transferUsers.value.filter(u =>
+                        u.username.toLowerCase().includes(q) ||
+                        (u.domains || []).some(d => d.domain_name.toLowerCase().includes(q))
+                    );
+                });
+
+                const selectedTransferUsersCount = computed(() => {
+                    return transferUsers.value.filter(u => u._selected).length;
+                });
+
+                const switchTransferPlatform = (platId) => {
+                    transferPlatformTab.value = platId;
+                    transferConn.value.platform = platId;
+                    nextTick(() => refreshLucideIcons());
+                };
+
+                const toggleSelectAllTransferUsers = (val) => {
+                    transferUsers.value.forEach(u => { u._selected = val; });
+                };
+
+                const toggleUserAllDbs = (u) => {
+                    (u.databases || []).forEach(d => { d._selected = u._transfer_dbs; });
+                };
+
+                const initTransferTools = async () => {
+                    try {
+                        const res = await fetchAPI('/transfer/platforms');
+                        if (res && Array.isArray(res.platforms)) {
+                            transferPlatforms.value = res.platforms;
+                        }
+                    } catch (e) {}
+                    if (servicePlans.value.length === 0) {
+                        await fetchServicePlans();
+                    }
+                    await fetchTransferJobs();
+                    nextTick(() => refreshLucideIcons());
+                };
+
+                const connectTransferSource = async () => {
+                    transferConnectError.value = '';
+                    if (!transferConn.value.host) {
+                        transferConnectError.value = 'Vui lòng nhập Host/IP server DirectAdmin.';
+                        return;
+                    }
+                    transferConnecting.value = true;
+                    try {
+                        const res = await fetchAPI('/transfer/connect', {
+                            method: 'POST',
+                            body: JSON.stringify(transferConn.value)
+                        });
+                        transferUsers.value = (res.users || []).map(u => ({
+                            ...u,
+                            _selected: true,
+                            _expanded: false,
+                            _transfer_files: (u.domains || []).length > 0,
+                            _transfer_ssl: u.ssl_count > 0,
+                            _transfer_crons: (u.crons || []).length > 0,
+                            _transfer_dbs: (u.databases || []).length > 0,
+                            domains: (u.domains || []).map(d => ({ ...d, _selected: true })),
+                            databases: (u.databases || []).map(db => ({ ...db, _selected: true }))
+                        }));
+                        showToast(`Đã tải ${transferUsers.value.length} user từ DirectAdmin.`, 'success');
+                        nextTick(() => refreshLucideIcons());
+                    } catch (e) {
+                        transferConnectError.value = e.message || 'Không thể kết nối SSH tới DirectAdmin.';
+                    } finally {
+                        transferConnecting.value = false;
+                    }
+                };
+
+                const fetchTransferJobs = async () => {
+                    transferLoadingJobs.value = true;
+                    try {
+                        const res = await fetchAPI('/transfer/jobs');
+                        transferJobs.value = res.jobs || [];
+                        if (!activeTransferJob.value && transferJobs.value.length > 0) {
+                            await selectTransferJob(transferJobs.value[0].id);
+                        }
+                    } catch (e) {
+                    } finally {
+                        transferLoadingJobs.value = false;
+                    }
+                };
+
+                const selectTransferJob = async (jobId) => {
+                    if (transferPollTimer) {
+                        clearInterval(transferPollTimer);
+                        transferPollTimer = null;
+                    }
+                    const loadDetail = async () => {
+                        try {
+                            const res = await fetchAPI(`/transfer/jobs/${jobId}?tail=300`);
+                            activeTransferJob.value = res.job;
+                            activeTransferItems.value = res.items || [];
+                            activeTransferLogs.value = res.logs || '';
+                            if (res.job && !['running', 'pending'].includes(res.job.status)) {
+                                if (transferPollTimer) {
+                                    clearInterval(transferPollTimer);
+                                    transferPollTimer = null;
+                                }
+                                const idx = transferJobs.value.findIndex(j => j.id === jobId);
+                                if (idx >= 0) transferJobs.value[idx] = res.job;
+                            }
+                        } catch (e) {}
+                    };
+                    await loadDetail();
+                    if (activeTransferJob.value && ['running', 'pending'].includes(activeTransferJob.value.status)) {
+                        transferPollTimer = setInterval(loadDetail, 1500);
+                    }
+                };
+
+                const startTransferJob = async () => {
+                    const selected = transferUsers.value.filter(u => u._selected);
+                    if (selected.length === 0) {
+                        showToast('Vui lòng chọn ít nhất 1 user để transfer.', 'warning');
+                        return;
+                    }
+                    transferStarting.value = true;
+                    try {
+                        const payload = {
+                            ...transferConn.value,
+                            package_id: transferConfig.value.package_id,
+                            conflict_policy: transferConfig.value.conflict_policy,
+                            options: {
+                                delete_extra: transferConfig.value.delete_extra,
+                                bwlimit_kbps: Number(transferConfig.value.bwlimit_kbps || 0),
+                                excludes: (transferConfig.value.excludesText || '').split(',').map(s => s.trim()).filter(Boolean)
+                            },
+                            users: selected.map(u => ({
+                                username: u.username,
+                                email: u.email || '',
+                                transfer_files: !!u._transfer_files,
+                                transfer_ssl: !!u._transfer_ssl,
+                                transfer_crons: !!u._transfer_crons,
+                                domains: (u.domains || []).filter(d => d._selected).map(d => ({
+                                    domain_name: d.domain_name,
+                                    php_version: '8.2'
+                                })),
+                                databases: (u.databases || []).filter(db => db._selected).map(db => db.db_name),
+                                crons: u.crons || []
+                            }))
+                        };
+                        const res = await fetchAPI('/transfer/jobs', {
+                            method: 'POST',
+                            body: JSON.stringify(payload)
+                        });
+                        showToast('Đã khởi chạy tác vụ Transfer!', 'success');
+                        await fetchTransferJobs();
+                        if (res.job_id) {
+                            await selectTransferJob(res.job_id);
+                        }
+                    } catch (e) {
+                        showToast(e.message || 'Không thể khởi tạo Transfer Job.', 'error');
+                    } finally {
+                        transferStarting.value = false;
+                    }
+                };
+
+                const cancelTransferJob = async (jobId) => {
+                    try {
+                        await fetchAPI(`/transfer/jobs/${jobId}/cancel`, { method: 'POST' });
+                        showToast('Đã gửi yêu cầu hủy Transfer Job.', 'info');
+                    } catch (e) {
+                        showToast(e.message || 'Không thể hủy job.', 'error');
+                    }
+                };
+
                 watch(currentTab, (newTab) => {
                     if (newTab === 'service_plans' && currentUser.value?.role !== 'admin' && !isHostingUser.value) {
                         currentTab.value = 'dashboard';
@@ -12831,6 +13047,9 @@ if ($host ~* ^www\\.(.*)$) {
                         fetchAdminSettings();
                         fetchWhiteLabelConfig();
                         fetchApiKeys();
+                    }
+                    if (newTab === 'transfer' && currentUser.value?.role === 'admin') {
+                        initTransferTools();
                     }
                     setTimeout(refreshLucideIcons, 50);
                     setTimeout(refreshLucideIcons, 250);
@@ -15562,6 +15781,12 @@ if ($host ~* ^www\\.(.*)$) {
                     showChangePlanModal, selectedCustomerForPlan, targetPlanId, changingPlan, selectedPlanPreview,
                     changePlanOverwriteCustom, openChangePlanModal, confirmChangePlan,
                     panelVersion, showUpdateModal, isUpdating, updateCompleted, updateCountdown, updateLogText, handlePanelUpdate, reloadNow,
+                    transferPlatforms, transferPlatformTab, transferConn, transferConfig, transferConnecting, transferConnectError,
+                    transferUsers, transferUserSearch, transferStarting, transferLoadingJobs, transferJobs,
+                    activeTransferJob, activeTransferItems, activeTransferLogs,
+                    filteredTransferUsers, selectedTransferUsersCount,
+                    switchTransferPlatform, toggleSelectAllTransferUsers, toggleUserAllDbs,
+                    initTransferTools, connectTransferSource, fetchTransferJobs, selectTransferJob, startTransferJob, cancelTransferJob,
                     showMessagesBox, msgBoxTab, runningTasks, completedTasks,
                     selectedTaskId, selectedTaskLog, fetchTasks, viewTaskLog,
                     refreshSelectedLog, openMessageBox, currentFormattedDate,

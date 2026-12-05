@@ -574,6 +574,45 @@ async def init_database():
         except Exception:
             pass
 
+        # Bảng lưu tác vụ Transfer Tools (di chuyển dữ liệu từ DirectAdmin, cPanel, Plesk...)
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS transfer_jobs (
+                id TEXT PRIMARY KEY,
+                platform TEXT NOT NULL DEFAULT 'directadmin',
+                method TEXT NOT NULL DEFAULT 'rsync_ssh',
+                source_host TEXT NOT NULL,
+                source_port INTEGER NOT NULL DEFAULT 22,
+                source_user TEXT NOT NULL DEFAULT 'root',
+                package_id INTEGER DEFAULT NULL,
+                conflict_policy TEXT NOT NULL DEFAULT 'skip',
+                options_json TEXT DEFAULT '{}',
+                status TEXT NOT NULL DEFAULT 'pending',
+                total_items INTEGER NOT NULL DEFAULT 0,
+                completed_items INTEGER NOT NULL DEFAULT 0,
+                current_step TEXT DEFAULT '',
+                log_file TEXT NOT NULL,
+                created_by INTEGER NOT NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                completed_at DATETIME DEFAULT NULL
+            )
+        """)
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS transfer_job_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                job_id TEXT NOT NULL,
+                da_username TEXT NOT NULL,
+                target_username TEXT NOT NULL,
+                selections_json TEXT DEFAULT '{}',
+                status TEXT NOT NULL DEFAULT 'pending',
+                progress_pct INTEGER NOT NULL DEFAULT 0,
+                message TEXT DEFAULT '',
+                started_at DATETIME DEFAULT NULL,
+                completed_at DATETIME DEFAULT NULL,
+                FOREIGN KEY (job_id) REFERENCES transfer_jobs(id) ON DELETE CASCADE
+            )
+        """)
+        await db.commit()
+
         # Khởi tạo Secret URI bí mật cho Panel nếu chưa có
         import secrets
         import string

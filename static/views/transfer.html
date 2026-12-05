@@ -1,0 +1,314 @@
+                    <!-- View: Transfer Tools (Admin Multi-Platform Migration) -->
+                    <div v-if="currentTab === 'transfer' && currentUser.role === 'admin'" class="space-y-4 max-w-7xl mx-auto">
+                        <!-- Thanh Tab Nền Tảng -->
+                        <div class="ui-tabs-bar">
+                            <div class="ui-tabs-list">
+                                <button v-for="plat in transferPlatforms" :key="plat.id"
+                                    @click="switchTransferPlatform(plat.id)"
+                                    :class="['ui-tab', transferPlatformTab === plat.id ? 'active' : '']">
+                                    <span><i :data-lucide="plat.id === 'directadmin' ? 'server' : 'layers'"></i></span>
+                                    <span>{{ plat.name }}</span>
+                                    <span v-if="plat.status !== 'active'" class="text-[10px] px-1.5 py-0.5 rounded-[7px] bg-slate-200/70 dark:bg-slate-700/70 text-slate-600 dark:text-slate-300 font-medium">Sắp ra mắt</span>
+                                </button>
+                            </div>
+                            <button @click="fetchTransferJobs" class="ui-btn ui-btn-outline ui-btn-sm shrink-0">
+                                <span><i data-lucide="refresh-cw" class="w-3.5 h-3.5" :class="{'animate-spin': transferLoadingJobs}"></i></span>
+                                <span>Làm mới lịch sử</span>
+                            </button>
+                        </div>
+
+                        <!-- Tab Placeholder cho các nền tảng sắp hỗ trợ -->
+                        <div v-if="transferPlatformTab !== 'directadmin'" class="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[7px] p-10 text-center space-y-3">
+                            <div class="w-12 h-12 mx-auto rounded-[7px] bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                                <i data-lucide="layers" class="w-6 h-6"></i>
+                            </div>
+                            <h3 class="text-base font-bold text-slate-800 dark:text-white">
+                                {{ (transferPlatforms.find(p => p.id === transferPlatformTab) || {}).name || transferPlatformTab }} — Đang phát triển
+                            </h3>
+                            <p class="text-sm text-slate-500 dark:text-slate-400 max-w-lg mx-auto">
+                                {{ (transferPlatforms.find(p => p.id === transferPlatformTab) || {}).description || 'Nền tảng này sẽ sớm được bổ sung vào Transfer Tools.' }}
+                            </p>
+                        </div>
+
+                        <!-- Tab DirectAdmin -->
+                        <div v-if="transferPlatformTab === 'directadmin'" class="space-y-4">
+                            <!-- Khối 1: Kết nối SSH & Cấu hình Transfer -->
+                            <div class="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[7px] p-5 space-y-4">
+                                <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-700/70 pb-3">
+                                    <div class="flex items-center gap-2.5">
+                                        <span class="w-8 h-8 rounded-[7px] bg-blue-600/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                                            <i data-lucide="terminal" class="w-4 h-4"></i>
+                                        </span>
+                                        <div>
+                                            <h3 class="text-sm font-bold text-slate-800 dark:text-white">Kết nối Server DirectAdmin nguồn</h3>
+                                            <p class="text-xs text-slate-500 dark:text-slate-400">Nhập thông tin SSH để quét danh sách User, Website, Database, SSL và Cron Jobs.</p>
+                                        </div>
+                                    </div>
+                                    <div class="w-full sm:w-64">
+                                        <label class="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-1">Phương thức Transfer</label>
+                                        <select v-model="transferConn.method" class="w-full px-3 py-2 text-xs font-medium bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-[7px] text-slate-800 dark:text-slate-200 focus:outline-none focus:border-blue-500">
+                                            <option value="rsync_ssh">Rsync SSH (Khuyên dùng)</option>
+                                            <option value="da_api" disabled>DirectAdmin API Backup (Sắp ra mắt)</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div class="grid grid-cols-1 md:grid-cols-12 gap-3">
+                                    <div class="md:col-span-4">
+                                        <label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Host / IP DirectAdmin *</label>
+                                        <input v-model.trim="transferConn.host" type="text" placeholder="vd: 103.x.x.x hoặc da.domain.com"
+                                            class="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-[7px] text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500">
+                                    </div>
+                                    <div class="md:col-span-2">
+                                        <label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">SSH Port</label>
+                                        <input v-model.number="transferConn.port" type="number" min="1" max="65535" placeholder="22"
+                                            class="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-[7px] text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500">
+                                    </div>
+                                    <div class="md:col-span-3">
+                                        <label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">SSH Username</label>
+                                        <input v-model.trim="transferConn.username" type="text" placeholder="root"
+                                            class="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-[7px] text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500">
+                                    </div>
+                                    <div class="md:col-span-3">
+                                        <label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Xác thực SSH</label>
+                                        <select v-model="transferConn.auth_type" class="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-[7px] text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500">
+                                            <option value="password">SSH Password</option>
+                                            <option value="private_key">SSH Private Key</option>
+                                        </select>
+                                    </div>
+
+                                    <div v-if="transferConn.auth_type === 'password'" class="md:col-span-6">
+                                        <label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">SSH Password *</label>
+                                        <input v-model="transferConn.password" type="password" placeholder="Nhập mật khẩu SSH của server DirectAdmin"
+                                            class="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-[7px] text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500">
+                                    </div>
+                                    <div v-else class="md:col-span-6">
+                                        <label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">SSH Private Key (PEM/OpenSSH) *</label>
+                                        <textarea v-model="transferConn.private_key" rows="3" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
+                                            class="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-[7px] text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500"></textarea>
+                                    </div>
+
+                                    <div class="md:col-span-3">
+                                        <label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Service Plan mặc định</label>
+                                        <select v-model="transferConfig.package_id" class="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-[7px] text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500">
+                                            <option :value="null">Mặc định hệ thống</option>
+                                            <option v-for="p in userPlans" :key="p.id" :value="p.id">{{ p.name }} ({{ p.disk_mb }}MB)</option>
+                                        </select>
+                                    </div>
+                                    <div class="md:col-span-3">
+                                        <label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Xử lý xung đột User/Domain</label>
+                                        <select v-model="transferConfig.conflict_policy" class="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-[7px] text-slate-800 dark:text-slate-100 focus:outline-none focus:border-blue-500">
+                                            <option value="skip">Bỏ qua nếu đã tồn tại (Skip)</option>
+                                            <option value="overwrite">Ghi đè &amp; Đồng bộ lại (Overwrite)</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <!-- Tùy chọn Rsync -->
+                                <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-700/70">
+                                    <div class="flex flex-wrap items-center gap-4 text-xs text-slate-600 dark:text-slate-300">
+                                        <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                                            <input type="checkbox" v-model="transferConfig.delete_extra" class="rounded border-slate-300 text-blue-600 focus:ring-blue-500">
+                                            <span>Rsync <code>--delete</code> (xóa file thừa ở đích)</span>
+                                        </label>
+                                        <div class="inline-flex items-center gap-1.5">
+                                            <span>Giới hạn băng thông (KB/s):</span>
+                                            <input v-model.number="transferConfig.bwlimit_kbps" type="number" min="0" placeholder="0 = Không giới hạn"
+                                                class="w-28 px-2 py-1 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-[7px]">
+                                        </div>
+                                        <div class="inline-flex items-center gap-1.5">
+                                            <span>Exclude:</span>
+                                            <input v-model="transferConfig.excludesText" type="text" placeholder="vd: *.log, wp-content/cache/*"
+                                                class="w-48 px-2 py-1 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-[7px]">
+                                        </div>
+                                    </div>
+                                    <button @click="connectTransferSource" :disabled="transferConnecting" class="ui-btn ui-btn-primary ui-btn-sm">
+                                        <span><i :data-lucide="transferConnecting ? 'loader-2' : 'plug'" :class="{'animate-spin': transferConnecting}" class="w-3.5 h-3.5"></i></span>
+                                        <span>{{ transferConnecting ? 'Đang quét DirectAdmin...' : 'Kết nối &amp; Tải danh sách User' }}</span>
+                                    </button>
+                                </div>
+
+                                <div v-if="transferConnectError" class="p-3 rounded-[7px] bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
+                                    <span><i data-lucide="alert-circle" class="w-4 h-4 shrink-0"></i></span>
+                                    <span>{{ transferConnectError }}</span>
+                                </div>
+                            </div>
+
+                            <!-- Khối 2: Danh sách User DirectAdmin & Chọn dữ liệu -->
+                            <div v-if="transferUsers.length > 0" class="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[7px] overflow-hidden">
+                                <div class="p-4 border-b border-slate-100 dark:border-slate-700/70 flex flex-wrap items-center justify-between gap-3">
+                                    <div class="flex items-center gap-3">
+                                        <h3 class="text-sm font-bold text-slate-800 dark:text-white">
+                                            Danh sách User DirectAdmin ({{ transferUsers.length }})
+                                        </h3>
+                                        <span class="text-xs px-2 py-0.5 rounded-[7px] bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 font-medium">
+                                            Đã chọn: {{ selectedTransferUsersCount }} user
+                                        </span>
+                                    </div>
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <input v-model.trim="transferUserSearch" type="text" placeholder="Tìm user hoặc domain..."
+                                            class="px-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-[7px] w-48">
+                                        <button @click="toggleSelectAllTransferUsers(true)" class="ui-btn ui-btn-outline ui-btn-xs">Chọn tất cả</button>
+                                        <button @click="toggleSelectAllTransferUsers(false)" class="ui-btn ui-btn-outline ui-btn-xs">Bỏ chọn</button>
+                                        <button @click="startTransferJob" :disabled="transferStarting || selectedTransferUsersCount === 0" class="ui-btn ui-btn-primary ui-btn-sm">
+                                            <span><i :data-lucide="transferStarting ? 'loader-2' : 'play'" :class="{'animate-spin': transferStarting}" class="w-3.5 h-3.5"></i></span>
+                                            <span>{{ transferStarting ? 'Đang khởi tạo...' : 'Bắt đầu Transfer' }}</span>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div class="overflow-x-auto">
+                                    <table class="w-full text-left border-collapse text-xs">
+                                        <thead>
+                                            <tr class="bg-slate-50 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-700">
+                                                <th class="py-2.5 px-3 w-10">Chọn</th>
+                                                <th class="py-2.5 px-3">User DirectAdmin</th>
+                                                <th class="py-2.5 px-3">Website &amp; Source</th>
+                                                <th class="py-2.5 px-3">Databases</th>
+                                                <th class="py-2.5 px-3 text-center">SSL</th>
+                                                <th class="py-2.5 px-3 text-center">Cron Jobs</th>
+                                                <th class="py-2.5 px-3 text-right">Dung lượng</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody class="divide-y divide-slate-100 dark:divide-slate-700/70">
+                                            <template v-for="u in filteredTransferUsers" :key="u.username">
+                                                <tr class="hover:bg-slate-50/70 dark:hover:bg-slate-700/30">
+                                                    <td class="py-2.5 px-3 align-top">
+                                                        <input type="checkbox" v-model="u._selected" class="rounded border-slate-300 text-blue-600">
+                                                    </td>
+                                                    <td class="py-2.5 px-3 align-top">
+                                                        <div class="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                                                            <span>{{ u.username }}</span>
+                                                            <span v-if="u.exists_in_panel" class="text-[10px] px-1.5 py-0.5 rounded-[7px] bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300 font-medium">Đã tồn tại</span>
+                                                        </div>
+                                                        <div class="text-[11px] text-slate-500 dark:text-slate-400">{{ u.email }}</div>
+                                                    </td>
+                                                    <td class="py-2.5 px-3 align-top">
+                                                        <label class="inline-flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
+                                                            <input type="checkbox" v-model="u._transfer_files" class="rounded border-slate-300 text-blue-600">
+                                                            <span>{{ u.domains.length }} domain</span>
+                                                        </label>
+                                                        <button v-if="u.domains.length > 0" @click="u._expanded = !u._expanded" class="ml-2 text-[11px] text-blue-600 dark:text-blue-400 hover:underline">
+                                                            {{ u._expanded ? 'Thu gọn' : 'Chi tiết' }}
+                                                        </button>
+                                                        <div v-if="u._expanded" class="mt-1.5 space-y-1 pl-2 border-l-2 border-slate-200 dark:border-slate-700">
+                                                            <label v-for="d in u.domains" :key="d.domain_name" class="flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer">
+                                                                <input type="checkbox" v-model="d._selected" class="rounded border-slate-300 text-blue-600">
+                                                                <span>{{ d.domain_name }}</span>
+                                                                <span class="text-slate-400">({{ d.size_mb }} MB)</span>
+                                                                <span v-if="d.exists_in_panel" class="text-[10px] text-amber-600 dark:text-amber-400">Trùng</span>
+                                                            </label>
+                                                        </div>
+                                                    </td>
+                                                    <td class="py-2.5 px-3 align-top">
+                                                        <label class="inline-flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
+                                                            <input type="checkbox" v-model="u._transfer_dbs" @change="toggleUserAllDbs(u)" class="rounded border-slate-300 text-blue-600">
+                                                            <span>{{ u.databases.length }} DB</span>
+                                                        </label>
+                                                        <div v-if="u._expanded && u.databases.length > 0" class="mt-1.5 space-y-1 pl-2 border-l-2 border-slate-200 dark:border-slate-700">
+                                                            <label v-for="dbItem in u.databases" :key="dbItem.db_name" class="flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer">
+                                                                <input type="checkbox" v-model="dbItem._selected" class="rounded border-slate-300 text-blue-600">
+                                                                <span>{{ dbItem.db_name }}</span>
+                                                                <span class="text-slate-400">({{ dbItem.size_mb }} MB)</span>
+                                                            </label>
+                                                        </div>
+                                                    </td>
+                                                    <td class="py-2.5 px-3 text-center align-top">
+                                                        <label class="inline-flex items-center gap-1 cursor-pointer">
+                                                            <input type="checkbox" v-model="u._transfer_ssl" :disabled="u.ssl_count === 0" class="rounded border-slate-300 text-blue-600">
+                                                            <span class="text-slate-600 dark:text-slate-300">{{ u.ssl_count }}</span>
+                                                        </label>
+                                                    </td>
+                                                    <td class="py-2.5 px-3 text-center align-top">
+                                                        <label class="inline-flex items-center gap-1 cursor-pointer">
+                                                            <input type="checkbox" v-model="u._transfer_crons" :disabled="u.crons.length === 0" class="rounded border-slate-300 text-blue-600">
+                                                            <span class="text-slate-600 dark:text-slate-300">{{ u.crons.length }}</span>
+                                                        </label>
+                                                    </td>
+                                                    <td class="py-2.5 px-3 text-right font-mono text-slate-700 dark:text-slate-200 align-top">
+                                                        {{ u.total_size_mb }} MB
+                                                    </td>
+                                                </tr>
+                                            </template>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            <!-- Khối 3: Tiến trình Job đang chọn & Lịch sử Transfer -->
+                            <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                                <!-- Tiến trình & Live Log -->
+                                <div class="lg:col-span-8 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[7px] p-4 space-y-3">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <div class="flex items-center gap-2">
+                                            <span><i data-lucide="activity" class="w-4 h-4 text-blue-500"></i></span>
+                                            <h3 class="text-sm font-bold text-slate-800 dark:text-white">
+                                                Tiến trình Transfer {{ activeTransferJob ? '#' + activeTransferJob.id : '' }}
+                                            </h3>
+                                        </div>
+                                        <button v-if="activeTransferJob && (activeTransferJob.status === 'running' || activeTransferJob.status === 'pending')"
+                                            @click="cancelTransferJob(activeTransferJob.id)" class="ui-btn ui-btn-danger ui-btn-xs">
+                                            Hủy tác vụ
+                                        </button>
+                                    </div>
+
+                                    <div v-if="!activeTransferJob" class="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                                        Chưa có tác vụ nào được chọn. Hãy kết nối DirectAdmin hoặc chọn một job từ lịch sử bên phải.
+                                    </div>
+
+                                    <div v-else class="space-y-3">
+                                        <div class="flex items-center justify-between text-xs">
+                                            <span class="text-slate-600 dark:text-slate-300 font-medium">{{ activeTransferJob.current_step }}</span>
+                                            <span class="font-mono font-bold text-slate-800 dark:text-white">
+                                                {{ activeTransferJob.completed_items }}/{{ activeTransferJob.total_items }} user ({{ activeTransferJob.status }})
+                                            </span>
+                                        </div>
+
+                                        <div class="space-y-1.5 max-h-40 overflow-y-auto">
+                                            <div v-for="it in activeTransferItems" :key="it.id"
+                                                class="p-2 rounded-[7px] bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-700 flex items-center justify-between gap-3 text-xs">
+                                                <div class="min-w-0">
+                                                    <span class="font-bold text-slate-800 dark:text-slate-100">{{ it.da_username }}</span>
+                                                    <span class="ml-2 text-[11px] text-slate-500 dark:text-slate-400">{{ it.message }}</span>
+                                                </div>
+                                                <div class="flex items-center gap-2 shrink-0">
+                                                    <div class="w-24 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+                                                        <div class="h-full bg-blue-600 transition-all" :style="{width: (it.progress_pct || 0) + '%'}"></div>
+                                                    </div>
+                                                    <span class="font-mono text-[11px] w-9 text-right">{{ it.progress_pct || 0 }}%</span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div>
+                                            <div class="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-1">Live Log Console</div>
+                                            <pre class="p-3 rounded-[7px] bg-slate-950 text-emerald-300 font-mono text-[11px] leading-relaxed h-64 overflow-y-auto whitespace-pre-wrap">{{ activeTransferLogs || 'Đang chờ log...' }}</pre>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Lịch sử Transfer Jobs -->
+                                <div class="lg:col-span-4 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-[7px] p-4 space-y-3">
+                                    <div class="flex items-center gap-2">
+                                        <span><i data-lucide="history" class="w-4 h-4 text-slate-500"></i></span>
+                                        <h3 class="text-sm font-bold text-slate-800 dark:text-white">Lịch sử Transfer</h3>
+                                    </div>
+                                    <div v-if="transferJobs.length === 0" class="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                                        Chưa có lịch sử transfer nào.
+                                    </div>
+                                    <div v-else class="space-y-2 max-h-96 overflow-y-auto">
+                                        <button v-for="job in transferJobs" :key="job.id" @click="selectTransferJob(job.id)"
+                                            :class="['w-full text-left p-2.5 rounded-[7px] border transition text-xs', activeTransferJob && activeTransferJob.id === job.id ? 'border-blue-500 bg-blue-50/60 dark:bg-blue-900/20' : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/40']">
+                                            <div class="flex items-center justify-between font-bold text-slate-800 dark:text-slate-100">
+                                                <span>{{ job.source_host }}</span>
+                                                <span class="text-[10px] uppercase px-1.5 py-0.5 rounded-[7px] bg-slate-200 dark:bg-slate-700">{{ job.status }}</span>
+                                            </div>
+                                            <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                                {{ job.platform }} · {{ job.completed_items }}/{{ job.total_items }} user · {{ job.created_at }}
+                                            </div>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
