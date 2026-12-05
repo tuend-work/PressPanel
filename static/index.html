@@ -12859,9 +12859,23 @@ if ($host ~* ^www\\.(.*)$) {
                     (u.databases || []).forEach(d => { d._selected = u._transfer_dbs; });
                 };
 
+                const transferFetchJson = async (path, options = {}) => {
+                    const headers = {
+                        'Authorization': `Bearer ${token.value}`,
+                        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+                        ...(options.headers || {})
+                    };
+                    const res = await fetch(`/api/v1${path}`, { ...options, headers });
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok) {
+                        throw new Error(data.detail || data.message || `HTTP ${res.status}`);
+                    }
+                    return data;
+                };
+
                 const initTransferTools = async () => {
                     try {
-                        const res = await fetchAPI('/transfer/platforms');
+                        const res = await transferFetchJson('/transfer/platforms');
                         if (res && Array.isArray(res.platforms)) {
                             transferPlatforms.value = res.platforms;
                         }
@@ -12881,7 +12895,7 @@ if ($host ~* ^www\\.(.*)$) {
                     }
                     transferConnecting.value = true;
                     try {
-                        const res = await fetchAPI('/transfer/connect', {
+                        const res = await transferFetchJson('/transfer/connect', {
                             method: 'POST',
                             body: JSON.stringify(transferConn.value)
                         });
@@ -12908,7 +12922,7 @@ if ($host ~* ^www\\.(.*)$) {
                 const fetchTransferJobs = async () => {
                     transferLoadingJobs.value = true;
                     try {
-                        const res = await fetchAPI('/transfer/jobs');
+                        const res = await transferFetchJson('/transfer/jobs');
                         transferJobs.value = res.jobs || [];
                         if (!activeTransferJob.value && transferJobs.value.length > 0) {
                             await selectTransferJob(transferJobs.value[0].id);
@@ -12926,7 +12940,7 @@ if ($host ~* ^www\\.(.*)$) {
                     }
                     const loadDetail = async () => {
                         try {
-                            const res = await fetchAPI(`/transfer/jobs/${jobId}?tail=300`);
+                            const res = await transferFetchJson(`/transfer/jobs/${jobId}?tail=300`);
                             activeTransferJob.value = res.job;
                             activeTransferItems.value = res.items || [];
                             activeTransferLogs.value = res.logs || '';
@@ -12977,7 +12991,7 @@ if ($host ~* ^www\\.(.*)$) {
                                 crons: u.crons || []
                             }))
                         };
-                        const res = await fetchAPI('/transfer/jobs', {
+                        const res = await transferFetchJson('/transfer/jobs', {
                             method: 'POST',
                             body: JSON.stringify(payload)
                         });
@@ -12995,7 +13009,7 @@ if ($host ~* ^www\\.(.*)$) {
 
                 const cancelTransferJob = async (jobId) => {
                     try {
-                        await fetchAPI(`/transfer/jobs/${jobId}/cancel`, { method: 'POST' });
+                        await transferFetchJson(`/transfer/jobs/${jobId}/cancel`, { method: 'POST' });
                         showToast('Đã gửi yêu cầu hủy Transfer Job.', 'info');
                     } catch (e) {
                         showToast(e.message || 'Không thể hủy job.', 'error');
