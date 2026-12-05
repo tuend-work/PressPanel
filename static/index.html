@@ -777,7 +777,7 @@
 
             const app = createApp({
             setup() {
-                const token = ref(localStorage.getItem('wpc_token') || '');
+                const token = ref(sessionStorage.getItem('wpc_impersonate_token') || localStorage.getItem('wpc_token') || '');
                 const isSidebarOpen = ref(false);
                 // Quản lý Dark & Light Mode (Mặc định là Dark Mode theo yêu cầu)
                 const savedTheme = localStorage.getItem('wpc_theme');
@@ -810,7 +810,7 @@
 
                 let initialUser = { username: 'admin', role: 'admin' };
                 try {
-                    const saved = localStorage.getItem('wpc_user');
+                    const saved = sessionStorage.getItem('wpc_impersonate_user') || localStorage.getItem('wpc_user');
                     if (saved) {
                         initialUser = JSON.parse(saved) || { username: 'admin', role: 'admin' };
                     }
@@ -952,7 +952,7 @@
                     showAddDomainModal.value = false;
                     currentTab.value = domainCreateReturnTab.value || 'domains';
                 };
-                const isImpersonating = ref(!!sessionStorage.getItem('wpc_admin_backup_token'));
+                const isImpersonating = ref(!!(sessionStorage.getItem('wpc_impersonate_token') || sessionStorage.getItem('wpc_admin_backup_token')));
                 const impersonatorTitle = computed(() => {
                     try {
                         const uStr = sessionStorage.getItem('wpc_admin_backup_user');
@@ -2587,7 +2587,7 @@ geo $limit_rate {
                             if (dbObj.id) payload.db_id = dbObj.id;
                             if (dbObj.db_name) payload.db_name = dbObj.db_name;
                         }
-                        const authToken = (token && token.value) || localStorage.getItem('wpc_token') || localStorage.getItem('token') || '';
+                        const authToken = (token && token.value) || sessionStorage.getItem('wpc_impersonate_token') || localStorage.getItem('wpc_token') || localStorage.getItem('token') || '';
                         const headers = { 'Content-Type': 'application/json' };
                         if (authToken) {
                             headers['Authorization'] = `Bearer ${authToken}`;
@@ -5806,15 +5806,15 @@ geo $limit_rate {
                             sessionStorage.setItem('wpc_admin_backup_token', token.value);
                             sessionStorage.setItem('wpc_admin_backup_user', JSON.stringify(currentUser.value));
 
-                            // Đổi token hiện tại sang token của Customer
+                            // Đổi token hiện tại sang token của Customer (chỉ lưu trong sessionStorage của tab hiện tại, không ghi đè localStorage Admin)
                             token.value = data.access_token;
                             currentUser.value = {
                                 id: data.customer.id,
                                 username: data.customer.username,
                                 role: data.customer.role
                             };
-                            localStorage.setItem('wpc_token', data.access_token);
-                            localStorage.setItem('wpc_user', JSON.stringify(currentUser.value));
+                            sessionStorage.setItem('wpc_impersonate_token', data.access_token);
+                            sessionStorage.setItem('wpc_impersonate_user', JSON.stringify(currentUser.value));
                             isImpersonating.value = true;
 
                             // Chuyển về trang chính Tổng quan của Customer (#dashboard) và tải lại
@@ -5852,8 +5852,8 @@ geo $limit_rate {
                                 document_root: data.web_user.document_root,
                                 web_domain_id: data.web_user.web_domain_id || domain.id
                             };
-                            localStorage.setItem('wpc_token', data.access_token);
-                            localStorage.setItem('wpc_user', JSON.stringify(currentUser.value));
+                            sessionStorage.setItem('wpc_impersonate_token', data.access_token);
+                            sessionStorage.setItem('wpc_impersonate_user', JSON.stringify(currentUser.value));
                             isImpersonating.value = true;
 
                             // Chuyển sang trang chính của Web User (#domains) và tải lại
@@ -5870,14 +5870,16 @@ geo $limit_rate {
                 const exitImpersonation = () => {
                     const backupToken = sessionStorage.getItem('wpc_admin_backup_token');
                     const backupUser = sessionStorage.getItem('wpc_admin_backup_user');
-                    if (backupToken) {
+                    if (backupToken && !localStorage.getItem('wpc_token')) {
                         localStorage.setItem('wpc_token', backupToken);
                         if (backupUser) {
                             localStorage.setItem('wpc_user', backupUser);
                         }
-                        sessionStorage.removeItem('wpc_admin_backup_token');
-                        sessionStorage.removeItem('wpc_admin_backup_user');
                     }
+                    sessionStorage.removeItem('wpc_impersonate_token');
+                    sessionStorage.removeItem('wpc_impersonate_user');
+                    sessionStorage.removeItem('wpc_admin_backup_token');
+                    sessionStorage.removeItem('wpc_admin_backup_user');
                     // Thoát Login As và Back lại: Luôn luôn chuyển về trang chính Dashboard (#dashboard)
                     window.location.href = window.location.pathname + '#dashboard';
                     window.location.reload();
