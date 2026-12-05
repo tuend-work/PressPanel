@@ -199,7 +199,7 @@ class BaseTransferAdapter:
 
 
 _DA_DISCOVERY_SCRIPT = r"""
-import json, os, re, subprocess, sys
+import json, os, re, shutil, subprocess, sys
 
 da_users_dir = "/usr/local/directadmin/data/users"
 if not os.path.isdir(da_users_dir):
