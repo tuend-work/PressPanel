@@ -81,27 +81,38 @@ case "$ACTION" in
         if command -v apt-get &>/dev/null; then
 
             # Cài đặt cả PHP-FPM (cho Nginx/Apache/Caddy) và LSPHP (cho OpenLiteSpeed)
+            # Lưu ý: từ PHP 8.5+, opcache đã tích hợp sẵn nên không có gói riêng php8.5-opcache;
+            # trên repo LiteSpeed cũng có thể thiếu một số gói phụ như lsphp85-gd / lsphp85-opcache.
             echo "[+] Đang cài đặt php${VERSION_CLEAN}-fpm cùng các module cho WordPress trên Debian/Ubuntu..."
-            apt-get install -y \
-                "php${VERSION_CLEAN}-fpm" \
-                "php${VERSION_CLEAN}-cli" \
-                "php${VERSION_CLEAN}-common" \
-                "php${VERSION_CLEAN}-mysql" \
-                "php${VERSION_CLEAN}-mbstring" \
-                "php${VERSION_CLEAN}-xml" \
-                "php${VERSION_CLEAN}-curl" \
-                "php${VERSION_CLEAN}-gd" \
-                "php${VERSION_CLEAN}-zip" \
-                "php${VERSION_CLEAN}-opcache" \
-                "php${VERSION_CLEAN}-intl" \
-                "php${VERSION_CLEAN}-bcmath" \
-                "php${VERSION_CLEAN}-imagick" \
-                "php${VERSION_CLEAN}-redis" || true
+            FPM_CORE_PKGS=("php${VERSION_CLEAN}-fpm" "php${VERSION_CLEAN}-cli" "php${VERSION_CLEAN}-common")
+            FPM_EXT_PKGS=(
+                "php${VERSION_CLEAN}-mysql"
+                "php${VERSION_CLEAN}-mbstring"
+                "php${VERSION_CLEAN}-xml"
+                "php${VERSION_CLEAN}-curl"
+                "php${VERSION_CLEAN}-gd"
+                "php${VERSION_CLEAN}-zip"
+                "php${VERSION_CLEAN}-intl"
+                "php${VERSION_CLEAN}-bcmath"
+                "php${VERSION_CLEAN}-imagick"
+                "php${VERSION_CLEAN}-redis"
+            )
+            if apt-cache show "php${VERSION_CLEAN}-opcache" >/dev/null 2>&1; then
+                FPM_EXT_PKGS+=("php${VERSION_CLEAN}-opcache")
+            fi
+            apt-get install -y "${FPM_CORE_PKGS[@]}" || true
+            for pkg in "${FPM_EXT_PKGS[@]}"; do
+                apt-get install -y "$pkg" 2>/dev/null || true
+            done
 
             LSPHP_PKG="lsphp${LSPHP_NUM}"
             echo "[+] Đang cài đặt ${LSPHP_PKG} và các extension cho OpenLiteSpeed..."
-            apt-get install -y "$LSPHP_PKG" "${LSPHP_PKG}-mysql" "${LSPHP_PKG}-curl" "${LSPHP_PKG}-opcache" "${LSPHP_PKG}-redis" "${LSPHP_PKG}-imagick" "${LSPHP_PKG}-intl" "${LSPHP_PKG}-soap" "${LSPHP_PKG}-bcmath" "${LSPHP_PKG}-common" "${LSPHP_PKG}-gd" "${LSPHP_PKG}-zip" 2>/dev/null || \
-            apt-get install -y "$LSPHP_PKG" "${LSPHP_PKG}-mysql" "${LSPHP_PKG}-curl" "${LSPHP_PKG}-opcache" 2>/dev/null || true
+            apt-get install -y "$LSPHP_PKG" 2>/dev/null || true
+            for ext in common mysql curl opcache redis imagick intl soap bcmath gd zip; do
+                if apt-cache show "${LSPHP_PKG}-${ext}" >/dev/null 2>&1; then
+                    apt-get install -y "${LSPHP_PKG}-${ext}" 2>/dev/null || true
+                fi
+            done
 
             # Đảm bảo thư mục runtime socket tồn tại
             mkdir -p /run/php /var/run/php
