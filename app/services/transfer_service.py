@@ -721,6 +721,17 @@ async def _run_rsync_with_cancel(
             job_state["procs"].discard(proc)
 
 
+def _find_local_mysql_bin() -> Optional[str]:
+    for cand in ("mariadb", "mysql"):
+        p = shutil.which(cand)
+        if p:
+            return p
+    for p in ("/usr/bin/mariadb", "/usr/bin/mysql", "/usr/local/bin/mariadb", "/usr/local/bin/mysql", "/usr/local/mysql/bin/mysql"):
+        if os.path.isfile(p) and os.access(p, os.X_OK):
+            return p
+    return None
+
+
 async def _transfer_database(
     runner: SSHRunner,
     job_id: str,
@@ -732,6 +743,10 @@ async def _transfer_database(
     safe_db = re.sub(r"[^a-zA-Z0-9_]", "", db_name)
     if not safe_db:
         return
+
+    local_mysql = _find_local_mysql_bin()
+    if not local_mysql:
+        raise RuntimeError("Máy chủ PressPanel chưa cài đặt MariaDB/MySQL. Vui lòng cài đặt MariaDB trong App Store trước khi transfer Database (hoặc bỏ chọn Database).")
 
     db = await get_db_connection()
     try:
@@ -745,7 +760,7 @@ async def _transfer_database(
 
     # Tạo database trên MariaDB cục bộ nếu chưa có
     cr_res = subprocess.run(
-        ["sudo", "mysql", "-e", f"CREATE DATABASE IF NOT EXISTS `{safe_db}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"],
+        ["sudo", local_mysql, "-e", f"CREATE DATABASE IF NOT EXISTS `{safe_db}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -800,7 +815,7 @@ async def _transfer_database(
         import_cmd = (
             f"gzip -dc {shlex.quote(tmp_gz)} | "
             "sed -e 's/utf8mb4_0900_ai_ci/utf8mb4_unicode_ci/g' -e 's/utf8mb4_0900_as_cs/utf8mb4_unicode_ci/g' | "
-            f"sudo mysql {q_db}"
+            f"sudo {shlex.quote(local_mysql)} {q_db}"
         )
         imp_proc = await asyncio.create_subprocess_shell(
             import_cmd,
