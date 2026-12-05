@@ -7502,4 +7502,93 @@
                 </div>
             </div>
 
+            <!-- MODAL: ĐỀ XUẤT CÀI ĐẶT PHẦN MỀM PHỔ BIẾN KHI MỚI CÀI ĐẶT -->
+            <div v-if="showOnboardingAppsModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+                <div class="bg-surface border border-default rounded-[7px] max-w-3xl w-full shadow-2xl overflow-hidden my-auto">
+                    <!-- Header -->
+                    <div class="px-5 py-4 border-b border-default bg-surface flex items-center justify-between gap-3">
+                        <div class="flex items-center gap-3">
+                            <div class="w-9 h-9 rounded-[7px] bg-blue-500/15 border border-blue-500/30 flex items-center justify-center text-blue-400 shrink-0">
+                                <i data-lucide="package-plus" class="w-5 h-5"></i>
+                            </div>
+                            <div>
+                                <h3 class="text-base font-bold text-main leading-tight">Cài đặt nhanh phần mềm phổ biến</h3>
+                                <p class="text-xs text-muted mt-0.5">Máy chủ vừa được cài đặt. Tích chọn bộ phần mềm cần thiết để hệ thống tự động cài đặt tuần tự.</p>
+                            </div>
+                        </div>
+                        <button type="button" @click="dismissOnboardingApps" class="text-muted hover:text-main p-1 rounded-[7px] transition" title="Để sau">
+                            <i data-lucide="x" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+
+                    <!-- Body -->
+                    <div class="p-5 space-y-4 max-h-[68vh] overflow-y-auto">
+                        <div v-for="grp in [
+                            { key: 'webserver', label: 'Web Server (Chọn 1 máy chủ Web)', icon: 'globe' },
+                            { key: 'database', label: 'Cơ sở dữ liệu & Bộ nhớ đệm', icon: 'database' },
+                            { key: 'php', label: 'Phiên bản PHP Runtime', icon: 'code-2' },
+                            { key: 'tools', label: 'Công cụ quản trị & Bảo mật', icon: 'shield-check' }
+                        ]" :key="grp.key" class="space-y-2">
+                            <div class="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted">
+                                <i :data-lucide="grp.icon" class="w-3.5 h-3.5 text-blue-400"></i>
+                                <span>{{ grp.label }}</span>
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                <div v-for="app in onboardingAppsList.filter(a => a.group === grp.key)" :key="app.id"
+                                    @click="toggleOnboardingApp(app)"
+                                    :class="[
+                                        'p-3 rounded-[7px] border transition flex items-start gap-3 select-none',
+                                        app.installed
+                                            ? 'border-emerald-500/30 bg-emerald-500/5 opacity-75 cursor-default'
+                                            : (selectedOnboardingAppIds.includes(app.id)
+                                                ? 'border-blue-500 bg-blue-500/10 cursor-pointer'
+                                                : 'border-default bg-surface hover:border-slate-500 cursor-pointer')
+                                    ]">
+                                    <div class="pt-0.5 shrink-0">
+                                        <input type="checkbox"
+                                            :checked="app.installed || selectedOnboardingAppIds.includes(app.id)"
+                                            :disabled="app.installed"
+                                            @click.stop="toggleOnboardingApp(app)"
+                                            class="w-4 h-4 rounded-[4px] accent-blue-600 cursor-pointer disabled:cursor-default">
+                                    </div>
+                                    <div class="min-w-0 flex-1">
+                                        <div class="flex items-center justify-between gap-2">
+                                            <span class="text-xs font-bold text-main truncate">{{ app.name }}</span>
+                                            <span v-if="app.installed" class="shrink-0 px-1.5 py-0.5 rounded-[7px] text-[10px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                                                Đã cài
+                                            </span>
+                                            <span v-else-if="app.default_selected" class="shrink-0 px-1.5 py-0.5 rounded-[7px] text-[10px] font-semibold bg-blue-500/15 text-blue-400 border border-blue-500/30">
+                                                Khuyên dùng
+                                            </span>
+                                        </div>
+                                        <p class="text-[11px] text-muted mt-0.5 leading-snug">{{ app.note || app.desc }}</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Footer -->
+                    <div class="px-5 py-3.5 border-t border-default bg-surface flex flex-wrap items-center justify-between gap-3">
+                        <div class="text-xs text-muted flex items-center gap-1.5">
+                            <i data-lucide="info" class="w-3.5 h-3.5 text-blue-400"></i>
+                            <span>Đã chọn <strong class="text-main">{{ selectedOnboardingAppIds.length }}</strong> phần mềm (cài đặt tuần tự ở chế độ nền)</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <button type="button" @click="dismissOnboardingApps" :disabled="installingOnboardingApps"
+                                class="ui-btn ui-btn-secondary ui-btn-sm rounded-[7px]">
+                                Để sau
+                            </button>
+                            <button type="button" @click="installSelectedOnboardingApps"
+                                :disabled="installingOnboardingApps || selectedOnboardingAppIds.length === 0"
+                                class="ui-btn ui-btn-primary ui-btn-sm rounded-[7px] flex items-center gap-1.5">
+                                <span v-if="installingOnboardingApps" class="inline-flex"><i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i></span>
+                                <span v-else class="inline-flex"><i data-lucide="download" class="w-3.5 h-3.5"></i></span>
+                                <span>{{ installingOnboardingApps ? 'Đang khởi tạo...' : `Cài đặt (${selectedOnboardingAppIds.length} phần mềm)` }}</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
 

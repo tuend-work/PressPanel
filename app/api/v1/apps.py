@@ -8,6 +8,7 @@ from typing import List, Dict, Any, Optional
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
 from pydantic import BaseModel
 from app.api.deps import get_current_user
+from app.db.session import get_db_connection
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/apps", tags=["App Store & Software Manager"])
@@ -1927,6 +1928,245 @@ class AlarmSettingRequest(BaseModel):
 async def set_alarm_setting(req: AlarmSettingRequest, current_user: dict = Depends(get_current_user)):
     """Cấu hình cảnh báo khi dịch vụ bị dừng"""
     return {"status": "ok", "app_id": req.app_id, "enabled": req.enabled, "message": "Đã lưu cài đặt cảnh báo!"}
+
+RECOMMENDED_ONBOARDING_APPS = [
+    {"id": "ols", "group": "webserver", "default": True, "order": 1, "note": "Khuyên dùng cho WordPress hiệu năng cao"},
+    {"id": "nginx", "group": "webserver", "default": False, "order": 1, "note": "Nhẹ, ổn định, phổ biến"},
+    {"id": "mysql", "group": "database", "default": True, "order": 2, "note": "CSDL chính cho WordPress & PHP"},
+    {"id": "redis", "group": "database", "default": False, "order": 2, "note": "Bộ nhớ đệm Object Cache tăng tốc website"},
+    {"id": "php82", "group": "php", "default": True, "order": 3, "note": "Phiên bản ổn định, tương thích tốt nhất"},
+    {"id": "php83", "group": "php", "default": False, "order": 3, "note": "Phiên bản mới hiệu năng cao"},
+    {"id": "phpmyadmin", "group": "tools", "default": True, "order": 4, "note": "Quản lý CSDL MySQL/MariaDB trực quan (Port 888)"},
+    {"id": "wp-cli", "group": "tools", "default": True, "order": 4, "note": "Công cụ dòng lệnh quản lý WordPress"},
+    {"id": "certbot", "group": "tools", "default": True, "order": 4, "note": "Cấp chứng chỉ SSL Let's Encrypt miễn phí"},
+    {"id": "fail2ban", "group": "tools", "default": False, "order": 4, "note": "Chống dò mật khẩu SSH & Web"},
+    {"id": "pure-ftpd", "group": "tools", "default": False, "order": 4, "note": "Máy chủ truyền tệp FTP/FTPS"},
+]
+
+
+class BatchInstallRequest(BaseModel):
+    app_ids: List[str]
+
+
+def _build_app_install_cmd(app: Dict[str, Any], action: str, version_param: str) -> tuple[str, str]:
+    """Tạo lệnh shell cài đặt/chuyển đổi/cài đặt lại cho một ứng dụng."""
+    app_id = app["id"]
+    gatekeeper_bin = f"{WPC_BASE}/bin/app"
+    script_path = f"{WPC_BASE}/scripts/apps/{app_id}.sh"
+    if not os.path.exists(script_path):
+        base_p = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../"))
+        local_s = os.path.join(base_p, f"scripts/apps/{app_id}.sh")
+        if os.path.exists(local_s):
+            script_path = local_s
+
+    if action == "switch":
+        action_title = "Switch Version"
+    elif action == "reinstall":
+        action_title = "Reinstall"
+    else:
+        action_title = "Install"
+
+    if os.path.exists(script_path):
+        install_subcmd = f"sudo bash {script_path} {action} {version_param}"
+    elif os.path.isfile(gatekeeper_bin) and os.access(gatekeeper_bin, os.X_OK):
+        install_subcmd = f"{gatekeeper_bin} install {app_id} {version_param}"
+    else:
+        pkg_map = {
+            "nginx": "nginx",
+            "mysql": "mariadb-server mariadb-client",
+            "mariadb": "mariadb-server mariadb-client",
+            "redis": "redis-server",
+            "pgsql": "postgresql postgresql-contrib",
+            "mongodb": "mongodb",
+            "sqlserver": "mssql-server",
+            "certbot": "certbot python3-certbot-nginx",
+            "fail2ban": "fail2ban",
+            "pure-ftpd": "pure-ftpd",
+            "pgadmin": "pgadmin4-web",
+            "log-analyzer": "goaccess",
+            "nvm": "curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.7/install.sh | bash"
+        }
+        pkg = pkg_map.get(app_id, app_id)
+        if app_id == "nvm":
+            install_subcmd = pkg
+        else:
+            install_subcmd = f"(sudo apt-get install -y {pkg} || sudo dnf install -y {pkg})"
+
+    cmd = f"{OS_PACKAGE_UPDATE_CMD} && echo '==> [2/2] Bắt đầu {action_title.lower()} {app['name']} ({version_param})...' && {install_subcmd}"
+    return action_title, cmd
+
+
+@router.get("/onboarding-status")
+async def get_onboarding_apps_status(current_user: dict = Depends(get_current_user)):
+    """Kiểm tra có cần hiển thị popup đề xuất cài đặt phần mềm phổ biến khi mới cài PressPanel."""
+    if current_user.get("role") != "admin":
+        return {"show_popup": False, "apps": []}
+
+    db = await get_db_connection()
+    try:
+        cur = await db.execute("SELECT value FROM system_settings WHERE key = 'onboarding_apps_prompted'")
+        row = await cur.fetchone()
+        if row and str(row["value"]) == "1":
+            return {"show_popup": False, "apps": []}
+
+        rec_ids = {item["id"] for item in RECOMMENDED_ONBOARDING_APPS}
+        status_map = {}
+        for app in SUPPORTED_APPS:
+            if app["id"] in rec_ids or app.get("category") in ("webserver", "database", "php"):
+                status_map[app["id"]] = check_app_status(app)
+
+        has_ws = any(status_map.get(a["id"], {}).get("installed") for a in SUPPORTED_APPS if a.get("category") == "webserver")
+        has_db = any(status_map.get(a["id"], {}).get("installed") for a in SUPPORTED_APPS if a["id"] == "mysql")
+        has_php = any(status_map.get(a["id"], {}).get("installed") for a in SUPPORTED_APPS if a.get("category") == "php")
+
+        if has_ws and has_db and has_php:
+            await db.execute(
+                "INSERT OR REPLACE INTO system_settings (key, value, updated_at) VALUES ('onboarding_apps_prompted', '1', CURRENT_TIMESTAMP)"
+            )
+            await db.commit()
+            return {"show_popup": False, "apps": []}
+
+        apps_payload = []
+        for rec in RECOMMENDED_ONBOARDING_APPS:
+            app_def = next((a for a in SUPPORTED_APPS if a["id"] == rec["id"]), None)
+            if not app_def:
+                continue
+            installed = bool(status_map.get(rec["id"], {}).get("installed"))
+            default_selected = bool(rec["default"] and not installed)
+            if rec["group"] == "webserver" and has_ws:
+                default_selected = False
+            apps_payload.append({
+                "id": rec["id"],
+                "name": app_def["name"],
+                "desc": app_def.get("desc", ""),
+                "note": rec["note"],
+                "group": rec["group"],
+                "installed": installed,
+                "default_selected": default_selected,
+            })
+
+        return {"show_popup": True, "apps": apps_payload}
+    finally:
+        await db.close()
+
+
+@router.post("/onboarding-dismiss")
+async def dismiss_onboarding_apps(current_user: dict = Depends(get_current_user)):
+    """Đánh dấu đã bỏ qua popup cài đặt phần mềm phổ biến."""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Chỉ quản trị viên mới có quyền thực hiện thao tác này.")
+    db = await get_db_connection()
+    try:
+        await db.execute(
+            "INSERT OR REPLACE INTO system_settings (key, value, updated_at) VALUES ('onboarding_apps_prompted', '1', CURRENT_TIMESTAMP)"
+        )
+        await db.commit()
+    finally:
+        await db.close()
+    return {"status": "ok"}
+
+
+@router.post("/batch-install")
+async def batch_install_apps(
+    req: BatchInstallRequest,
+    background_tasks: BackgroundTasks,
+    current_user: dict = Depends(get_current_user)
+):
+    """Cài đặt hàng loạt phần mềm phổ biến theo đúng thứ tự phụ thuộc."""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Chỉ quản trị viên cấp cao mới có quyền thao tác dịch vụ hệ thống.")
+
+    order_map = {item["id"]: item["order"] for item in RECOMMENDED_ONBOARDING_APPS}
+    cat_order = {"webserver": 1, "database": 2, "php": 3, "tools": 4}
+
+    unique_ids: List[str] = []
+    seen_ws = False
+    for aid in req.app_ids:
+        if aid in unique_ids:
+            continue
+        app_def = next((a for a in SUPPORTED_APPS if a["id"] == aid), None)
+        if not app_def:
+            continue
+        if app_def.get("category") == "webserver":
+            if seen_ws:
+                continue
+            seen_ws = True
+        unique_ids.append(aid)
+
+    if not unique_ids:
+        raise HTTPException(status_code=400, detail="Vui lòng chọn ít nhất 1 phần mềm hợp lệ để cài đặt.")
+
+    ws_already_installed = any(
+        check_app_status(ws_app)["installed"]
+        for ws_app in SUPPORTED_APPS
+        if ws_app.get("category") == "webserver"
+    )
+    has_ws_in_batch = any(
+        next((a for a in SUPPORTED_APPS if a["id"] == aid), {}).get("category") == "webserver"
+        for aid in unique_ids
+    )
+    needs_ws = any(
+        next((a for a in SUPPORTED_APPS if a["id"] == aid), {}).get("category") == "php"
+        or aid in ("phpmyadmin", "roundcube")
+        for aid in unique_ids
+    )
+    if os.name != "nt" and needs_ws and not (ws_already_installed or has_ws_in_batch):
+        raise HTTPException(
+            status_code=400,
+            detail="Các gói PHP / phpMyAdmin yêu cầu phải có Web Server (OpenLiteSpeed hoặc Nginx). Vui lòng tích chọn Web Server."
+        )
+
+    def _sort_key(aid: str) -> int:
+        if aid in order_map:
+            return order_map[aid]
+        app_def = next((a for a in SUPPORTED_APPS if a["id"] == aid), {})
+        return cat_order.get(app_def.get("category", "tools"), 9)
+
+    unique_ids.sort(key=_sort_key)
+
+    task_ids: List[str] = []
+    queued_names: List[str] = []
+    for aid in unique_ids:
+        app_def = next((a for a in SUPPORTED_APPS if a["id"] == aid), None)
+        if not app_def:
+            continue
+        if check_app_status(app_def).get("installed"):
+            continue
+        version_param = app_def.get("default_version", "latest")
+        action_title, cmd = _build_app_install_cmd(app_def, "install", version_param)
+        tid = await add_system_task(
+            user_id=current_user["id"],
+            action_name=f"{action_title} [{app_def['name']} - {version_param}]",
+            cmd=cmd,
+            background_tasks=background_tasks
+        )
+        task_ids.append(tid)
+        queued_names.append(app_def["name"])
+
+    db = await get_db_connection()
+    try:
+        await db.execute(
+            "INSERT OR REPLACE INTO system_settings (key, value, updated_at) VALUES ('onboarding_apps_prompted', '1', CURRENT_TIMESTAMP)"
+        )
+        await db.commit()
+    finally:
+        await db.close()
+
+    if not task_ids:
+        return {
+            "status": "ok",
+            "queued_count": 0,
+            "task_ids": [],
+            "message": "Các phần mềm đã chọn đều đã được cài đặt trước đó."
+        }
+
+    return {
+        "status": "ok",
+        "queued_count": len(task_ids),
+        "task_ids": task_ids,
+        "message": f"Đã đưa {len(task_ids)} phần mềm ({', '.join(queued_names)}) vào hàng đợi cài đặt tuần tự."
+    }
+
 
 @router.post("/action")
 async def app_action(

@@ -2449,6 +2449,91 @@ geo $limit_rate {
                     }
                 };
 
+                const showOnboardingAppsModal = ref(false);
+                const onboardingAppsList = ref([]);
+                const selectedOnboardingAppIds = ref([]);
+                const installingOnboardingApps = ref(false);
+
+                const checkOnboardingApps = async () => {
+                    if (currentUser.value?.role !== 'admin') return;
+                    try {
+                        const res = await fetch('/api/v1/apps/onboarding-status', {
+                            headers: { 'Authorization': `Bearer ${token.value}` }
+                        });
+                        if (!res.ok) return;
+                        const data = await res.json();
+                        if (data && data.show_popup && Array.isArray(data.apps) && data.apps.length > 0) {
+                            onboardingAppsList.value = data.apps;
+                            selectedOnboardingAppIds.value = data.apps
+                                .filter(a => !a.installed && a.default_selected)
+                                .map(a => a.id);
+                            showOnboardingAppsModal.value = true;
+                            setTimeout(refreshLucideIcons, 60);
+                        }
+                    } catch (e) {
+                        console.warn('Onboarding apps check failed:', e);
+                    }
+                };
+
+                const toggleOnboardingApp = (app) => {
+                    if (!app || app.installed) return;
+                    const idx = selectedOnboardingAppIds.value.indexOf(app.id);
+                    if (idx >= 0) {
+                        selectedOnboardingAppIds.value.splice(idx, 1);
+                    } else {
+                        if (app.group === 'webserver') {
+                            const otherWsIds = onboardingAppsList.value
+                                .filter(a => a.group === 'webserver' && a.id !== app.id)
+                                .map(a => a.id);
+                            selectedOnboardingAppIds.value = selectedOnboardingAppIds.value.filter(id => !otherWsIds.includes(id));
+                        }
+                        selectedOnboardingAppIds.value.push(app.id);
+                    }
+                };
+
+                const dismissOnboardingApps = async () => {
+                    showOnboardingAppsModal.value = false;
+                    try {
+                        await fetch('/api/v1/apps/onboarding-dismiss', {
+                            method: 'POST',
+                            headers: { 'Authorization': `Bearer ${token.value}` }
+                        });
+                    } catch (e) {}
+                };
+
+                const installSelectedOnboardingApps = async () => {
+                    if (!selectedOnboardingAppIds.value.length) {
+                        showAlert('Vui lòng tích chọn ít nhất 1 phần mềm để cài đặt.', 'error');
+                        return;
+                    }
+                    installingOnboardingApps.value = true;
+                    try {
+                        const res = await fetch('/api/v1/apps/batch-install', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Authorization': `Bearer ${token.value}`
+                            },
+                            body: JSON.stringify({ app_ids: selectedOnboardingAppIds.value })
+                        });
+                        const data = await res.json().catch(() => ({}));
+                        if (res.ok) {
+                            showOnboardingAppsModal.value = false;
+                            showAlert(data.message || 'Đã thêm các phần mềm vào hàng đợi cài đặt.');
+                            fetchTasks();
+                            if (typeof openMessageBox === 'function') {
+                                openMessageBox();
+                            }
+                        } else {
+                            showAlert(data.detail || 'Không thể khởi tạo hàng đợi cài đặt.', 'error');
+                        }
+                    } catch (e) {
+                        showAlert('Lỗi kết nối: ' + e.message, 'error');
+                    } finally {
+                        installingOnboardingApps.value = false;
+                    }
+                };
+
                 const handleAppAction = async (appId, action, customVersion = null) => {
                     // Khi bật (start) Webserver (OLS hoặc Nginx), hỏi có muốn Rewrite All Config hay chỉ bật nhanh
                     if (action === 'start' && ['ols', 'nginx'].includes(appId)) {
@@ -3663,6 +3748,7 @@ geo $limit_rate {
                             fetchTasks();
                             if (data.role === 'admin') {
                                 fetchPanelVersion();
+                                checkOnboardingApps();
                             }
                         } else {
                             loginError.value = data.detail || 'Sai tên đăng nhập hoặc mật khẩu';
@@ -13316,6 +13402,7 @@ if ($host ~* ^www\\.(.*)$) {
                         }
                         if (currentUser.value?.role === 'admin') {
                             fetchPanelVersion();
+                            checkOnboardingApps();
                         }
                         fetchCrons();
                         fetchSystemWebsites();
@@ -15924,6 +16011,8 @@ if ($host ~* ^www\\.(.*)$) {
                     installingAppId, installedAppsCount, filteredApps,
                     activeInstallingAppIds, isAppInstalling,
                     getApp, fetchAppsList, handleAppAction, handleCheckPhpUpdate, checkingPhpUpdateId, openPhpMyAdmin, appVersions,
+                    showOnboardingAppsModal, onboardingAppsList, selectedOnboardingAppIds, installingOnboardingApps,
+                    checkOnboardingApps, toggleOnboardingApp, dismissOnboardingApps, installSelectedOnboardingApps,
                     primaryWebserver, switchingWebserver, handleSwitchPrimaryWebserver,
                     showAppSettingModal, selectedSettingApp, appSettingTab, appConfigPath, selectedSwitchVersion, handleSwitchAppVersion,
                     appConfigContent, savingConfig, rewritingConfig, handleRewriteWebserverConfig,
