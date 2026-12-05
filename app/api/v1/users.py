@@ -1485,6 +1485,7 @@ async def admin_edit_customer(target_id: int, req: CustomerAdminEditRequest, cur
                 raise HTTPException(status_code=400, detail="Mật khẩu phải có ít nhất 6 ký tự")
             updates.append("password_hash = ?")
             params.append(get_password_hash(req.password))
+            updates.append("token_version = COALESCE(token_version, 1) + 1")
 
         res_changed = False
         new_cpu = target["cpu_pct"]

@@ -3665,6 +3665,20 @@ geo $limit_rate {
                     window.location.reload();
                 };
 
+                // Tự động đăng xuất trên trình duyệt/tab khác ngay khi token bị vô hiệu hóa (đổi mật khẩu -> tăng token_version -> 401)
+                if (!window.__ppFetchWrapped) {
+                    window.__ppFetchWrapped = true;
+                    const _origFetch = window.fetch.bind(window);
+                    window.fetch = async (...args) => {
+                        const res = await _origFetch(...args);
+                        const reqUrl = typeof args[0] === 'string' ? args[0] : (args[0]?.url || '');
+                        if (res.status === 401 && token.value && reqUrl.includes('/api/v1/') && !reqUrl.includes('/api/v1/auth/login')) {
+                            handleLogout();
+                        }
+                        return res;
+                    };
+                }
+
                 // Hàm nạp lại trang chính (Dashboard / Web App) khi click vào Logo
                 const loadHomePage = () => {
                     const targetTab = isWebUser.value ? 'domains' : 'dashboard';
