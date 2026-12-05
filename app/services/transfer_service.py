@@ -744,73 +744,87 @@ async def _transfer_database(
         await db.close()
 
     # Tạo database trên MariaDB cục bộ nếu chưa có
-    subprocess.run(
+    cr_res = subprocess.run(
         ["sudo", "mysql", "-e", f"CREATE DATABASE IF NOT EXISTS `{safe_db}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"],
-        stdout=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
+        text=True,
         check=False,
     )
+    if cr_res.returncode != 0:
+        raise RuntimeError(f"Không thể tạo database '{safe_db}' trên MariaDB cục bộ: {(cr_res.stderr or cr_res.stdout).strip()[:240]}")
 
-    # Stream mysqldump từ server DirectAdmin về MariaDB cục bộ (tự đọc thông tin đăng nhập DirectAdmin MySQL)
+    # Dump nén gzip từ server DirectAdmin về file tạm để tránh broken-pipe và hỗ trợ MySQL 8 -> MariaDB
     q_db = shlex.quote(safe_db)
     dump_cmd = (
         "if [ -f /usr/local/directadmin/conf/my.cnf ]; then "
-        f"mysqldump --defaults-extra-file=/usr/local/directadmin/conf/my.cnf --single-transaction --routines --triggers --quick {q_db}; "
+        f"mysqldump --defaults-extra-file=/usr/local/directadmin/conf/my.cnf --single-transaction --routines --triggers --quick {q_db} | gzip -c; "
         "elif [ -f /usr/local/directadmin/conf/mysql.conf ]; then "
         "DA_U=$(awk -F= '/^user=/{print $2}' /usr/local/directadmin/conf/mysql.conf | tr -d '\\r'); "
         "DA_P=$(awk -F= '/^passwd=/{print $2}' /usr/local/directadmin/conf/mysql.conf | tr -d '\\r'); "
-        f"MYSQL_PWD=\"$DA_P\" mysqldump -u \"$DA_U\" --single-transaction --routines --triggers --quick {q_db}; "
+        f"MYSQL_PWD=\"$DA_P\" mysqldump -u \"$DA_U\" --single-transaction --routines --triggers --quick {q_db} | gzip -c; "
         "else "
-        f"mysqldump --single-transaction --routines --triggers --quick {q_db}; "
+        f"mysqldump --single-transaction --routines --triggers --quick {q_db} | gzip -c; "
         "fi"
     )
     ssh_cmd = runner.build_ssh_cmd(dump_cmd)
-    _append_log(log_file, f"  [Database] Đang dump & import '{safe_db}' qua SSH stream...")
+    _append_log(log_file, f"  [Database] Đang dump & import '{safe_db}' qua SSH...")
 
-    ssh_proc = await asyncio.create_subprocess_exec(
-        *ssh_cmd,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-        env=runner._build_env(),
-        start_new_session=True,
-    )
-    mysql_proc = await asyncio.create_subprocess_exec(
-        "sudo", "mysql", safe_db,
-        stdin=asyncio.subprocess.PIPE,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-
+    tmp_gz = os.path.join(tempfile.gettempdir(), f"pp_tr_{job_id}_{safe_db}.sql.gz")
     job_state = _ACTIVE_JOBS.get(job_id)
-    if job_state is not None:
-        job_state["procs"].add(ssh_proc)
-        job_state["procs"].add(mysql_proc)
 
     try:
-        while True:
-            if job_state and job_state["cancel"].is_set():
-                ssh_proc.terminate()
-                mysql_proc.terminate()
-                raise RuntimeError("Đã hủy tác vụ.")
-            chunk = await ssh_proc.stdout.read(65536)
-            if not chunk:
-                break
-            mysql_proc.stdin.write(chunk)
-            await mysql_proc.stdin.drain()
-        if mysql_proc.stdin:
-            mysql_proc.stdin.close()
+        with open(tmp_gz, "wb") as gz_out:
+            ssh_proc = await asyncio.create_subprocess_exec(
+                *ssh_cmd,
+                stdout=gz_out,
+                stderr=asyncio.subprocess.PIPE,
+                env=runner._build_env(),
+                start_new_session=True,
+            )
+            if job_state is not None:
+                job_state["procs"].add(ssh_proc)
+            try:
+                _, ssh_err = await ssh_proc.communicate()
+            finally:
+                if job_state is not None:
+                    job_state["procs"].discard(ssh_proc)
 
-        _, ssh_err = await ssh_proc.communicate()
-        _, mysql_err = await mysql_proc.communicate()
-
+        if job_state and job_state["cancel"].is_set():
+            raise RuntimeError("Đã hủy tác vụ.")
         if ssh_proc.returncode != 0:
-            raise RuntimeError(f"mysqldump lỗi ({ssh_proc.returncode}): {ssh_err.decode('utf-8', errors='replace')[:200]}")
-        if mysql_proc.returncode != 0:
-            raise RuntimeError(f"mysql import lỗi ({mysql_proc.returncode}): {mysql_err.decode('utf-8', errors='replace')[:200]}")
-    finally:
+            raise RuntimeError(f"mysqldump lỗi ({ssh_proc.returncode}): {ssh_err.decode('utf-8', errors='replace').strip()[:240]}")
+        if not os.path.isfile(tmp_gz) or os.path.getsize(tmp_gz) == 0:
+            raise RuntimeError(f"File dump '{safe_db}' rỗng.")
+
+        import_cmd = (
+            f"gzip -dc {shlex.quote(tmp_gz)} | "
+            "sed -e 's/utf8mb4_0900_ai_ci/utf8mb4_unicode_ci/g' -e 's/utf8mb4_0900_as_cs/utf8mb4_unicode_ci/g' | "
+            f"sudo mysql {q_db}"
+        )
+        imp_proc = await asyncio.create_subprocess_shell(
+            import_cmd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            start_new_session=True,
+        )
         if job_state is not None:
-            job_state["procs"].discard(ssh_proc)
-            job_state["procs"].discard(mysql_proc)
+            job_state["procs"].add(imp_proc)
+        try:
+            imp_out, imp_err = await imp_proc.communicate()
+        finally:
+            if job_state is not None:
+                job_state["procs"].discard(imp_proc)
+
+        if imp_proc.returncode != 0:
+            err_txt = (imp_err or imp_out).decode("utf-8", errors="replace").strip()
+            raise RuntimeError(f"mysql import lỗi ({imp_proc.returncode}): {err_txt[:240]}")
+    finally:
+        if os.path.isfile(tmp_gz):
+            try:
+                os.remove(tmp_gz)
+            except Exception:
+                pass
 
     # Đăng ký vào bảng databases của PressPanel nếu chưa có
     db = await get_db_connection()
