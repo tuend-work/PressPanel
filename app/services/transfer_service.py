@@ -664,7 +664,7 @@ async def _run_rsync_with_cancel(
     excludes: List[str],
     log_file: str,
 ) -> int:
-    os.makedirs(local_path, exist_ok=True)
+    subprocess.run(["sudo", "mkdir", "-p", local_path], check=False)
     cmd = runner.build_rsync_cmd(
         remote_path=remote_path,
         local_path=local_path,
@@ -672,11 +672,17 @@ async def _run_rsync_with_cancel(
         bwlimit_kbps=bwlimit_kbps,
         excludes=excludes,
     )
+    env_vars = runner._build_env()
+    sudo_prefix = ["sudo", "env"]
+    for k in ("SSHPASS", "SSH_ASKPASS", "SSH_ASKPASS_REQUIRE", "DISPLAY"):
+        if k in env_vars:
+            sudo_prefix.append(f"{k}={env_vars[k]}")
+    exec_cmd = [*sudo_prefix, *cmd]
+
     proc = await asyncio.create_subprocess_exec(
-        *cmd,
+        *exec_cmd,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
-        env=runner._build_env(),
         start_new_session=True,
     )
     job_state = _ACTIVE_JOBS.get(job_id)
@@ -684,24 +690,30 @@ async def _run_rsync_with_cancel(
         job_state["procs"].add(proc)
 
     last_log_t = 0.0
+    buf = ""
     try:
         while True:
             if job_state and job_state["cancel"].is_set():
                 try:
                     proc.terminate()
                 except Exception:
-                    pass
+                    subprocess.run(["sudo", "kill", "-TERM", str(proc.pid)], check=False)
                 break
-            line = await proc.stdout.readline()
-            if not line:
+            chunk = await proc.stdout.read(4096)
+            if not chunk:
                 break
-            txt = line.decode("utf-8", errors="replace").strip()
-            if txt:
-                now = time.time()
-                # Giảm spam log từ progress2 nhưng luôn ghi các thông báo lỗi/tổng kết
-                if "%" not in txt or (now - last_log_t >= 2.0):
-                    _append_log(log_file, f"    [rsync] {txt}")
-                    last_log_t = now
+            buf += chunk.decode("utf-8", errors="replace")
+            parts = re.split(r"[\r\n]+", buf)
+            buf = parts.pop()
+            for txt in parts:
+                txt = txt.strip()
+                if txt:
+                    now = time.time()
+                    if "%" not in txt or (now - last_log_t >= 2.0):
+                        _append_log(log_file, f"    [rsync] {txt}")
+                        last_log_t = now
+        if buf.strip():
+            _append_log(log_file, f"    [rsync] {buf.strip()}")
         await proc.wait()
         return proc.returncode or 0
     finally:
