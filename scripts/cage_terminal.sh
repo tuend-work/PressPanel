@@ -43,7 +43,7 @@ fi
 CAGE_MODE="strict"
 for cfg_f in /opt/presspanel/conf/presspanel.conf /opt/wpc/conf/wpc.conf; do
     if [ -r "$cfg_f" ]; then
-        m_val=$(grep -E '^cage_runtime_mode=' "$cfg_f" 2>/dev/null | head -n 1 | cut -d= -f2- | tr -d '[:space:]"\'' || true)
+        m_val=$(grep -E '^cage_runtime_mode=' "$cfg_f" 2>/dev/null | head -n 1 | cut -d= -f2- | tr -d "[:space:]\"'" || true)
         if [ "$m_val" = "compat" ] || [ "$m_val" = "strict" ]; then
             CAGE_MODE="$m_val"
             break
