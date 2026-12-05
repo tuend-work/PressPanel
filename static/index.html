@@ -13051,7 +13051,10 @@ if ($host ~* ^www\\.(.*)$) {
                                 transfer_crons: !!u._transfer_crons,
                                 domains: (u.domains || []).filter(d => d._selected).map(d => ({
                                     domain_name: d.domain_name,
-                                    php_version: '8.2'
+                                    php_version: '8.2',
+                                    is_subdomain: !!d.is_subdomain,
+                                    parent_domain: d.parent_domain || '',
+                                    remote_sub_path: d.remote_sub_path || ''
                                 })),
                                 databases: (u.databases || []).filter(db => db._selected).map(db => db.db_name),
                                 crons: u.crons || []

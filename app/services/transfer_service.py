@@ -360,7 +360,34 @@ for uname in sorted(os.listdir(da_users_dir)):
             "php_select": php_sel,
             "size_mb": size_mb,
             "public_html_exists": os.path.isdir(pub_path),
+            "is_subdomain": False,
+            "parent_domain": "",
+            "remote_sub_path": "",
         })
+        sub_file = os.path.join(upath, "domains", f"{dom}.subdomains")
+        if os.path.isfile(sub_file):
+            try:
+                with open(sub_file, "r", encoding="utf-8", errors="ignore") as sf:
+                    for sline in sf:
+                        sub_name = sline.strip().lower()
+                        if not sub_name or sub_name.startswith("#"):
+                            continue
+                        sub_fqdn = f"{sub_name}.{dom}"
+                        sub_pub = f"/home/{uname}/domains/{dom}/public_html/{sub_name}"
+                        sub_size = dir_size_mb(sub_pub)
+                        dom_items.append({
+                            "domain_name": sub_fqdn,
+                            "ssl_enabled": False,
+                            "has_cert": False,
+                            "php_select": php_sel,
+                            "size_mb": sub_size,
+                            "public_html_exists": os.path.isdir(sub_pub),
+                            "is_subdomain": True,
+                            "parent_domain": dom,
+                            "remote_sub_path": sub_pub,
+                        })
+            except Exception:
+                pass
 
     # Databases thuoc user (<uname>_*)
     prefix = f"{uname}_"
@@ -447,7 +474,10 @@ class DirectAdminAdapter(BaseTransferAdapter):
             await db.close()
 
         for u in users:
-            u["exists_in_panel"] = u["username"].lower() in existing_users
+            ut = str(u.get("usertype") or "user").lower()
+            target_uname = u["username"] if ut == "reseller" else f"da_{u['username']}"
+            u["target_username"] = target_uname
+            u["exists_in_panel"] = target_uname.lower() in existing_users
             for d in u.get("domains", []):
                 d["exists_in_panel"] = d["domain_name"].lower() in existing_domains
             for db_item in u.get("databases", []):
@@ -495,8 +525,9 @@ async def _update_item(item_id: int, **fields):
 
 
 def _domain_to_linux_user(domain: str) -> str:
-    clean = re.sub(r"[^a-z0-9]", "", domain.lower())
-    return (clean[:24] or "webuser")
+    clean = re.sub(r"^(https?://)?(www\.)?", "", domain.strip().lower())
+    clean = re.sub(r"[^a-z0-9]", "", clean)
+    return (clean[:32] or "webuser")
 
 
 def _detect_webserver_default() -> str:
@@ -507,6 +538,7 @@ def _detect_webserver_default() -> str:
 
 async def _ensure_presspanel_user(
     da_username: str,
+    target_username: str,
     email: str,
     package_id: Optional[int],
     conflict_policy: str,
@@ -515,18 +547,19 @@ async def _ensure_presspanel_user(
     usertype: str = "user",
     creator: str = "",
 ) -> Tuple[Optional[Dict[str, Any]], str]:
-    """Tạo hoặc lấy PressPanel Reseller / Hosting User theo conflict_policy ('skip' | 'overwrite')."""
+    """Tạo hoặc lấy PressPanel Reseller / Hosting User (da_<username>) theo conflict_policy ('skip' | 'overwrite')."""
     target_role = "reseller" if str(usertype).lower() == "reseller" else "user"
+    panel_username = (target_username or da_username).strip()
     db = await get_db_connection()
     try:
-        cur = await db.execute("SELECT * FROM users WHERE LOWER(username) = LOWER(?)", (da_username,))
+        cur = await db.execute("SELECT * FROM users WHERE LOWER(username) = LOWER(?)", (panel_username,))
         existing = await cur.fetchone()
         if existing:
             user_dict = dict(existing)
             if conflict_policy == "skip":
-                _append_log(log_file, f"  [{target_role.title()}] '{da_username}' đã tồn tại -> Bỏ qua tạo mới, giữ nguyên tài khoản hiện có.")
+                _append_log(log_file, f"  [{target_role.title()}] '{panel_username}' đã tồn tại -> Bỏ qua tạo mới, giữ nguyên tài khoản hiện có.")
             else:
-                _append_log(log_file, f"  [{target_role.title()}] '{da_username}' đã tồn tại -> Chế độ Overwrite/Sync trên tài khoản hiện có.")
+                _append_log(log_file, f"  [{target_role.title()}] '{panel_username}' đã tồn tại -> Chế độ Overwrite/Sync trên tài khoản hiện có.")
             return user_dict, "existing"
 
         # Nếu là user thuộc một Reseller đã có trên PressPanel thì tự động gắn reseller_id
@@ -561,7 +594,7 @@ async def _ensure_presspanel_user(
 
         taken_cur = await db.execute("SELECT linux_user FROM users")
         taken_set = {str(r["linux_user"]).lower() for r in await taken_cur.fetchall() if r["linux_user"]}
-        linux_u = allocate_unique_linux_username(da_username, taken_set)
+        linux_u = allocate_unique_linux_username(panel_username, taken_set)
 
         res = await run_gatekeeper("user", "create", linux_u, str(eff_disk))
         if res.get("status") == "error":
@@ -570,21 +603,21 @@ async def _ensure_presspanel_user(
         rand_pw = "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(16))
         pwd_hash = get_password_hash(rand_pw)
 
-        safe_email = (email or "").strip() or f"{da_username}@transferred.local"
+        safe_email = (email or "").strip() or f"{panel_username}@transferred.local"
         e_cur = await db.execute("SELECT id FROM users WHERE LOWER(email) = LOWER(?)", (safe_email,))
         if await e_cur.fetchone():
-            safe_email = f"{da_username}.{secrets.token_hex(2)}@transferred.local"
+            safe_email = f"{panel_username}.{secrets.token_hex(2)}@transferred.local"
 
         await db.execute(
             """
             INSERT INTO users (parent_id, reseller_id, username, linux_user, password_hash, email, role, package_id, cpu_pct, mem_mb, disk_mb, io_weight, pids_max, allow_ssh, direct_login_enabled, status)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, 'active')
             """,
-            (eff_parent_id, assigned_reseller_id, da_username, linux_u, pwd_hash, safe_email, target_role, eff_pkg_id, eff_cpu, eff_mem, eff_disk, eff_io, eff_pids),
+            (eff_parent_id, assigned_reseller_id, panel_username, linux_u, pwd_hash, safe_email, target_role, eff_pkg_id, eff_cpu, eff_mem, eff_disk, eff_io, eff_pids),
         )
         await db.commit()
 
-        u_cur = await db.execute("SELECT * FROM users WHERE username = ?", (da_username,))
+        u_cur = await db.execute("SELECT * FROM users WHERE username = ?", (panel_username,))
         created = dict(await u_cur.fetchone())
         slice_n = build_slice_name(target_role, int(created["id"]), parent_id=eff_parent_id, reseller_id=assigned_reseller_id)
         if target_role == "reseller":
@@ -594,7 +627,7 @@ async def _ensure_presspanel_user(
             await db.execute("UPDATE users SET slice_name = ? WHERE id = ?", (slice_n, int(created["id"])))
         await db.commit()
         created["slice_name"] = slice_n
-        _append_log(log_file, f"  [{target_role.title()}] Đã tạo {target_role} '{da_username}' (linux_user={linux_u}, plan={eff_pkg_id}).")
+        _append_log(log_file, f"  [{target_role.title()}] Đã tạo {target_role} '{panel_username}' (linux_user={linux_u}, plan={eff_pkg_id}).")
         return created, "created"
     finally:
         await db.close()
@@ -645,10 +678,31 @@ async def _ensure_presspanel_domain(
             """,
             (owner_user["id"], owner_user.get("reseller_id"), isolated_user, clean_domain, doc_root, ws, php_ver),
         )
-        await db.commit()
         cur2 = await db.execute("SELECT * FROM domains WHERE domain_name = ?", (clean_domain,))
         d_row = dict(await cur2.fetchone())
-        _append_log(log_file, f"  [Domain] Đã tạo VirtualHost '{clean_domain}' (user={isolated_user}, PHP {php_ver}).")
+        try:
+            from app.api.v1.domains import _ensure_application_user_for_domain
+            await _ensure_application_user_for_domain(
+                db,
+                domain_id=d_row["id"],
+                domain_name=clean_domain,
+                isolated_user=isolated_user,
+                owner_user_id=owner_user["id"],
+                owner_role=owner_user.get("role", "user"),
+                parent_id=owner_user.get("parent_id"),
+                reseller_id=owner_user.get("reseller_id"),
+                slice_name=f"app_{isolated_user}",
+                cpu_pct=int(owner_user.get("cpu_pct") or 100),
+                mem_mb=int(owner_user.get("mem_mb") or 1024),
+                disk_mb=int(owner_user.get("disk_mb") or 5120),
+                allow_ssh=1,
+            )
+        except Exception:
+            pass
+        await db.commit()
+        cur3 = await db.execute("SELECT * FROM domains WHERE id = ?", (d_row["id"],))
+        d_row = dict(await cur3.fetchone())
+        _append_log(log_file, f"  [WebApp] Đã tạo Web Application '{clean_domain}' thuộc '{owner_user['username']}' (user={isolated_user}, PHP {php_ver}).")
         return d_row, True
     finally:
         await db.close()
@@ -976,19 +1030,22 @@ async def run_transfer_job(job_id: str, ssh_cfg: SSHConnectionConfig, admin_id: 
 
                 da_user = item["da_username"]
                 selections = json.loads(item.get("selections_json") or "{}")
-                await _update_job(job_id, current_step=f"Đang xử lý user {da_user} ({idx}/{len(items)})")
+                utype = str(selections.get("usertype") or "user").lower()
+                target_uname = item.get("target_username") or (da_user if utype == "reseller" else f"da_{da_user}")
+                await _update_job(job_id, current_step=f"Đang xử lý {da_user} -> {target_uname} ({idx}/{len(items)})")
                 await _update_item(item["id"], status="running", progress_pct=5, message="Đang chuẩn bị tài khoản...", started_at=time.strftime("%Y-%m-%d %H:%M:%S"))
-                _append_log(log_file, f"\n--- [{idx}/{len(items)}] Bắt đầu User: {da_user} ---")
+                _append_log(log_file, f"\n--- [{idx}/{len(items)}] Bắt đầu: {da_user} -> {target_uname} ---")
 
                 try:
                     owner_user, user_state = await _ensure_presspanel_user(
                         da_username=da_user,
+                        target_username=target_uname,
                         email=selections.get("email", ""),
                         package_id=job.get("package_id"),
                         conflict_policy=job["conflict_policy"],
                         admin_id=admin_id,
                         log_file=log_file,
-                        usertype=selections.get("usertype", "user"),
+                        usertype=utype,
                         creator=selections.get("creator", ""),
                     )
 
@@ -1016,7 +1073,10 @@ async def run_transfer_job(job_id: str, ssh_cfg: SSHConnectionConfig, admin_id: 
                                 log_file=log_file,
                             )
                             if d_row and should_sync:
-                                remote_pub = f"/home/{da_user}/domains/{d_name}/public_html/"
+                                if isinstance(d_obj, dict) and d_obj.get("is_subdomain") and d_obj.get("remote_sub_path"):
+                                    remote_pub = str(d_obj["remote_sub_path"]).rstrip("/") + "/"
+                                else:
+                                    remote_pub = f"/home/{da_user}/domains/{d_name}/public_html/"
                                 local_pub = d_row["document_root"].rstrip("/") + "/"
                                 _append_log(log_file, f"  [Rsync] {remote_pub} -> {local_pub}")
                                 await _update_item(item["id"], message=f"Rsync {d_name}...")

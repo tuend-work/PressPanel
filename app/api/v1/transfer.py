@@ -36,6 +36,9 @@ class TransferConnectRequest(BaseModel):
 class TransferDomainItem(BaseModel):
     domain_name: str
     php_version: str = "8.2"
+    is_subdomain: bool = False
+    parent_domain: str = ""
+    remote_sub_path: str = ""
 
 
 class TransferUserSelection(BaseModel):
@@ -158,12 +161,13 @@ async def start_transfer_job(req: TransferStartRequest, current_user: dict = Dep
                 "databases": u.databases,
                 "crons": u.crons,
             }
+            target_uname = u.username if str(u.usertype).lower() == "reseller" else f"da_{u.username}"
             await db.execute(
                 """
                 INSERT INTO transfer_job_items (job_id, da_username, target_username, selections_json, status, progress_pct, message)
                 VALUES (?, ?, ?, ?, 'pending', 0, 'Chờ xử lý')
                 """,
-                (job_id, u.username, u.username, json.dumps(sel)),
+                (job_id, u.username, target_uname, json.dumps(sel)),
             )
         await db.commit()
     finally:

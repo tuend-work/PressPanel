@@ -187,6 +187,7 @@
                                                             <span v-if="row.usertype === 'reseller'" class="text-[10px] px-1.5 py-0.5 rounded-[7px] bg-indigo-100 text-indigo-700 dark:bg-indigo-900/50 dark:text-indigo-300 font-semibold">Reseller</span>
                                                             <span v-else-if="row.usertype === 'admin'" class="text-[10px] px-1.5 py-0.5 rounded-[7px] bg-purple-100 text-purple-700 dark:bg-purple-900/50 dark:text-purple-300 font-semibold">Admin</span>
                                                             <span v-else class="text-[10px] px-1.5 py-0.5 rounded-[7px] bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300 font-medium">User</span>
+                                                            <span v-if="row.usertype !== 'reseller' && row.usertype !== 'admin'" class="text-[10px] font-mono text-indigo-600 dark:text-indigo-400">→ da_{{ row.username }}</span>
                                                             <span v-if="row.exists_in_panel" class="text-[10px] px-1.5 py-0.5 rounded-[7px] bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300 font-medium">Đã tồn tại</span>
                                                         </div>
                                                         <div class="text-[11px] text-slate-500 dark:text-slate-400">
@@ -210,14 +211,15 @@
                                                         <button v-if="row.domains.length > 0" @click="row._ref._expanded = !row._ref._expanded" class="ml-2 text-[11px] text-blue-600 dark:text-blue-400 hover:underline">
                                                             {{ row._ref._expanded ? 'Thu gọn' : 'Chi tiết' }}
                                                         </button>
-                                                        <div v-if="row._ref._expanded" class="mt-1.5 space-y-1 pl-2 border-l-2 border-slate-200 dark:border-slate-700">
-                                                            <label v-for="d in row._ref.domains" :key="d.domain_name" class="flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer">
-                                                                <input type="checkbox" v-model="d._selected" class="rounded border-slate-300 text-blue-600">
-                                                                <span>{{ d.domain_name }}</span>
-                                                                <span class="text-slate-400">({{ d.size_mb }} MB)</span>
-                                                                <span v-if="d.exists_in_panel" class="text-[10px] text-amber-600 dark:text-amber-400">Trùng</span>
-                                                            </label>
-                                                        </div>
+                                                            <div v-if="row._ref._expanded" class="mt-1.5 space-y-1 pl-2 border-l-2 border-slate-200 dark:border-slate-700">
+                                                                <label v-for="d in row._ref.domains" :key="d.domain_name" class="flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer">
+                                                                    <input type="checkbox" v-model="d._selected" class="rounded border-slate-300 text-blue-600">
+                                                                    <span>{{ d.domain_name }}</span>
+                                                                    <span v-if="d.is_subdomain" class="text-[10px] px-1 rounded-[7px] bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300">Subdomain</span>
+                                                                    <span class="text-slate-400">({{ d.size_mb }} MB)</span>
+                                                                    <span v-if="d.exists_in_panel" class="text-[10px] text-amber-600 dark:text-amber-400">Trùng</span>
+                                                                </label>
+                                                            </div>
                                                     </td>
                                                     <td class="py-2.5 px-3 align-top">
                                                         <label class="inline-flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
@@ -259,7 +261,7 @@
                                                             <div class="font-semibold text-slate-700 dark:text-slate-200 flex flex-wrap items-center gap-1.5">
                                                                 <span><i data-lucide="corner-down-right" class="w-3.5 h-3.5 text-indigo-400"></i></span>
                                                                 <span>{{ child.username }}</span>
-                                                                <span class="text-[10px] px-1.5 py-0.5 rounded-[7px] bg-slate-200/70 text-slate-600 dark:bg-slate-700 dark:text-slate-300 font-medium">User con</span>
+                                                                <span class="text-[10px] font-mono text-indigo-600 dark:text-indigo-400">→ da_{{ child.username }}</span>
                                                                 <span v-if="child.exists_in_panel" class="text-[10px] px-1.5 py-0.5 rounded-[7px] bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300 font-medium">Đã tồn tại</span>
                                                             </div>
                                                             <div class="text-[11px] text-slate-500 dark:text-slate-400 pl-5">{{ child.email }}</div>
@@ -276,6 +278,7 @@
                                                                 <label v-for="d in child.domains" :key="d.domain_name" class="flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer">
                                                                     <input type="checkbox" v-model="d._selected" class="rounded border-slate-300 text-blue-600">
                                                                     <span>{{ d.domain_name }}</span>
+                                                                    <span v-if="d.is_subdomain" class="text-[10px] px-1 rounded-[7px] bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300">Subdomain</span>
                                                                     <span class="text-slate-400">({{ d.size_mb }} MB)</span>
                                                                     <span v-if="d.exists_in_panel" class="text-[10px] text-amber-600 dark:text-amber-400">Trùng</span>
                                                                 </label>
