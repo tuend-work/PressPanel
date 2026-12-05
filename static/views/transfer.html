@@ -176,34 +176,42 @@
                                             </tr>
                                         </thead>
                                         <tbody class="divide-y divide-slate-100 dark:divide-slate-700/70">
-                                            <template v-for="u in filteredTransferUsers" :key="u.username">
-                                                <tr class="hover:bg-slate-50/70 dark:hover:bg-slate-700/30">
+                                            <template v-for="row in filteredTransferUsers" :key="row.username">
+                                                <tr class="hover:bg-slate-50/70 dark:hover:bg-slate-700/30" :class="row.usertype === 'reseller' ? 'bg-indigo-50/30 dark:bg-indigo-950/15' : ''">
                                                     <td class="py-2.5 px-3 align-top">
-                                                        <input type="checkbox" v-model="u._selected" class="rounded border-slate-300 text-blue-600">
+                                                        <input type="checkbox" v-model="row._ref._selected" class="rounded border-slate-300 text-blue-600">
                                                     </td>
                                                     <td class="py-2.5 px-3 align-top">
                                                         <div class="font-bold text-slate-800 dark:text-slate-100 flex flex-wrap items-center gap-1.5">
-                                                            <span>{{ u.username }}</span>
-                                                            <span v-if="u.usertype === 'reseller'" class="text-[10px] px-1.5 py-0.5 rounded-[7px] bg-indigo-100 text-indigo-700 dark:bg-indigo-900/50 dark:text-indigo-300 font-semibold">Reseller</span>
-                                                            <span v-else-if="u.usertype === 'admin'" class="text-[10px] px-1.5 py-0.5 rounded-[7px] bg-purple-100 text-purple-700 dark:bg-purple-900/50 dark:text-purple-300 font-semibold">Admin</span>
+                                                            <span>{{ row.username }}</span>
+                                                            <span v-if="row.usertype === 'reseller'" class="text-[10px] px-1.5 py-0.5 rounded-[7px] bg-indigo-100 text-indigo-700 dark:bg-indigo-900/50 dark:text-indigo-300 font-semibold">Reseller</span>
+                                                            <span v-else-if="row.usertype === 'admin'" class="text-[10px] px-1.5 py-0.5 rounded-[7px] bg-purple-100 text-purple-700 dark:bg-purple-900/50 dark:text-purple-300 font-semibold">Admin</span>
                                                             <span v-else class="text-[10px] px-1.5 py-0.5 rounded-[7px] bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300 font-medium">User</span>
-                                                            <span v-if="u.exists_in_panel" class="text-[10px] px-1.5 py-0.5 rounded-[7px] bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300 font-medium">Đã tồn tại</span>
+                                                            <span v-if="row.exists_in_panel" class="text-[10px] px-1.5 py-0.5 rounded-[7px] bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300 font-medium">Đã tồn tại</span>
                                                         </div>
                                                         <div class="text-[11px] text-slate-500 dark:text-slate-400">
-                                                            {{ u.email }}
-                                                            <span v-if="u.creator && u.creator !== 'admin' && u.creator !== 'root'" class="ml-1 text-indigo-500 dark:text-indigo-400">· Reseller: {{ u.creator }}</span>
+                                                            {{ row.email }}
+                                                        </div>
+                                                        <div v-if="row.usertype === 'reseller' && row._visibleChildren.length > 0" class="mt-1.5 flex items-center gap-2">
+                                                            <button @click="row._ref._children_expanded = !row._ref._children_expanded" class="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600 dark:text-indigo-400 hover:underline">
+                                                                <span><i :data-lucide="row._ref._children_expanded ? 'chevron-down' : 'chevron-right'" class="w-3.5 h-3.5"></i></span>
+                                                                <span>{{ row._visibleChildren.length }} user con</span>
+                                                            </button>
+                                                            <button @click="toggleResellerChildren(row._ref, !row._visibleChildren.every(c => c._selected))" class="text-[11px] text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 hover:underline">
+                                                                {{ row._visibleChildren.every(c => c._selected) ? 'Bỏ chọn con' : 'Chọn tất cả con' }}
+                                                            </button>
                                                         </div>
                                                     </td>
                                                     <td class="py-2.5 px-3 align-top">
                                                         <label class="inline-flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
-                                                            <input type="checkbox" v-model="u._transfer_files" class="rounded border-slate-300 text-blue-600">
-                                                            <span>{{ u.domains.length }} domain</span>
+                                                            <input type="checkbox" v-model="row._ref._transfer_files" class="rounded border-slate-300 text-blue-600">
+                                                            <span>{{ row.domains.length }} domain</span>
                                                         </label>
-                                                        <button v-if="u.domains.length > 0" @click="u._expanded = !u._expanded" class="ml-2 text-[11px] text-blue-600 dark:text-blue-400 hover:underline">
-                                                            {{ u._expanded ? 'Thu gọn' : 'Chi tiết' }}
+                                                        <button v-if="row.domains.length > 0" @click="row._ref._expanded = !row._ref._expanded" class="ml-2 text-[11px] text-blue-600 dark:text-blue-400 hover:underline">
+                                                            {{ row._ref._expanded ? 'Thu gọn' : 'Chi tiết' }}
                                                         </button>
-                                                        <div v-if="u._expanded" class="mt-1.5 space-y-1 pl-2 border-l-2 border-slate-200 dark:border-slate-700">
-                                                            <label v-for="d in u.domains" :key="d.domain_name" class="flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer">
+                                                        <div v-if="row._ref._expanded" class="mt-1.5 space-y-1 pl-2 border-l-2 border-slate-200 dark:border-slate-700">
+                                                            <label v-for="d in row._ref.domains" :key="d.domain_name" class="flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer">
                                                                 <input type="checkbox" v-model="d._selected" class="rounded border-slate-300 text-blue-600">
                                                                 <span>{{ d.domain_name }}</span>
                                                                 <span class="text-slate-400">({{ d.size_mb }} MB)</span>
@@ -213,11 +221,11 @@
                                                     </td>
                                                     <td class="py-2.5 px-3 align-top">
                                                         <label class="inline-flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
-                                                            <input type="checkbox" v-model="u._transfer_dbs" @change="toggleUserAllDbs(u)" class="rounded border-slate-300 text-blue-600">
-                                                            <span>{{ u.databases.length }} DB</span>
+                                                            <input type="checkbox" v-model="row._ref._transfer_dbs" @change="toggleUserAllDbs(row._ref)" class="rounded border-slate-300 text-blue-600">
+                                                            <span>{{ row.databases.length }} DB</span>
                                                         </label>
-                                                        <div v-if="u._expanded && u.databases.length > 0" class="mt-1.5 space-y-1 pl-2 border-l-2 border-slate-200 dark:border-slate-700">
-                                                            <label v-for="dbItem in u.databases" :key="dbItem.db_name" class="flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer">
+                                                        <div v-if="row._ref._expanded && row.databases.length > 0" class="mt-1.5 space-y-1 pl-2 border-l-2 border-slate-200 dark:border-slate-700">
+                                                            <label v-for="dbItem in row._ref.databases" :key="dbItem.db_name" class="flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer">
                                                                 <input type="checkbox" v-model="dbItem._selected" class="rounded border-slate-300 text-blue-600">
                                                                 <span>{{ dbItem.db_name }}</span>
                                                                 <span class="text-slate-400">({{ dbItem.size_mb }} MB)</span>
@@ -226,20 +234,83 @@
                                                     </td>
                                                     <td class="py-2.5 px-3 text-center align-top">
                                                         <label class="inline-flex items-center gap-1 cursor-pointer">
-                                                            <input type="checkbox" v-model="u._transfer_ssl" :disabled="u.ssl_count === 0" class="rounded border-slate-300 text-blue-600">
-                                                            <span class="text-slate-600 dark:text-slate-300">{{ u.ssl_count }}</span>
+                                                            <input type="checkbox" v-model="row._ref._transfer_ssl" :disabled="row.ssl_count === 0" class="rounded border-slate-300 text-blue-600">
+                                                            <span class="text-slate-600 dark:text-slate-300">{{ row.ssl_count }}</span>
                                                         </label>
                                                     </td>
                                                     <td class="py-2.5 px-3 text-center align-top">
                                                         <label class="inline-flex items-center gap-1 cursor-pointer">
-                                                            <input type="checkbox" v-model="u._transfer_crons" :disabled="u.crons.length === 0" class="rounded border-slate-300 text-blue-600">
-                                                            <span class="text-slate-600 dark:text-slate-300">{{ u.crons.length }}</span>
+                                                            <input type="checkbox" v-model="row._ref._transfer_crons" :disabled="row.crons.length === 0" class="rounded border-slate-300 text-blue-600">
+                                                            <span class="text-slate-600 dark:text-slate-300">{{ row.crons.length }}</span>
                                                         </label>
                                                     </td>
                                                     <td class="py-2.5 px-3 text-right font-mono text-slate-700 dark:text-slate-200 align-top">
-                                                        {{ u.total_size_mb }} MB
+                                                        {{ row.total_size_mb }} MB
                                                     </td>
                                                 </tr>
+
+                                                <!-- Các Hosting User con lồng trực tiếp dưới Reseller -->
+                                                <template v-if="row.usertype === 'reseller' && row._ref._children_expanded">
+                                                    <tr v-for="child in row._visibleChildren" :key="child.username" class="bg-slate-50/70 dark:bg-slate-900/35 hover:bg-slate-100/70 dark:hover:bg-slate-800/50">
+                                                        <td class="py-2 px-3 pl-6 align-top">
+                                                            <input type="checkbox" v-model="child._selected" class="rounded border-slate-300 text-blue-600">
+                                                        </td>
+                                                        <td class="py-2 px-3 pl-6 align-top">
+                                                            <div class="font-semibold text-slate-700 dark:text-slate-200 flex flex-wrap items-center gap-1.5">
+                                                                <span><i data-lucide="corner-down-right" class="w-3.5 h-3.5 text-indigo-400"></i></span>
+                                                                <span>{{ child.username }}</span>
+                                                                <span class="text-[10px] px-1.5 py-0.5 rounded-[7px] bg-slate-200/70 text-slate-600 dark:bg-slate-700 dark:text-slate-300 font-medium">User con</span>
+                                                                <span v-if="child.exists_in_panel" class="text-[10px] px-1.5 py-0.5 rounded-[7px] bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300 font-medium">Đã tồn tại</span>
+                                                            </div>
+                                                            <div class="text-[11px] text-slate-500 dark:text-slate-400 pl-5">{{ child.email }}</div>
+                                                        </td>
+                                                        <td class="py-2 px-3 align-top">
+                                                            <label class="inline-flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
+                                                                <input type="checkbox" v-model="child._transfer_files" class="rounded border-slate-300 text-blue-600">
+                                                                <span>{{ child.domains.length }} domain</span>
+                                                            </label>
+                                                            <button v-if="child.domains.length > 0" @click="child._expanded = !child._expanded" class="ml-2 text-[11px] text-blue-600 dark:text-blue-400 hover:underline">
+                                                                {{ child._expanded ? 'Thu gọn' : 'Chi tiết' }}
+                                                            </button>
+                                                            <div v-if="child._expanded" class="mt-1.5 space-y-1 pl-2 border-l-2 border-slate-200 dark:border-slate-700">
+                                                                <label v-for="d in child.domains" :key="d.domain_name" class="flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer">
+                                                                    <input type="checkbox" v-model="d._selected" class="rounded border-slate-300 text-blue-600">
+                                                                    <span>{{ d.domain_name }}</span>
+                                                                    <span class="text-slate-400">({{ d.size_mb }} MB)</span>
+                                                                    <span v-if="d.exists_in_panel" class="text-[10px] text-amber-600 dark:text-amber-400">Trùng</span>
+                                                                </label>
+                                                            </div>
+                                                        </td>
+                                                        <td class="py-2 px-3 align-top">
+                                                            <label class="inline-flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
+                                                                <input type="checkbox" v-model="child._transfer_dbs" @change="toggleUserAllDbs(child)" class="rounded border-slate-300 text-blue-600">
+                                                                <span>{{ child.databases.length }} DB</span>
+                                                            </label>
+                                                            <div v-if="child._expanded && child.databases.length > 0" class="mt-1.5 space-y-1 pl-2 border-l-2 border-slate-200 dark:border-slate-700">
+                                                                <label v-for="dbItem in child.databases" :key="dbItem.db_name" class="flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer">
+                                                                    <input type="checkbox" v-model="dbItem._selected" class="rounded border-slate-300 text-blue-600">
+                                                                    <span>{{ dbItem.db_name }}</span>
+                                                                    <span class="text-slate-400">({{ dbItem.size_mb }} MB)</span>
+                                                                </label>
+                                                            </div>
+                                                        </td>
+                                                        <td class="py-2 px-3 text-center align-top">
+                                                            <label class="inline-flex items-center gap-1 cursor-pointer">
+                                                                <input type="checkbox" v-model="child._transfer_ssl" :disabled="child.ssl_count === 0" class="rounded border-slate-300 text-blue-600">
+                                                                <span class="text-slate-600 dark:text-slate-300">{{ child.ssl_count }}</span>
+                                                            </label>
+                                                        </td>
+                                                        <td class="py-2 px-3 text-center align-top">
+                                                            <label class="inline-flex items-center gap-1 cursor-pointer">
+                                                                <input type="checkbox" v-model="child._transfer_crons" :disabled="child.crons.length === 0" class="rounded border-slate-300 text-blue-600">
+                                                                <span class="text-slate-600 dark:text-slate-300">{{ child.crons.length }}</span>
+                                                            </label>
+                                                        </td>
+                                                        <td class="py-2 px-3 text-right font-mono text-slate-700 dark:text-slate-200 align-top">
+                                                            {{ child.total_size_mb }} MB
+                                                        </td>
+                                                    </tr>
+                                                </template>
                                             </template>
                                         </tbody>
                                     </table>

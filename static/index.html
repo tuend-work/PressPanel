@@ -12836,17 +12836,53 @@ if ($host ~* ^www\\.(.*)$) {
                 const filteredTransferUsers = computed(() => {
                     const q = (transferUserSearch.value || '').toLowerCase().trim();
                     const rf = transferRoleFilter.value || 'all';
-                    return transferUsers.value.filter(u => {
-                        const ut = (u.usertype || 'user').toLowerCase();
-                        if (rf === 'reseller' && ut !== 'reseller') return false;
-                        if (rf === 'user' && ut === 'reseller') return false;
+                    const matchesUser = (u) => {
                         if (!q) return true;
                         return (
                             u.username.toLowerCase().includes(q) ||
                             (u.creator || '').toLowerCase().includes(q) ||
                             (u.domains || []).some(d => d.domain_name.toLowerCase().includes(q))
                         );
+                    };
+
+                    // Xây dựng cây Reseller -> User con để hiển thị phân cấp trực quan
+                    const list = transferUsers.value;
+                    const resellerMap = new Map();
+                    list.forEach(u => {
+                        if ((u.usertype || 'user').toLowerCase() === 'reseller') {
+                            resellerMap.set(u.username.toLowerCase(), u);
+                        }
                     });
+
+                    const result = [];
+                    list.forEach(u => {
+                        const ut = (u.usertype || 'user').toLowerCase();
+                        const creatorKey = (u.creator || '').toLowerCase();
+                        const isChildOfReseller = ut !== 'reseller' && resellerMap.has(creatorKey);
+                        if (isChildOfReseller) return; // Sẽ được lồng dưới Reseller cha
+
+                        const children = ut === 'reseller' ? (u._children || []) : [];
+                        const visibleChildren = children.filter(ch => {
+                            if (rf === 'reseller') return false;
+                            return matchesUser(ch);
+                        });
+
+                        const selfMatchesRole =
+                            rf === 'all' ||
+                            (rf === 'reseller' && ut === 'reseller') ||
+                            (rf === 'user' && ut !== 'reseller');
+
+                        const selfMatchesSearch = matchesUser(u);
+
+                        if ((selfMatchesRole && selfMatchesSearch) || (rf !== 'reseller' && visibleChildren.length > 0)) {
+                            result.push({
+                                ...u,
+                                _ref: u,
+                                _visibleChildren: visibleChildren
+                            });
+                        }
+                    });
+                    return result;
                 });
 
                 const selectedTransferUsersCount = computed(() => {
@@ -12857,6 +12893,11 @@ if ($host ~* ^www\\.(.*)$) {
                     transferPlatformTab.value = platId;
                     transferConn.value.platform = platId;
                     nextTick(() => refreshLucideIcons());
+                };
+
+                const toggleResellerChildren = (resellerObj, val) => {
+                    if (!resellerObj || !Array.isArray(resellerObj._children)) return;
+                    resellerObj._children.forEach(ch => { ch._selected = val; });
                 };
 
                 const toggleSelectAllTransferUsers = (val) => {
@@ -12907,10 +12948,12 @@ if ($host ~* ^www\\.(.*)$) {
                             method: 'POST',
                             body: JSON.stringify(transferConn.value)
                         });
-                        transferUsers.value = (res.users || []).map(u => ({
+                        const mapped = (res.users || []).map(u => ({
                             ...u,
                             _selected: true,
                             _expanded: false,
+                            _children_expanded: true,
+                            _children: [],
                             _transfer_files: (u.domains || []).length > 0,
                             _transfer_ssl: u.ssl_count > 0,
                             _transfer_crons: (u.crons || []).length > 0,
@@ -12918,6 +12961,19 @@ if ($host ~* ^www\\.(.*)$) {
                             domains: (u.domains || []).map(d => ({ ...d, _selected: true })),
                             databases: (u.databases || []).map(db => ({ ...db, _selected: true }))
                         }));
+                        const byName = new Map();
+                        mapped.forEach(u => {
+                            if ((u.usertype || 'user').toLowerCase() === 'reseller') {
+                                byName.set(u.username.toLowerCase(), u);
+                            }
+                        });
+                        mapped.forEach(u => {
+                            if ((u.usertype || 'user').toLowerCase() !== 'reseller') {
+                                const parent = byName.get((u.creator || '').toLowerCase());
+                                if (parent) parent._children.push(u);
+                            }
+                        });
+                        transferUsers.value = mapped;
                         showToast(`Đã tải ${transferUsers.value.length} user từ DirectAdmin.`, 'success');
                         nextTick(() => refreshLucideIcons());
                     } catch (e) {
@@ -15809,7 +15865,7 @@ if ($host ~* ^www\\.(.*)$) {
                     transferUsers, transferUserSearch, transferRoleFilter, transferStarting, transferLoadingJobs, transferJobs,
                     activeTransferJob, activeTransferItems, activeTransferLogs,
                     filteredTransferUsers, selectedTransferUsersCount,
-                    switchTransferPlatform, toggleSelectAllTransferUsers, toggleUserAllDbs,
+                    switchTransferPlatform, toggleSelectAllTransferUsers, toggleResellerChildren, toggleUserAllDbs,
                     initTransferTools, connectTransferSource, fetchTransferJobs, selectTransferJob, startTransferJob, cancelTransferJob,
                     showMessagesBox, msgBoxTab, runningTasks, completedTasks,
                     selectedTaskId, selectedTaskLog, fetchTasks, viewTaskLog,

@@ -234,28 +234,47 @@ def dir_size_mb(path):
         pass
     return 0.0
 
+def find_mysql_bin():
+    for cand in ("mysql", "mariadb"):
+        p = shutil.which(cand)
+        if p:
+            return p
+    for p in ("/usr/bin/mysql", "/usr/bin/mariadb", "/usr/local/mysql/bin/mysql", "/usr/local/bin/mysql"):
+        if os.path.isfile(p) and os.access(p, os.X_OK):
+            return p
+    return "mysql"
+
 def run_da_mysql(query):
+    mysql_bin = find_mysql_bin()
     env = os.environ.copy()
     my_cnf = "/usr/local/directadmin/conf/my.cnf"
     mysql_conf = "/usr/local/directadmin/conf/mysql.conf"
     cmds = []
     if os.path.isfile(my_cnf):
-        cmds.append((["mysql", f"--defaults-extra-file={my_cnf}", "-N", "-B", "-e", query], env))
+        cmds.append(([mysql_bin, f"--defaults-extra-file={my_cnf}", "-N", "-B", "-e", query], env))
     if os.path.isfile(mysql_conf):
         mc = parse_kv(mysql_conf)
         u = mc.get("user", "").strip()
         p = mc.get("passwd", "").strip()
         h = mc.get("host", "").strip()
+        port = mc.get("port", "").strip()
+        sock = mc.get("socket", "").strip()
         if u:
             e2 = env.copy()
             if p:
                 e2["MYSQL_PWD"] = p
-            c2 = ["mysql", "-u", u]
-            if h and h != "localhost":
+            c2 = [mysql_bin, "-u", u]
+            if h and h not in ("localhost", "127.0.0.1"):
                 c2.extend(["-h", h])
+            elif h == "127.0.0.1":
+                c2.extend(["-h", "127.0.0.1"])
+            if port:
+                c2.extend(["-P", port])
+            if sock:
+                c2.extend(["-S", sock])
             c2.extend(["-N", "-B", "-e", query])
             cmds.append((c2, e2))
-    cmds.append((["mysql", "-N", "-B", "-e", query], env))
+    cmds.append(([mysql_bin, "-N", "-B", "-e", query], env))
     for cmd_args, cmd_env in cmds:
         try:
             r = subprocess.run(cmd_args, capture_output=True, text=True, timeout=15, env=cmd_env)
@@ -283,6 +302,17 @@ if out_show:
         dn = line.strip()
         if dn and dn not in db_sizes:
             db_sizes[dn] = 0.0
+
+# Fallback neu MySQL CLI khong truy cap duoc: quet thu muc /var/lib/mysql
+if not db_sizes and os.path.isdir("/var/lib/mysql"):
+    sys_dirs = {"mysql", "information_schema", "performance_schema", "sys", "#innodb_temp", "#innodb_redo"}
+    try:
+        for entry in os.listdir("/var/lib/mysql"):
+            ep = os.path.join("/var/lib/mysql", entry)
+            if os.path.isdir(ep) and entry not in sys_dirs and not entry.startswith("#"):
+                db_sizes[entry] = dir_size_mb(ep)
+    except Exception:
+        pass
 
 all_dbs = list(db_sizes.keys())
 users_out = []
