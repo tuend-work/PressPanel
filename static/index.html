@@ -777,6 +777,17 @@
 
             const app = createApp({
             setup() {
+                // Nhận phiên Login As được mở trong tab mới qua URL hash (#imp=...)
+                if (window.location.hash && window.location.hash.startsWith('#imp=')) {
+                    try {
+                        const impObj = JSON.parse(decodeURIComponent(window.location.hash.slice(5)));
+                        if (impObj && impObj.token && impObj.user) {
+                            sessionStorage.setItem('wpc_impersonate_token', impObj.token);
+                            sessionStorage.setItem('wpc_impersonate_user', JSON.stringify(impObj.user));
+                            history.replaceState(null, '', window.location.pathname + '#' + (impObj.tab || 'dashboard'));
+                        }
+                    } catch (e) {}
+                }
                 const token = ref(sessionStorage.getItem('wpc_impersonate_token') || localStorage.getItem('wpc_token') || '');
                 const isSidebarOpen = ref(false);
                 // Quản lý Dark & Light Mode (Mặc định là Dark Mode theo yêu cầu)
@@ -5816,24 +5827,20 @@ geo $limit_rate {
                         });
                         const data = await res.json();
                         if (res.ok && data.access_token) {
-                            // Lưu lại token Admin ban đầu vào sessionStorage
-                            sessionStorage.setItem('wpc_admin_backup_token', token.value);
-                            sessionStorage.setItem('wpc_admin_backup_user', JSON.stringify(currentUser.value));
-
-                            // Đổi token hiện tại sang token của Customer (chỉ lưu trong sessionStorage của tab hiện tại, không ghi đè localStorage Admin)
-                            token.value = data.access_token;
-                            currentUser.value = {
+                            const impUser = {
                                 id: data.customer.id,
                                 username: data.customer.username,
                                 role: data.customer.role
                             };
-                            sessionStorage.setItem('wpc_impersonate_token', data.access_token);
-                            sessionStorage.setItem('wpc_impersonate_user', JSON.stringify(currentUser.value));
-                            isImpersonating.value = true;
-
-                            // Chuyển về trang chính Tổng quan của Customer (#dashboard) và tải lại
-                            window.location.href = window.location.pathname + '#dashboard';
-                            window.location.reload();
+                            const impPayload = encodeURIComponent(JSON.stringify({ token: data.access_token, user: impUser, tab: 'dashboard' }));
+                            const targetUrl = window.location.pathname + '#imp=' + impPayload;
+                            const newWin = window.open(targetUrl, '_blank');
+                            if (!newWin) {
+                                sessionStorage.setItem('wpc_impersonate_token', data.access_token);
+                                sessionStorage.setItem('wpc_impersonate_user', JSON.stringify(impUser));
+                                window.location.href = window.location.pathname + '#dashboard';
+                                window.location.reload();
+                            }
                         } else {
                             showAlert('Lỗi Login As: ' + (data.detail || 'Không thể đăng nhập dưới quyền Customer này'));
                         }
@@ -5851,14 +5858,7 @@ geo $limit_rate {
                         });
                         const data = await res.json();
                         if (res.ok && data.access_token) {
-                            // Lưu token ban đầu nếu chưa có backup
-                            if (!sessionStorage.getItem('wpc_admin_backup_token')) {
-                                sessionStorage.setItem('wpc_admin_backup_token', token.value);
-                                sessionStorage.setItem('wpc_admin_backup_user', JSON.stringify(currentUser.value));
-                            }
-
-                            token.value = data.access_token;
-                            currentUser.value = {
+                            const impUser = {
                                 id: data.web_user.id,
                                 username: data.web_user.username,
                                 role: 'user',
@@ -5866,13 +5866,15 @@ geo $limit_rate {
                                 document_root: data.web_user.document_root,
                                 web_domain_id: data.web_user.web_domain_id || domain.id
                             };
-                            sessionStorage.setItem('wpc_impersonate_token', data.access_token);
-                            sessionStorage.setItem('wpc_impersonate_user', JSON.stringify(currentUser.value));
-                            isImpersonating.value = true;
-
-                            // Chuyển sang trang chính của Web User (#domains) và tải lại
-                            window.location.href = window.location.pathname + '#domains';
-                            window.location.reload();
+                            const impPayload = encodeURIComponent(JSON.stringify({ token: data.access_token, user: impUser, tab: 'domains' }));
+                            const targetUrl = window.location.pathname + '#imp=' + impPayload;
+                            const newWin = window.open(targetUrl, '_blank');
+                            if (!newWin) {
+                                sessionStorage.setItem('wpc_impersonate_token', data.access_token);
+                                sessionStorage.setItem('wpc_impersonate_user', JSON.stringify(impUser));
+                                window.location.href = window.location.pathname + '#domains';
+                                window.location.reload();
+                            }
                         } else {
                             showAlert('Lỗi: ' + (data.detail || 'Không thể đăng nhập dưới quyền Web User này'));
                         }
