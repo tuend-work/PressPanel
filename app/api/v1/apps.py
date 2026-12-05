@@ -882,23 +882,143 @@ def check_app_status(app: Dict[str, Any], primary_ws: Optional[str] = None) -> D
         else:
             detailed_version = "Nginx"
     elif app["id"] == "mysql":
-        detailed_version = "MySQL 8.0.36" if installed else "MySQL / MariaDB"
+        detailed_version = "MySQL / MariaDB"
+        if installed:
+            if os.name == "nt":
+                detailed_version = "MariaDB 11.4.x"
+            else:
+                detected_db = ""
+                for b in ["/usr/bin/mariadb", "/usr/sbin/mariadbd", "/usr/sbin/mysqld", "/usr/bin/mysql"]:
+                    if os.path.isfile(b) and os.access(b, os.X_OK):
+                        try:
+                            rv = subprocess.run([b, "-V"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=2)
+                            out_db = ((rv.stdout or "") + " " + (rv.stderr or "")).strip()
+                            m_maria = re.search(r"MariaDB[^\d]*(\d+\.\d+(?:\.\d+)?)", out_db, re.I)
+                            if m_maria:
+                                detected_db = f"MariaDB {m_maria.group(1)}"
+                                break
+                            m_ver = re.search(r"Ver\s+(\d+\.\d+(?:\.\d+)?)-MariaDB", out_db, re.I)
+                            if m_ver:
+                                detected_db = f"MariaDB {m_ver.group(1)}"
+                                break
+                            m_sql = re.search(r"(?:Ver|Server version:?)\s*(\d+\.\d+(?:\.\d+)?)", out_db, re.I)
+                            if m_sql:
+                                detected_db = f"MySQL {m_sql.group(1)}"
+                                break
+                        except Exception:
+                            pass
+                detailed_version = detected_db or "MariaDB / MySQL"
     elif app["id"] == "redis":
-        detailed_version = "Redis 7.2.4" if installed else "Redis / Valkey"
+        detailed_version = "Redis / Valkey"
+        if installed:
+            if os.name == "nt":
+                detailed_version = "Valkey 8.0.x"
+            else:
+                detected_cache = ""
+                for b in ["/usr/bin/valkey-server", "/usr/local/bin/valkey-server", "/usr/bin/redis-server", "/usr/local/bin/redis-server"]:
+                    if os.path.isfile(b) and os.access(b, os.X_OK):
+                        try:
+                            rv = subprocess.run([b, "--version"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=2)
+                            out_c = ((rv.stdout or "") + " " + (rv.stderr or "")).strip()
+                            m_vk = re.search(r"Valkey(?:-server)?\s+v=?(\d+\.\d+(?:\.\d+)?)", out_c, re.I)
+                            if m_vk:
+                                detected_cache = f"Valkey {m_vk.group(1)}"
+                                break
+                            m_rd = re.search(r"Redis(?:-server)?\s+v=?(\d+\.\d+(?:\.\d+)?)", out_c, re.I)
+                            if m_rd:
+                                detected_cache = f"Redis {m_rd.group(1)}"
+                                break
+                        except Exception:
+                            pass
+                detailed_version = detected_cache or "Valkey / Redis"
     elif app["id"] == "pure-ftpd":
-        detailed_version = "Pure-Ftpd 1.0.49" if installed else "Pure-Ftpd"
+        detailed_version = "Pure-FTPd"
+        if installed and os.name != "nt":
+            for b in ["/usr/sbin/pure-ftpd", "/usr/bin/pure-ftpd"]:
+                if os.path.isfile(b) and os.access(b, os.X_OK):
+                    try:
+                        rv = subprocess.run([b, "-h"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=2)
+                        m_f = re.search(r"pure-ftpd\s+v?(\d+\.\d+(?:\.\d+)?)", (rv.stdout or "") + " " + (rv.stderr or ""), re.I)
+                        if m_f:
+                            detailed_version = f"Pure-FTPd {m_f.group(1)}"
+                            break
+                    except Exception:
+                        pass
     elif app["id"] == "log-analyzer":
-        detailed_version = "Website Log Analyzer 1.0.0" if installed else "Website Log Analyzer"
+        detailed_version = "GoAccess"
+        if installed and os.name != "nt":
+            for b in ["/usr/bin/goaccess", "/usr/local/bin/goaccess"]:
+                if os.path.isfile(b) and os.access(b, os.X_OK):
+                    try:
+                        rv = subprocess.run([b, "--version"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=2)
+                        m_g = re.search(r"GoAccess\s*-?\s*(\d+\.\d+(?:\.\d+)?)", rv.stdout or "", re.I)
+                        if m_g:
+                            detailed_version = f"GoAccess {m_g.group(1)}"
+                            break
+                    except Exception:
+                        pass
     elif app["id"] == "nvm":
-        detailed_version = "Node.js version manager 2.2" if installed else "Node.js version manager"
+        detailed_version = "Node.js (nvm)"
+        if installed and os.name != "nt":
+            for b in ["/usr/bin/node", "/usr/local/bin/node"]:
+                if os.path.isfile(b) and os.access(b, os.X_OK):
+                    try:
+                        rv = subprocess.run([b, "-v"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=2)
+                        v_node = (rv.stdout or "").strip()
+                        if v_node:
+                            detailed_version = f"Node.js {v_node}"
+                            break
+                    except Exception:
+                        pass
     elif app["id"] == "ols":
-        detailed_version = "OpenLiteSpeed 1.8.2" if installed else "OpenLiteSpeed"
+        detailed_version = "OpenLiteSpeed"
+        if installed and os.name != "nt":
+            for b in ["/usr/local/lsws/bin/openlitespeed", "/usr/local/lsws/bin/lshttpd"]:
+                if os.path.isfile(b) and os.access(b, os.X_OK):
+                    try:
+                        rv = subprocess.run([b, "-v"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=2)
+                        m_o = re.search(r"OpenLiteSpeed/?(\d+\.\d+(?:\.\d+)?)", (rv.stdout or "") + " " + (rv.stderr or ""), re.I)
+                        if m_o:
+                            detailed_version = f"OpenLiteSpeed {m_o.group(1)}"
+                            break
+                    except Exception:
+                        pass
     elif app["id"] == "phpmyadmin":
-        detailed_version = "phpMyAdmin 5.2.1" if installed else "phpMyAdmin"
+        detailed_version = "phpMyAdmin"
+        if installed:
+            for pma_f in ["/home/pma/public_html/composer.json", f"{PRESSPANEL_BASE}/apps/phpmyadmin/composer.json", "/usr/share/phpmyadmin/composer.json"]:
+                if os.path.isfile(pma_f):
+                    try:
+                        with open(pma_f, "r", encoding="utf-8", errors="ignore") as pf:
+                            m_p = re.search(r'"version"\s*:\s*"([^"]+)"', pf.read())
+                            if m_p:
+                                detailed_version = f"phpMyAdmin {m_p.group(1)}"
+                                break
+                    except Exception:
+                        pass
     elif app["id"] == "certbot":
-        detailed_version = "Certbot 2.9.0" if installed else "Certbot"
+        detailed_version = "Certbot"
+        if installed and os.name != "nt":
+            for b in ["/usr/bin/certbot", "/snap/bin/certbot"]:
+                if os.path.isfile(b) and os.access(b, os.X_OK):
+                    try:
+                        rv = subprocess.run([b, "--version"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=2)
+                        m_cb = re.search(r"certbot\s+(\d+\.\d+(?:\.\d+)?)", (rv.stdout or "") + " " + (rv.stderr or ""), re.I)
+                        if m_cb:
+                            detailed_version = f"Certbot {m_cb.group(1)}"
+                            break
+                    except Exception:
+                        pass
     elif app["id"] == "fail2ban":
-        detailed_version = "Fail2ban 1.0.2" if installed else "Fail2ban"
+        detailed_version = "Fail2ban"
+        if installed and os.name != "nt" and shutil.which("fail2ban-client"):
+            try:
+                rv = subprocess.run(["fail2ban-client", "version"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=2)
+                m_fb = re.search(r"v?(\d+\.\d+(?:\.\d+)?)", rv.stdout or "")
+                if m_fb:
+                    detailed_version = f"Fail2ban {m_fb.group(1)}"
+            except Exception:
+                pass
     elif app["id"] == "rclone":
         detailed_version = "Rclone"
         if installed and os.name != "nt":
@@ -909,7 +1029,7 @@ def check_app_status(app: Dict[str, Any], primary_ws: Optional[str] = None) -> D
             except Exception:
                 pass
     else:
-        detailed_version = f"{app['name']} {app.get('default_version', '')}" if installed else app['name']
+        detailed_version = app['name']
 
     return {
         **app,

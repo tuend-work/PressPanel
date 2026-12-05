@@ -6,8 +6,8 @@
 - **Mỗi khi có bất kỳ thay đổi code nào** (tính năng mới, sửa lỗi, chỉnh UI, tối ưu cấu hình...):
   1. **Tăng `PATCH` version** trong file `VERSION` (ví dụ `0.5.207` → `0.5.208`; tăng `MINOR` nếu thêm tính năng lớn).
   2. **Kiểm tra cú pháp** các file đã sửa (ví dụ `python -m py_compile ...`).
-  3. **Commit và Push lên GitHub (`origin/main`)** ngay sau khi hoàn thành thay đổi, kèm `VERSION` trong cùng commit (hoặc commit ngay sau đó).
-  4. **Nếu deploy lên VPS**: luôn upload kèm file `VERSION` tới `/opt/presspanel/VERSION` và đảm bảo `presspanel.service` đang `active`.
+  3. **Tự động Commit và Push lên GitHub (`origin/main`)** ngay sau khi hoàn thành thay đổi và kiểm tra cú pháp, kèm `VERSION` trong commit.
+  4. **Tự động Deploy lên VPS** (nếu môi trường/công cụ deploy khả dụng) sau khi commit/push, luôn upload kèm file `VERSION` tới `/opt/presspanel/VERSION`, restart/đảm bảo `presspanel.service` ở trạng thái `active`, và báo lại nếu thiếu cấu hình/quyền truy cập VPS.
 
 ## Quy tắc Design System & Design Pattern — PressPanel
 - **Border-Radius đồng bộ `7px`**: Mọi thành phần giao diện dạng khối/điều khiển trong Panel và website `presspanel.org` (card, modal, table wrapper, tab bar, tab item, toolbar, button, input, select, alert, toast, code block...) **BẮT BUỘC dùng `border-radius: 7px`** (`--radius-sm/md/lg/card/control: 7px`). Ngoại lệ duy nhất: phần tử tròn/viên thuốc hoàn chỉnh (avatar tròn, status dot, switch toggle, pill badge, progress bar) dùng `9999px` / `50%`.

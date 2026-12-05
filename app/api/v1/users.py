@@ -730,7 +730,7 @@ async def change_customer_plan(user_id: int, req: CustomerChangePlan, current_us
     dom_cur = await db.execute("SELECT domain_name, linux_user FROM domains WHERE user_id = ?", (user_id,))
     domains = await dom_cur.fetchall()
     for d in domains:
-        clean_d = (d["linux_user"] if "linux_user" in d.keys() and d["linux_user"] else None) or domain_to_linux_user(d["domain_name"])
+        clean_d = d["linux_user"] or re.sub(r"[^a-z0-9]", "", d["domain_name"])[:30]
         if clean_d and clean_d != linux_u:
             try:
                 await run_gatekeeper("cgroup", "attach-child", linux_u, clean_d)

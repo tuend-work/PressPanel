@@ -152,16 +152,17 @@ if [ "$UNSHARE_READY" -eq 1 ]; then
 
         # Bọc lệnh lscpu trong cage
         if [ -x "$CAGE/usr/bin/lscpu" ]; then
-            cat << EOF > "$MNT_TMP_SYS/lscpu"
+            cat << 'EOF' > "$MNT_TMP_SYS/lscpu"
 #!/usr/bin/env bash
-echo "Architecture:                         \$(uname -m)"
-echo "CPU(s):                               ${LXCFS_PROC_CNT}"
-echo "On-line CPU(s) list:                  ${LXCFS_RANGE}"
+echo "Architecture:                         $(uname -m)"
+echo "CPU(s):                               __LXCFS_PROC_CNT__"
+echo "On-line CPU(s) list:                  __LXCFS_RANGE__"
 echo "Model name:                           PressPanel Virtual vCPU"
 echo "Thread(s) per core:                   1"
-echo "Core(s) per socket:                   ${LXCFS_PROC_CNT}"
+echo "Core(s) per socket:                   __LXCFS_PROC_CNT__"
 echo "Socket(s):                            1"
 EOF
+            sed -i "s/__LXCFS_PROC_CNT__/${LXCFS_PROC_CNT}/g; s/__LXCFS_RANGE__/${LXCFS_RANGE}/g" "$MNT_TMP_SYS/lscpu" 2>/dev/null || true
             chmod 755 "$MNT_TMP_SYS/lscpu" 2>/dev/null || true
             mount --bind "$MNT_TMP_SYS/lscpu" "$CAGE/usr/bin/lscpu" 2>/dev/null || true
         fi
