@@ -31,7 +31,11 @@ ensure_linux_user() {
 
     if ! id "$u" &>/dev/null; then
         echo "[+] Tao Linux user $u cho website (khoa SSH: $nologin_shell)..."
-        useradd -m -s "$nologin_shell" "$u" 2>/dev/null || true
+        if getent group "$u" &>/dev/null; then
+            useradd -m -g "$u" -s "$nologin_shell" "$u" 2>/dev/null || useradd -g "$u" -d "/home/$u" -s "$nologin_shell" "$u" 2>/dev/null || true
+        else
+            useradd -m -s "$nologin_shell" "$u" 2>/dev/null || useradd -d "/home/$u" -s "$nologin_shell" "$u" 2>/dev/null || true
+        fi
     else
         # Dam bao user ton tai cung bi khoa SSH login
         usermod -s "$nologin_shell" "$u" 2>/dev/null || true
