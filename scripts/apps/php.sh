@@ -80,7 +80,7 @@ case "$ACTION" in
         ensure_repos
         if command -v apt-get &>/dev/null; then
 
-            # Cài đặt PHP-FPM và các module thiết yếu cho WordPress
+            # Cài đặt cả PHP-FPM (cho Nginx/Apache/Caddy) và LSPHP (cho OpenLiteSpeed)
             echo "[+] Đang cài đặt php${VERSION_CLEAN}-fpm cùng các module cho WordPress trên Debian/Ubuntu..."
             apt-get install -y \
                 "php${VERSION_CLEAN}-fpm" \
@@ -97,6 +97,11 @@ case "$ACTION" in
                 "php${VERSION_CLEAN}-bcmath" \
                 "php${VERSION_CLEAN}-imagick" \
                 "php${VERSION_CLEAN}-redis" || true
+
+            LSPHP_PKG="lsphp${LSPHP_NUM}"
+            echo "[+] Đang cài đặt ${LSPHP_PKG} và các extension cho OpenLiteSpeed..."
+            apt-get install -y "$LSPHP_PKG" "${LSPHP_PKG}-mysql" "${LSPHP_PKG}-curl" "${LSPHP_PKG}-opcache" "${LSPHP_PKG}-redis" "${LSPHP_PKG}-imagick" "${LSPHP_PKG}-intl" "${LSPHP_PKG}-soap" "${LSPHP_PKG}-bcmath" "${LSPHP_PKG}-common" "${LSPHP_PKG}-gd" "${LSPHP_PKG}-zip" 2>/dev/null || \
+            apt-get install -y "$LSPHP_PKG" "${LSPHP_PKG}-mysql" "${LSPHP_PKG}-curl" "${LSPHP_PKG}-opcache" 2>/dev/null || true
 
             # Đảm bảo thư mục runtime socket tồn tại
             mkdir -p /run/php /var/run/php
@@ -144,26 +149,59 @@ ExecStartPost=-/bin/bash -c '(sleep 1 && (/opt/presspanel/scripts/cgroup_attach.
 ExecReloadPost=-/bin/bash -c '(sleep 1 && (/opt/presspanel/scripts/cgroup_attach.sh 2>/dev/null || /opt/presspanel/scripts/cgroup_attach.sh 2>/dev/null || true)) &'
 EOF
 
-            # Không bật service FPM toàn cục để tiết kiệm RAM; FPM được quản lý độc lập theo từng website/user
-            systemctl stop "php${VERSION_CLEAN}-fpm" 2>/dev/null || true
-            systemctl disable "php${VERSION_CLEAN}-fpm" 2>/dev/null || true
-
-            # Nếu có OpenLiteSpeed thì cài thêm cả LSPHP tương ứng nếu có repo
-            LSPHP_PKG="lsphp${LSPHP_NUM}"
-            apt-get install -y "$LSPHP_PKG" "${LSPHP_PKG}-mysql" "${LSPHP_PKG}-curl" "${LSPHP_PKG}-opcache" "${LSPHP_PKG}-redis" "${LSPHP_PKG}-imagick" "${LSPHP_PKG}-intl" "${LSPHP_PKG}-soap" "${LSPHP_PKG}-bcmath" 2>/dev/null || true
-
-            # Xác thực thực tế
-            INSTALLED_OK=0
-            if [ -x "/usr/sbin/php-fpm${VERSION_CLEAN}" ] || [ -x "/usr/bin/php${VERSION_CLEAN}" ] || [ -x "/usr/local/lsws/lsphp${LSPHP_NUM}/bin/lsphp" ]; then
-                INSTALLED_OK=1
+            # Đồng bộ trạng thái runtime theo webserver đang chạy (OLS -> lsphp; Nginx/Apache/Caddy -> php-fpm)
+            ACTIVE_WS=""
+            if systemctl is-active --quiet lshttpd 2>/dev/null || systemctl is-active --quiet lsws 2>/dev/null; then
+                ACTIVE_WS="ols"
+            elif systemctl is-active --quiet nginx 2>/dev/null || systemctl is-active --quiet openresty 2>/dev/null; then
+                ACTIVE_WS="nginx"
+            elif systemctl is-active --quiet apache2 2>/dev/null || systemctl is-active --quiet httpd 2>/dev/null; then
+                ACTIVE_WS="apache"
+            elif systemctl is-active --quiet caddy 2>/dev/null; then
+                ACTIVE_WS="caddy"
             fi
 
-            if [ "$INSTALLED_OK" -eq 0 ]; then
-                echo "[-] Lỗi: Cài đặt PHP ${VERSION_CLEAN} không thành công! Không tìm thấy gói php-fpm hoặc lsphp tương thích trên kho phần mềm."
+            FPM_OK=0
+            if [ -x "/usr/sbin/php-fpm${VERSION_CLEAN}" ] || [ -x "/usr/bin/php${VERSION_CLEAN}" ]; then
+                FPM_OK=1
+            fi
+            LSPHP_OK=0
+            if [ -x "/usr/local/lsws/lsphp${LSPHP_NUM}/bin/lsphp" ]; then
+                LSPHP_OK=1
+            fi
+
+            if [ "$ACTIVE_WS" = "ols" ]; then
+                systemctl stop "php${VERSION_CLEAN}-fpm" 2>/dev/null || true
+                systemctl disable "php${VERSION_CLEAN}-fpm" 2>/dev/null || true
+                if [ "$LSPHP_OK" -eq 1 ]; then
+                    pkill -9 -f "lsphp${LSPHP_NUM}" 2>/dev/null || true
+                    /usr/local/lsws/bin/lswsctrl restart 2>/dev/null || systemctl restart lsws 2>/dev/null || systemctl restart lshttpd 2>/dev/null || true
+                fi
+            else
+                if [ "$FPM_OK" -eq 1 ]; then
+                    systemctl enable "php${VERSION_CLEAN}-fpm" 2>/dev/null || true
+                    systemctl restart "php${VERSION_CLEAN}-fpm" 2>/dev/null || true
+                    if [ "$ACTIVE_WS" = "nginx" ]; then
+                        systemctl reload nginx 2>/dev/null || systemctl restart nginx 2>/dev/null || true
+                    fi
+                fi
+            fi
+
+            # Xác thực cả FPM và LSPHP đều sẵn sàng (hoặc tối thiểu khớp runtime webserver đang bật)
+            if [ "$FPM_OK" -eq 0 ] && [ "$LSPHP_OK" -eq 0 ]; then
+                echo "[-] Lỗi: Cài đặt PHP ${VERSION_CLEAN} không thành công! Không tìm thấy cả php-fpm lẫn lsphp."
+                exit 1
+            fi
+            if [ "$ACTIVE_WS" = "ols" ] && [ "$LSPHP_OK" -eq 0 ]; then
+                echo "[-] Lỗi: Webserver OpenLiteSpeed đang chạy nhưng thiếu /usr/local/lsws/lsphp${LSPHP_NUM}/bin/lsphp."
+                exit 1
+            fi
+            if [ "$ACTIVE_WS" != "ols" ] && [ -n "$ACTIVE_WS" ] && [ "$FPM_OK" -eq 0 ]; then
+                echo "[-] Lỗi: Webserver ${ACTIVE_WS} đang chạy nhưng thiếu php-fpm${VERSION_CLEAN}."
                 exit 1
             fi
 
-            echo "[+] Đã cài đặt và kích hoạt PHP ${VERSION_CLEAN} thành công!"
+            echo "[+] Đã cài đặt PHP ${VERSION_CLEAN} (FPM: ${FPM_OK}, LSPHP: ${LSPHP_OK}; Active Webserver: ${ACTIVE_WS:-none}) thành công!"
 
         elif command -v dnf &>/dev/null || command -v yum &>/dev/null; then
             PKG_MGR="dnf"

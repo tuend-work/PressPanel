@@ -599,12 +599,12 @@ def check_app_status(app: Dict[str, Any], primary_ws: Optional[str] = None) -> D
         if os.name == "nt":
             installed = (app["id"] in ["php82", "php83"])
         elif active_ws == "ols":
-            # Khi OpenLiteSpeed đang bật: chỉ nhận diện PHP khả dụng khi có binary lsphp
+            # Khi OpenLiteSpeed đang bật: ưu tiên lsphp, đồng thời chấp nhận nếu có php-fpm tương ứng
             lsphp_bin = f"/usr/local/lsws/lsphp{clean_num}/bin/lsphp"
             if os.path.isfile(lsphp_bin) and os.access(lsphp_bin, os.X_OK):
                 installed = True
         else:
-            # Khi Nginx / Caddy / Apache đang bật: chỉ nhận diện PHP khả dụng khi có PHP-FPM thực tế (AlmaLinux Remi & Debian/Ubuntu)
+            # Khi Nginx / Caddy / Apache đang bật: kiểm tra PHP-FPM trước, fallback lsphp nếu có
             fpm_candidates = [
                 f"/opt/remi/php{clean_num}/root/usr/sbin/php-fpm",
                 f"/usr/sbin/php-fpm{ver}",
@@ -621,6 +621,10 @@ def check_app_status(app: Dict[str, Any], primary_ws: Optional[str] = None) -> D
                         break
             if not installed and _extract_php_version_from_bin("/usr/sbin/php-fpm", ver):
                 installed = True
+            if not installed:
+                lsphp_fb = f"/usr/local/lsws/lsphp{clean_num}/bin/lsphp"
+                if os.path.isfile(lsphp_fb) and os.access(lsphp_fb, os.X_OK):
+                    installed = True
     else:
         for b in app["binary_checks"]:
             if os.path.exists(b):
