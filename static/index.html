@@ -5899,6 +5899,18 @@ geo $limit_rate {
                     window.location.reload();
                 };
 
+                const openDomainPreview = async (domain) => {
+                    if (!domain || !domain.id) return;
+                    try {
+                        const res = await transferFetchJson(`/domains/${domain.id}/preview-token`, { method: 'POST' });
+                        if (res && res.preview_url) {
+                            window.open(res.preview_url, '_blank');
+                        }
+                    } catch (e) {
+                        showToast(e.message || 'Không thể mở Preview website.', 'error');
+                    }
+                };
+
                 const handleWPSSO = async (domain) => {
 
                     try {
@@ -15934,7 +15946,7 @@ if ($host ~* ^www\\.(.*)$) {
                     showDomainChangePlanModal, selectedDomainForPlan, targetDomainPlanId, changingDomainPlan, selectedDomainPlanPreview, openChangeDomainPlanModal, confirmChangeDomainPlan,
                     domainSearchQuery, domainCategoryFilter, filteredDomains,
                     showComingSoon, comingSoonFeature, showComingSoonModal,
-                    handleWPSSO, installSSL, showSslModal, selectedSslDomain, sslTab, sslVerifyMethod, sslForm, sslPrivateKey, sslCertificate, sslInfo, installingSSL, sslOptionsForm, savingSslOptions, saveSslOptions, openSslModal, handleInstallLetsEncrypt, handleInstallZeroSSL, handleSaveManualSSL, handleRenewSSL, handleDisableSSL, handleWPClone, handleWPSecure, openFileManager,
+                    openDomainPreview, handleWPSSO, installSSL, showSslModal, selectedSslDomain, sslTab, sslVerifyMethod, sslForm, sslPrivateKey, sslCertificate, sslInfo, installingSSL, sslOptionsForm, savingSslOptions, saveSslOptions, openSslModal, handleInstallLetsEncrypt, handleInstallZeroSSL, handleSaveManualSSL, handleRenewSSL, handleDisableSSL, handleWPClone, handleWPSecure, openFileManager,
                     fetchSystemStatus, restartPanel, refreshLucideIcons,
                     filesList, fileCurrentPath, fileAbsolutePath, fileTargetUser, loadingFiles, uploadingFiles, isDraggingFiles, pathParts,
                     selectedFileNames, isAllFilesSelected, toggleSelectAllFiles,

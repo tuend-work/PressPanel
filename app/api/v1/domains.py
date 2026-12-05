@@ -6516,5 +6516,29 @@ async def delete_domain_alias(domain_id: int, alias: str = Query(...), current_u
         await db.close()
 
 
+@router.post("/{domain_id}/preview-token")
+async def generate_domain_preview_token(domain_id: int, current_user: dict = Depends(get_current_user)):
+    """Tạo URL Preview tạm thời (reverse proxy qua PressPanel) khi tên miền chưa trỏ DNS về server."""
+    from app.api.v1.preview import create_preview_token
+
+    db = await get_db_connection()
+    try:
+        cur = await db.execute("SELECT id, user_id, reseller_id, domain_name FROM domains WHERE id = ? LIMIT 1", (domain_id,))
+        row = await cur.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Không tìm thấy website!")
+        domain = dict(row)
+        if not _can_manage_domain_aliases(current_user, domain):
+            raise HTTPException(status_code=403, detail="Bạn không có quyền preview website này!")
+        pt = create_preview_token(int(domain["id"]), int(current_user["id"]))
+        return {
+            "status": "ok",
+            "preview_url": f"/_preview/{domain['id']}/?pt={pt}",
+            "domain_name": domain["domain_name"],
+        }
+    finally:
+        await db.close()
+
+
 
 

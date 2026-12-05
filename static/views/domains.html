@@ -306,6 +306,11 @@
                                         <!-- Operate (Unified Blue / Red White-Text Style) -->
                                         <td class="py-2.5 px-3 text-right whitespace-nowrap w-48">
                                             <div class="inline-flex items-center justify-end gap-1.5">
+                                                <button type="button" @click="openDomainPreview(d)"
+                                                    class="ui-btn ui-btn-primary ui-btn-xs"
+                                                    title="Xem trước website ngay cả khi tên miền chưa trỏ DNS về Hosting">
+                                                    <span>Preview</span>
+                                                </button>
                                                 <button type="button" v-if="currentUser.role === 'admin'" @click="openDomainVhostModal(d)"
                                                     class="ui-btn ui-btn-primary ui-btn-xs"
                                                     title="Cấu hình Webserver VirtualHost (Nginx / OpenLiteSpeed)">
@@ -359,6 +364,10 @@
                                                 <button @click="openRenameDomainModal(domains[0])" title="Đổi tên miền (Rename Domain)" class="text-indigo-400 hover:text-indigo-300 text-[11px] flex items-center gap-1 font-semibold transition">
                                                     <i data-lucide="refresh-cw" class="w-3 h-3"></i>
                                                     <span>Đổi Domain</span>
+                                                </button>
+                                                <button @click="domains[0] && openDomainPreview(domains[0])" title="Xem trước website khi chưa trỏ DNS" class="text-emerald-400 hover:text-emerald-300 text-[11px] flex items-center gap-1 font-semibold transition">
+                                                    <i data-lucide="eye" class="w-3 h-3"></i>
+                                                    <span>Preview</span>
                                                 </button>
                                                 <a :href="'http://' + (domains[0]?.domain_name || '')" target="_blank" class="text-blue-500 hover:underline text-[11px] flex items-center gap-1">
                                                     <span>Mở</span>
