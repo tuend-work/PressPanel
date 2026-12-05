@@ -506,7 +506,7 @@ case "$ACTION" in
         fi
 
         # Phân quyền an toàn: Thư mục thuộc sở hữu của Linux Web User và Group của Hosting User
-        local target_grp="$USERNAME"
+        target_grp="$USERNAME"
         if [ -n "$HOSTING_USER" ] && [ "$HOSTING_USER" != "$USERNAME" ]; then
             target_grp="$HOSTING_USER"
         fi
