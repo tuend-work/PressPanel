@@ -4316,7 +4316,7 @@ async def toggle_domain_ssh(
     """Bật / Tắt quyền SSH cho từng website"""
     db = await get_db_connection()
     cursor = await db.execute("""
-        SELECT d.id, d.domain_name, d.user_id, u.parent_id
+        SELECT d.id, d.domain_name, d.linux_user, d.app_user_id, d.user_id, u.parent_id
         FROM domains d
         JOIN users u ON d.user_id = u.id
         WHERE d.id = ?
@@ -4333,11 +4333,14 @@ async def toggle_domain_ssh(
             raise HTTPException(status_code=403, detail="Bạn không có quyền quản trị website này")
 
     val = 1 if req.allow_ssh else 0
-    await db.execute("UPDATE domains SET allow_ssh = ? WHERE id = ?", (val, domain_id))
+    isolated_u = (domain["linux_user"] or "").strip() or domain_to_linux_user(domain["domain_name"])
+    await db.execute("UPDATE domains SET allow_ssh = ?, linux_user = ? WHERE id = ?", (val, isolated_u, domain_id))
+    await db.execute(
+        "UPDATE users SET allow_ssh = ? WHERE role = 'application' AND (web_domain_id = ? OR id = ? OR linux_user = ?)",
+        (val, domain_id, domain["app_user_id"] or -1, isolated_u),
+    )
     await db.commit()
     await db.close()
-
-    isolated_u = domain_to_linux_user(domain["domain_name"])
     ssh_action = "enable" if req.allow_ssh else "disable"
     try:
         gk_res = await run_gatekeeper("vhost", "toggle-ssh", isolated_u, ssh_action)
@@ -4372,7 +4375,7 @@ async def update_domain_status(
     
     db = await get_db_connection()
     cursor = await db.execute("""
-        SELECT d.id, d.domain_name, d.webserver, d.user_id, u.parent_id
+        SELECT d.id, d.domain_name, d.linux_user, d.app_user_id, d.webserver, d.user_id, u.parent_id
         FROM domains d
         JOIN users u ON d.user_id = u.id
         WHERE d.id = ?
@@ -4388,12 +4391,14 @@ async def update_domain_status(
             await db.close()
             raise HTTPException(status_code=403, detail="Bạn không có quyền thay đổi trạng thái website này")
     
-    await db.execute("UPDATE domains SET status = ? WHERE id = ?", (req.status, domain_id))
+    isolated_u = (domain["linux_user"] or "").strip() or domain_to_linux_user(domain["domain_name"])
+    await db.execute("UPDATE domains SET status = ?, linux_user = ? WHERE id = ?", (req.status, isolated_u, domain_id))
+    await db.execute(
+        "UPDATE users SET status = ? WHERE role = 'application' AND (web_domain_id = ? OR id = ? OR linux_user = ?)",
+        (req.status, domain_id, domain["app_user_id"] or -1, isolated_u),
+    )
     await db.commit()
     await db.close()
-    
-    # Thực hiện suspend / unsuspend Webserver VirtualHost & Linux isolated user
-    isolated_u = domain_to_linux_user(domain["domain_name"])
     ws = domain["webserver"] or "ols"
     action = "suspend" if req.status == "suspended" else "unsuspend"
 

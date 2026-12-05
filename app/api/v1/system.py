@@ -637,13 +637,13 @@ async def system_status(current_user: dict = Depends(get_current_user)):
                         user_doc_roots.append(d_row["document_root"])
             elif role in ("user", "reseller"):
                 c_doms = await db_conn.execute(
-                    "SELECT domain_name, document_root FROM domains WHERE user_id = ? OR reseller_id = ?",
+                    "SELECT domain_name, linux_user, document_root FROM domains WHERE user_id = ? OR reseller_id = ?",
                     (user_id, user_id)
                 )
                 d_rows = await c_doms.fetchall()
+                from app.api.v1.domains import domain_to_linux_user
                 for dr in d_rows:
-                    clean_d = re.sub(r"^(https?://)?(www\.)?", "", (dr["domain_name"] or "").strip().lower()).rstrip("/")
-                    clean_u = re.sub(r"[^a-z0-9]", "", clean_d)[:30]
+                    clean_u = (dr["linux_user"] if "linux_user" in dr.keys() and dr["linux_user"] else None) or domain_to_linux_user(dr["domain_name"])
                     if clean_u:
                         target_users.add(clean_u)
                     if dr["document_root"]:
