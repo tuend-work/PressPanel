@@ -584,6 +584,331 @@ def _extract_php_version_from_bin(bpath: str, expected_major_minor: str = "") ->
         pass
     return ""
 
+
+def _run_version_cmd(cmd: List[str], timeout: int = 2) -> str:
+    """Chạy lệnh lấy output phiên bản an toàn, gộp stdout và stderr."""
+    try:
+        rv = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=timeout)
+        return ((rv.stdout or "") + "\n" + (rv.stderr or "")).strip()
+    except Exception:
+        return ""
+
+
+def _detect_pkg_version_and_repo(pkg_names: List[str]) -> tuple[str, str]:
+    """Lấy phiên bản và tên repo/vendor từ dpkg-query hoặc rpm nếu có."""
+    if os.name == "nt":
+        return "", ""
+    if shutil.which("dpkg-query"):
+        for pkg in pkg_names:
+            out = _run_version_cmd(["dpkg-query", "-W", "-f=${Status}\t${Version}\t${Maintainer}\n", pkg])
+            if "install ok installed" in out:
+                parts = out.splitlines()[0].split("\t")
+                raw_ver = parts[1].strip() if len(parts) > 1 else ""
+                maint = parts[2].strip() if len(parts) > 2 else ""
+                clean_ver = re.sub(r"^\d+:", "", raw_ver).split("-")[0].split("+")[0].strip()
+                m_v = re.search(r"(\d+\.\d+(?:\.\d+)?)", clean_ver)
+                ver = m_v.group(1) if m_v else clean_ver
+                repo = "Ubuntu/Debian Repo"
+                low_m = maint.lower()
+                if "mariadb" in low_m:
+                    repo = "MariaDB Official"
+                elif "mysql" in low_m or "oracle" in low_m:
+                    repo = "MySQL Official"
+                elif "nginx" in low_m or "f5" in low_m:
+                    repo = "nginx.org Official"
+                elif "litespeed" in low_m:
+                    repo = "LiteSpeed Official"
+                elif "caddy" in low_m:
+                    repo = "Caddy Official"
+                elif "valkey" in low_m:
+                    repo = "Valkey Official"
+                elif "postgresql" in low_m or "pgdg" in low_m:
+                    repo = "PostgreSQL PGDG"
+                elif "mongodb" in low_m:
+                    repo = "MongoDB Official"
+                return ver, repo
+    if shutil.which("rpm"):
+        for pkg in pkg_names:
+            out = _run_version_cmd(["rpm", "-q", "--qf", "%{VERSION}\t%{VENDOR}", pkg])
+            if out and "not installed" not in out.lower():
+                parts = out.split("\t")
+                ver = parts[0].strip()
+                vendor = parts[1].strip() if len(parts) > 1 else ""
+                repo = f"{vendor} Repo" if vendor else "System Repo"
+                return ver, repo
+    return "", ""
+
+
+def _detect_non_php_version(app: Dict[str, Any], installed: bool) -> tuple[str, str, str]:
+    """Dò chính xác (detailed_version, exact_version, repo_name) cho mọi app không phải PHP."""
+    app_id = app["id"]
+    app_name = app["name"]
+    if not installed:
+        return app_name, "", "Official"
+
+    if os.name == "nt":
+        dev_defaults = {
+            "ols": ("1.9.5", "OpenLiteSpeed 1.9.5 (LiteSpeed Official)", "LiteSpeed Official"),
+            "nginx": ("1.30.0", "Nginx 1.30.0 (nginx.org Official)", "nginx.org Official"),
+            "apache": ("2.4.58", "Apache 2.4.58 (System Repo)", "System Repo"),
+            "caddy": ("2.8.4", "Caddy 2.8.4 (Caddy Official)", "Caddy Official"),
+            "mysql": ("11.4.14", "MariaDB 11.4.14 (MariaDB Official)", "MariaDB Official"),
+            "redis": ("8.0.1", "Valkey 8.0.1 (Valkey Official)", "Valkey Official"),
+            "pgsql": ("16.4", "PostgreSQL 16.4 (PostgreSQL PGDG)", "PostgreSQL PGDG"),
+            "mongodb": ("7.0.12", "MongoDB 7.0.12 (MongoDB Official)", "MongoDB Official"),
+            "sqlserver": ("16.0", "MS SQL Server 16.0 (Microsoft Repo)", "Microsoft Repo"),
+            "phpmyadmin": ("5.2.1", "phpMyAdmin 5.2.1 (Official)", "Official"),
+            "certbot": ("2.9.0", "Certbot 2.9.0 (System Repo)", "System Repo"),
+            "fail2ban": ("1.0.2", "Fail2ban 1.0.2 (System Repo)", "System Repo"),
+            "pure-ftpd": ("1.0.50", "Pure-FTPd 1.0.50 (System Repo)", "System Repo"),
+            "rclone": ("1.68.2", "Rclone 1.68.2 (Official)", "Official"),
+        }
+        if app_id in dev_defaults:
+            ev, dv, rn = dev_defaults[app_id]
+            return dv, ev, rn
+        dv_def = str(app.get("default_version") or "").strip()
+        return (f"{app_name} {dv_def}".strip(), dv_def, "Official")
+
+    exact_ver = ""
+    display_prefix = app_name
+    repo_name = "System Repo"
+
+    if app_id == "nginx":
+        display_prefix = "Nginx"
+        for b in ["/usr/sbin/nginx", "/usr/local/openresty/nginx/sbin/nginx", "/usr/bin/nginx"]:
+            if os.path.isfile(b) and os.access(b, os.X_OK):
+                out_v = _run_version_cmd([b, "-v"])
+                if "openresty/" in out_v:
+                    exact_ver = out_v.split("openresty/")[1].split()[0].strip()
+                    display_prefix = "OpenResty"
+                    repo_name = "OpenResty Official"
+                    break
+                m_ngx = re.search(r"nginx/(\d+\.\d+(?:\.\d+)?)", out_v, re.I)
+                if m_ngx:
+                    exact_ver = m_ngx.group(1)
+                    _, pkg_repo = _detect_pkg_version_and_repo(["nginx"])
+                    repo_name = pkg_repo or "nginx.org Official"
+                    break
+    elif app_id == "ols":
+        display_prefix = "OpenLiteSpeed"
+        repo_name = "LiteSpeed Official"
+        for b in ["/usr/local/lsws/bin/openlitespeed", "/usr/local/lsws/bin/lshttpd"]:
+            if os.path.isfile(b) and os.access(b, os.X_OK):
+                out_o = _run_version_cmd([b, "-v"])
+                m_o = re.search(r"(?:Open)?LiteSpeed/(\d+\.\d+(?:\.\d+)?)", out_o, re.I)
+                if m_o:
+                    exact_ver = m_o.group(1)
+                    break
+    elif app_id == "apache":
+        display_prefix = "Apache"
+        for b in ["/usr/sbin/apache2", "/usr/sbin/httpd"]:
+            if os.path.isfile(b) and os.access(b, os.X_OK):
+                out_a = _run_version_cmd([b, "-v"])
+                m_a = re.search(r"Apache/(\d+\.\d+(?:\.\d+)?)", out_a, re.I)
+                if m_a:
+                    exact_ver = m_a.group(1)
+                    break
+        _, pkg_repo = _detect_pkg_version_and_repo(["apache2", "httpd"])
+        if pkg_repo:
+            repo_name = pkg_repo
+    elif app_id == "caddy":
+        display_prefix = "Caddy"
+        for b in ["/usr/bin/caddy", "/usr/local/bin/caddy", "/bin/caddy"]:
+            if os.path.isfile(b) and os.access(b, os.X_OK):
+                out_c = _run_version_cmd([b, "version"])
+                m_c = re.search(r"v?(\d+\.\d+(?:\.\d+)?)", out_c)
+                if m_c:
+                    exact_ver = m_c.group(1)
+                    break
+        repo_name = "Caddy Official"
+    elif app_id == "mysql":
+        display_prefix = "MariaDB / MySQL"
+        for b in ["/usr/bin/mariadb", "/usr/sbin/mariadbd", "/usr/sbin/mysqld", "/usr/bin/mysql"]:
+            if os.path.isfile(b) and os.access(b, os.X_OK):
+                out_db = _run_version_cmd([b, "-V"])
+                m_maria = re.search(r"(\d+\.\d+(?:\.\d+)?)-MariaDB\b", out_db, re.I)
+                if not m_maria:
+                    m_maria = re.search(r"\bMariaDB\b[^\d]*(\d+\.\d+(?:\.\d+)?)", out_db, re.I)
+                if m_maria:
+                    exact_ver = m_maria.group(1)
+                    display_prefix = "MariaDB"
+                    repo_name = "MariaDB Official" if "mariadb.org" in out_db.lower() else "System Repo"
+                    break
+                m_sql = re.search(r"\b(?:Ver|Distrib)\s+(\d+\.\d+(?:\.\d+)?)", out_db, re.I)
+                if m_sql:
+                    exact_ver = m_sql.group(1)
+                    display_prefix = "Percona MySQL" if "percona" in out_db.lower() else "MySQL"
+                    repo_name = "Percona Official" if "percona" in out_db.lower() else "MySQL Official"
+                    break
+        if not exact_ver:
+            pkg_ver, pkg_repo = _detect_pkg_version_and_repo(["mariadb-server", "MariaDB-server", "mysql-server", "percona-server-server"])
+            if pkg_ver:
+                exact_ver = pkg_ver
+            if pkg_repo:
+                repo_name = pkg_repo
+    elif app_id == "redis":
+        display_prefix = "Redis / Valkey"
+        for b in ["/usr/bin/valkey-server", "/usr/local/bin/valkey-server", "/usr/bin/redis-server", "/usr/local/bin/redis-server"]:
+            if os.path.isfile(b) and os.access(b, os.X_OK):
+                out_c = _run_version_cmd([b, "--version"])
+                m_vk = re.search(r"\bValkey(?:-server)?\s+v=?(\d+\.\d+(?:\.\d+)?)", out_c, re.I)
+                if m_vk:
+                    exact_ver = m_vk.group(1)
+                    display_prefix = "Valkey"
+                    repo_name = "Valkey Official"
+                    break
+                m_rd = re.search(r"\bRedis(?:-server)?\s+v=?(\d+\.\d+(?:\.\d+)?)", out_c, re.I)
+                if m_rd:
+                    exact_ver = m_rd.group(1)
+                    display_prefix = "Redis"
+                    repo_name = "Redis / System Repo"
+                    break
+    elif app_id == "pgsql":
+        display_prefix = "PostgreSQL"
+        for b in ["/usr/bin/postgres", "/usr/bin/psql", "/usr/lib/postgresql/16/bin/postgres"]:
+            if os.path.isfile(b) and os.access(b, os.X_OK):
+                out_pg = _run_version_cmd([b, "--version"])
+                m_pg = re.search(r"(\d+\.\d+(?:\.\d+)?)", out_pg)
+                if m_pg:
+                    exact_ver = m_pg.group(1)
+                    break
+        _, pkg_repo = _detect_pkg_version_and_repo(["postgresql", "postgresql-16", "postgresql-15"])
+        if pkg_repo:
+            repo_name = pkg_repo
+    elif app_id == "mongodb":
+        display_prefix = "MongoDB"
+        repo_name = "MongoDB Official"
+        if shutil.which("mongod"):
+            out_mg = _run_version_cmd(["mongod", "--version"])
+            m_mg = re.search(r"db version\s+v?(\d+\.\d+(?:\.\d+)?)", out_mg, re.I)
+            if m_mg:
+                exact_ver = m_mg.group(1)
+    elif app_id == "sqlserver":
+        display_prefix = "MS SQL Server"
+        repo_name = "Microsoft Repo"
+        pkg_ver, _ = _detect_pkg_version_and_repo(["mssql-server"])
+        if pkg_ver:
+            exact_ver = pkg_ver
+    elif app_id == "phpmyadmin":
+        display_prefix = "phpMyAdmin"
+        repo_name = "phpMyAdmin Official"
+        for pma_f in [
+            "/home/pma/public_html/composer.json",
+            "/home/pma/public_html/package.json",
+            f"{PRESSPANEL_BASE}/apps/phpmyadmin/composer.json",
+            "/usr/share/phpmyadmin/composer.json",
+        ]:
+            if os.path.isfile(pma_f):
+                try:
+                    with open(pma_f, "r", encoding="utf-8", errors="ignore") as pf:
+                        m_p = re.search(r'"version"\s*:\s*"([^"]+)"', pf.read())
+                        if m_p:
+                            exact_ver = m_p.group(1).strip()
+                            break
+                except Exception:
+                    pass
+        if not exact_ver:
+            for ver_php in ["/home/pma/public_html/libraries/classes/Version.php", "/usr/share/phpmyadmin/libraries/classes/Version.php"]:
+                if os.path.isfile(ver_php):
+                    try:
+                        with open(ver_php, "r", encoding="utf-8", errors="ignore") as vf:
+                            m_vp = re.search(r"VERSION\s*=\s*'([^']+)'", vf.read())
+                            if m_vp:
+                                exact_ver = m_vp.group(1).strip()
+                                break
+                    except Exception:
+                        pass
+        if not exact_ver:
+            pkg_ver, pkg_repo = _detect_pkg_version_and_repo(["phpmyadmin"])
+            if pkg_ver:
+                exact_ver = pkg_ver
+            if pkg_repo:
+                repo_name = pkg_repo
+    elif app_id == "pure-ftpd":
+        display_prefix = "Pure-FTPd"
+        for b in ["/usr/sbin/pure-ftpd", "/usr/bin/pure-ftpd"]:
+            if os.path.isfile(b) and os.access(b, os.X_OK):
+                out_f = _run_version_cmd([b, "-h"])
+                m_f = re.search(r"pure-ftpd\s+v?(\d+\.\d+(?:\.\d+)?)", out_f, re.I)
+                if m_f:
+                    exact_ver = m_f.group(1)
+                    break
+        if not exact_ver:
+            pkg_ver, pkg_repo = _detect_pkg_version_and_repo(["pure-ftpd", "pure-ftpd-mysql"])
+            exact_ver = pkg_ver or exact_ver
+            repo_name = pkg_repo or repo_name
+    elif app_id == "certbot":
+        display_prefix = "Certbot"
+        for b in ["/usr/bin/certbot", "/snap/bin/certbot"]:
+            if os.path.isfile(b) and os.access(b, os.X_OK):
+                out_cb = _run_version_cmd([b, "--version"])
+                m_cb = re.search(r"certbot\s+(\d+\.\d+(?:\.\d+)?)", out_cb, re.I)
+                if m_cb:
+                    exact_ver = m_cb.group(1)
+                    break
+        _, pkg_repo = _detect_pkg_version_and_repo(["certbot"])
+        if pkg_repo:
+            repo_name = pkg_repo
+    elif app_id == "fail2ban":
+        display_prefix = "Fail2ban"
+        for cmd_f2b in (["fail2ban-server", "--version"], ["fail2ban-client", "version"]):
+            if shutil.which(cmd_f2b[0]):
+                out_fb = _run_version_cmd(cmd_f2b)
+                m_fb = re.search(r"(\d+\.\d+(?:\.\d+)?)", out_fb)
+                if m_fb:
+                    exact_ver = m_fb.group(1)
+                    break
+        if not exact_ver:
+            pkg_ver, pkg_repo = _detect_pkg_version_and_repo(["fail2ban"])
+            exact_ver = pkg_ver or exact_ver
+            repo_name = pkg_repo or repo_name
+    elif app_id == "rclone":
+        display_prefix = "Rclone"
+        repo_name = "Rclone Official"
+        if shutil.which("rclone"):
+            out_rc = _run_version_cmd(["rclone", "version"])
+            m_rc = re.search(r"rclone\s+v?(\d+\.\d+(?:\.\d+)?)", out_rc, re.I)
+            if m_rc:
+                exact_ver = m_rc.group(1)
+    elif app_id == "wp-cli":
+        display_prefix = "WP-CLI"
+        repo_name = "WP-CLI Official"
+        for b in ["/usr/local/bin/wp", "/usr/bin/wp"]:
+            if os.path.isfile(b) and os.access(b, os.X_OK):
+                out_wp = _run_version_cmd([b, "--info", "--allow-root"])
+                m_wp = re.search(r"WP-CLI version:\s*(\d+\.\d+(?:\.\d+)?)", out_wp, re.I)
+                if m_wp:
+                    exact_ver = m_wp.group(1)
+                    break
+    elif app_id == "log-analyzer":
+        display_prefix = "GoAccess"
+        for b in ["/usr/bin/goaccess", "/usr/local/bin/goaccess"]:
+            if os.path.isfile(b) and os.access(b, os.X_OK):
+                out_g = _run_version_cmd([b, "--version"])
+                m_g = re.search(r"GoAccess\s*-?\s*(\d+\.\d+(?:\.\d+)?)", out_g, re.I)
+                if m_g:
+                    exact_ver = m_g.group(1)
+                    break
+    elif app_id == "nvm":
+        display_prefix = "Node.js"
+        repo_name = "NVM Official"
+        for b in ["/usr/bin/node", "/usr/local/bin/node"]:
+            if os.path.isfile(b) and os.access(b, os.X_OK):
+                out_n = _run_version_cmd([b, "-v"])
+                m_n = re.search(r"v?(\d+\.\d+(?:\.\d+)?)", out_n)
+                if m_n:
+                    exact_ver = m_n.group(1)
+                    break
+    else:
+        pkg_ver, pkg_repo = _detect_pkg_version_and_repo(APP_PACKAGE_CANDIDATES.get(app_id, [app_id]))
+        exact_ver = pkg_ver or str(app.get("default_version") or "").strip()
+        if pkg_repo:
+            repo_name = pkg_repo
+
+    if exact_ver:
+        return f"{display_prefix} {exact_ver} ({repo_name})", exact_ver, repo_name
+    return f"{display_prefix}", "", repo_name
+
 def check_app_status(app: Dict[str, Any], primary_ws: Optional[str] = None) -> Dict[str, Any]:
     """Kiểm tra thực tế nhị phân và service trên Linux với cơ chế nhận diện thông minh theo Webserver đang hoạt động"""
     installed = False
@@ -820,6 +1145,7 @@ def check_app_status(app: Dict[str, Any], primary_ws: Optional[str] = None) -> D
         location_path = loc_map.get(app["id"], f"/etc/{app['id']}")
 
     detailed_version = ""
+    exact_version = app.get("exact_version", "")
     repo_name = "Official"
     if is_php:
         clean_num = app["id"].replace("php", "")
@@ -845,196 +1171,17 @@ def check_app_status(app: Dict[str, Any], primary_ws: Optional[str] = None) -> D
             "8.1": "8.1.31", "8.0": "8.0.30", "7.4": "7.4.33", "7.3": "7.3.33",
             "7.2": "7.2.34", "7.1": "7.1.33", "7.0": "7.0.33", "5.6": "5.6.40"
         }
-        sem_ver = app.get("exact_version") or sem_map.get(ver, f"{ver}.0")
+        sem_ver = exact_version or sem_map.get(ver, f"{ver}.0")
+        exact_version = sem_ver if installed else ""
         detailed_version = f"PHP {sem_ver} ({repo_name})" if installed else f"PHP-{ver}"
-    elif app["id"] == "nginx":
-        if installed:
-            exact_v = ""
-            if os.name != "nt":
-                for b in ["/usr/sbin/nginx", "/usr/local/openresty/nginx/sbin/nginx", "/usr/bin/nginx"]:
-                    if os.path.exists(b) and os.access(b, os.X_OK):
-                        try:
-                            r_v = subprocess.run([b, "-v"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=2)
-                            out_v = r_v.stderr or r_v.stdout
-                            if "openresty/" in out_v:
-                                v_part = out_v.split("openresty/")[1].split()[0]
-                                exact_v = f"Nginx openresty-{v_part}"
-                                repo_name = "OpenResty Official"
-                                break
-                            elif "nginx/" in out_v:
-                                v_part = out_v.split("nginx/")[1].split()[0]
-                                exact_v = f"Nginx {v_part}"
-                                try:
-                                    r_rpm = subprocess.run(["rpm", "-q", "--qf", "%{VENDOR}", "nginx"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=2)
-                                    v_vendor = (r_rpm.stdout or "").strip()
-                                    if "nginx" in v_vendor.lower() or "f5" in v_vendor.lower():
-                                        repo_name = "nginx.org Official"
-                                    elif v_vendor:
-                                        repo_name = f"{v_vendor} Repo"
-                                    else:
-                                        repo_name = "nginx.org Official"
-                                except Exception:
-                                    repo_name = "nginx.org Official"
-                                break
-                        except Exception:
-                            pass
-            detailed_version = exact_v or "Nginx"
-        else:
-            detailed_version = "Nginx"
-    elif app["id"] == "mysql":
-        detailed_version = "MySQL / MariaDB"
-        if installed:
-            if os.name == "nt":
-                detailed_version = "MariaDB 11.4.x"
-            else:
-                detected_db = ""
-                for b in ["/usr/bin/mariadb", "/usr/sbin/mariadbd", "/usr/sbin/mysqld", "/usr/bin/mysql"]:
-                    if os.path.isfile(b) and os.access(b, os.X_OK):
-                        try:
-                            rv = subprocess.run([b, "-V"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=2)
-                            out_db = ((rv.stdout or "") + " " + (rv.stderr or "")).strip()
-                            m_maria = re.search(r"MariaDB[^\d]*(\d+\.\d+(?:\.\d+)?)", out_db, re.I)
-                            if m_maria:
-                                detected_db = f"MariaDB {m_maria.group(1)}"
-                                break
-                            m_ver = re.search(r"Ver\s+(\d+\.\d+(?:\.\d+)?)-MariaDB", out_db, re.I)
-                            if m_ver:
-                                detected_db = f"MariaDB {m_ver.group(1)}"
-                                break
-                            m_sql = re.search(r"(?:Ver|Server version:?)\s*(\d+\.\d+(?:\.\d+)?)", out_db, re.I)
-                            if m_sql:
-                                detected_db = f"MySQL {m_sql.group(1)}"
-                                break
-                        except Exception:
-                            pass
-                detailed_version = detected_db or "MariaDB / MySQL"
-    elif app["id"] == "redis":
-        detailed_version = "Redis / Valkey"
-        if installed:
-            if os.name == "nt":
-                detailed_version = "Valkey 8.0.x"
-            else:
-                detected_cache = ""
-                for b in ["/usr/bin/valkey-server", "/usr/local/bin/valkey-server", "/usr/bin/redis-server", "/usr/local/bin/redis-server"]:
-                    if os.path.isfile(b) and os.access(b, os.X_OK):
-                        try:
-                            rv = subprocess.run([b, "--version"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=2)
-                            out_c = ((rv.stdout or "") + " " + (rv.stderr or "")).strip()
-                            m_vk = re.search(r"Valkey(?:-server)?\s+v=?(\d+\.\d+(?:\.\d+)?)", out_c, re.I)
-                            if m_vk:
-                                detected_cache = f"Valkey {m_vk.group(1)}"
-                                break
-                            m_rd = re.search(r"Redis(?:-server)?\s+v=?(\d+\.\d+(?:\.\d+)?)", out_c, re.I)
-                            if m_rd:
-                                detected_cache = f"Redis {m_rd.group(1)}"
-                                break
-                        except Exception:
-                            pass
-                detailed_version = detected_cache or "Valkey / Redis"
-    elif app["id"] == "pure-ftpd":
-        detailed_version = "Pure-FTPd"
-        if installed and os.name != "nt":
-            for b in ["/usr/sbin/pure-ftpd", "/usr/bin/pure-ftpd"]:
-                if os.path.isfile(b) and os.access(b, os.X_OK):
-                    try:
-                        rv = subprocess.run([b, "-h"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=2)
-                        m_f = re.search(r"pure-ftpd\s+v?(\d+\.\d+(?:\.\d+)?)", (rv.stdout or "") + " " + (rv.stderr or ""), re.I)
-                        if m_f:
-                            detailed_version = f"Pure-FTPd {m_f.group(1)}"
-                            break
-                    except Exception:
-                        pass
-    elif app["id"] == "log-analyzer":
-        detailed_version = "GoAccess"
-        if installed and os.name != "nt":
-            for b in ["/usr/bin/goaccess", "/usr/local/bin/goaccess"]:
-                if os.path.isfile(b) and os.access(b, os.X_OK):
-                    try:
-                        rv = subprocess.run([b, "--version"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=2)
-                        m_g = re.search(r"GoAccess\s*-?\s*(\d+\.\d+(?:\.\d+)?)", rv.stdout or "", re.I)
-                        if m_g:
-                            detailed_version = f"GoAccess {m_g.group(1)}"
-                            break
-                    except Exception:
-                        pass
-    elif app["id"] == "nvm":
-        detailed_version = "Node.js (nvm)"
-        if installed and os.name != "nt":
-            for b in ["/usr/bin/node", "/usr/local/bin/node"]:
-                if os.path.isfile(b) and os.access(b, os.X_OK):
-                    try:
-                        rv = subprocess.run([b, "-v"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=2)
-                        v_node = (rv.stdout or "").strip()
-                        if v_node:
-                            detailed_version = f"Node.js {v_node}"
-                            break
-                    except Exception:
-                        pass
-    elif app["id"] == "ols":
-        detailed_version = "OpenLiteSpeed"
-        if installed and os.name != "nt":
-            for b in ["/usr/local/lsws/bin/openlitespeed", "/usr/local/lsws/bin/lshttpd"]:
-                if os.path.isfile(b) and os.access(b, os.X_OK):
-                    try:
-                        rv = subprocess.run([b, "-v"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=2)
-                        m_o = re.search(r"OpenLiteSpeed/?(\d+\.\d+(?:\.\d+)?)", (rv.stdout or "") + " " + (rv.stderr or ""), re.I)
-                        if m_o:
-                            detailed_version = f"OpenLiteSpeed {m_o.group(1)}"
-                            break
-                    except Exception:
-                        pass
-    elif app["id"] == "phpmyadmin":
-        detailed_version = "phpMyAdmin"
-        if installed:
-            for pma_f in ["/home/pma/public_html/composer.json", f"{PRESSPANEL_BASE}/apps/phpmyadmin/composer.json", "/usr/share/phpmyadmin/composer.json"]:
-                if os.path.isfile(pma_f):
-                    try:
-                        with open(pma_f, "r", encoding="utf-8", errors="ignore") as pf:
-                            m_p = re.search(r'"version"\s*:\s*"([^"]+)"', pf.read())
-                            if m_p:
-                                detailed_version = f"phpMyAdmin {m_p.group(1)}"
-                                break
-                    except Exception:
-                        pass
-    elif app["id"] == "certbot":
-        detailed_version = "Certbot"
-        if installed and os.name != "nt":
-            for b in ["/usr/bin/certbot", "/snap/bin/certbot"]:
-                if os.path.isfile(b) and os.access(b, os.X_OK):
-                    try:
-                        rv = subprocess.run([b, "--version"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=2)
-                        m_cb = re.search(r"certbot\s+(\d+\.\d+(?:\.\d+)?)", (rv.stdout or "") + " " + (rv.stderr or ""), re.I)
-                        if m_cb:
-                            detailed_version = f"Certbot {m_cb.group(1)}"
-                            break
-                    except Exception:
-                        pass
-    elif app["id"] == "fail2ban":
-        detailed_version = "Fail2ban"
-        if installed and os.name != "nt" and shutil.which("fail2ban-client"):
-            try:
-                rv = subprocess.run(["fail2ban-client", "version"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=2)
-                m_fb = re.search(r"v?(\d+\.\d+(?:\.\d+)?)", rv.stdout or "")
-                if m_fb:
-                    detailed_version = f"Fail2ban {m_fb.group(1)}"
-            except Exception:
-                pass
-    elif app["id"] == "rclone":
-        detailed_version = "Rclone"
-        if installed and os.name != "nt":
-            try:
-                rv = subprocess.run(["rclone", "version"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=2)
-                if rv.returncode == 0 and rv.stdout:
-                    detailed_version = rv.stdout.splitlines()[0].strip()
-            except Exception:
-                pass
     else:
-        detailed_version = app['name']
+        detailed_version, exact_version, repo_name = _detect_non_php_version(app, installed)
 
     return {
         **app,
         "installed": installed,
         "running": running,
+        "exact_version": exact_version,
         "detailed_version": detailed_version,
         "developer": developer,
         "price": price,

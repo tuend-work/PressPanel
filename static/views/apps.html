@@ -85,7 +85,7 @@
                                                 </div>
                                                 <div class="min-w-0 flex-1">
                                                     <div class="font-medium text-slate-100 truncate text-xs flex items-center gap-1.5" :title="app.detailed_version || app.name">
-                                                        <span>{{ truncateText(app.detailed_version || (app.name + ' ' + (app.exact_version ? 'v' + app.exact_version : app.default_version)), 26) }}</span>
+                                                        <span>{{ truncateText(app.detailed_version || (app.name + ' ' + (app.exact_version ? 'v' + app.exact_version : app.default_version)), 36) }}</span>
                                                         <span v-if="app.category === 'webserver' && app.running" class="shrink-0 px-1 py-0.5 rounded text-[9.5px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
                                                             Port 80/443
                                                         </span>
