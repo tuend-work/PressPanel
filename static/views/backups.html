@@ -256,51 +256,49 @@
                                 </div>
                             </div>
 
-                            <div class="ui-table-wrap">
-                                <table class="ui-table min-w-[960px]">
+                            <div class="ui-table-wrap overflow-x-auto">
+                                <table class="ui-table w-full">
                                     <thead>
                                         <tr>
-                                            <th>Destination</th>
-                                            <th>Cấu Hình / Đích Lưu</th>
-                                            <th>Nén</th>
-                                            <th>Dung Lượng &amp; Tốc Độ</th>
-                                            <th class="text-center">Trạng Thái</th>
-                                            <th class="text-right">Thao Tác</th>
+                                            <th class="w-[22%]">Destination</th>
+                                            <th class="w-[27%]">Cấu Hình &amp; Nén</th>
+                                            <th class="w-[24%]">Dung Lượng &amp; Tốc Độ</th>
+                                            <th class="w-[10%] text-center">Trạng Thái</th>
+                                            <th class="w-[17%] text-right">Thao Tác</th>
                                         </tr>
                                     </thead>
                                     <tbody>
                                         <tr v-for="d in backupDestinations" :key="d.id" class="hover:bg-surface transition">
-                                            <td class="py-3 px-4 align-top">
-                                                <div class="flex items-start gap-2.5">
-                                                    <span class="mt-0.5 text-sky-400 shrink-0 inline-flex items-center justify-center w-7 h-7 rounded-[7px] bg-sky-500/10 border border-sky-500/25">
-                                                        <span v-if="d.storage_type === 'local'" class="inline-flex"><i data-lucide="hard-drive" class="w-4 h-4"></i></span>
-                                                        <span v-else-if="['sftp','ssh','ftp','ftps','rsync_ssh'].includes(d.storage_type)" class="inline-flex"><i data-lucide="monitor" class="w-4 h-4"></i></span>
-                                                        <span v-else class="inline-flex"><i data-lucide="cloud" class="w-4 h-4"></i></span>
+                                            <td class="py-2.5 px-3 align-top">
+                                                <div class="flex items-start gap-2 min-w-0">
+                                                    <span class="mt-0.5 text-sky-400 shrink-0 inline-flex items-center justify-center w-6 h-6 rounded-[7px] bg-sky-500/10 border border-sky-500/25">
+                                                        <span v-if="d.storage_type === 'local'" class="inline-flex"><i data-lucide="hard-drive" class="w-3.5 h-3.5"></i></span>
+                                                        <span v-else-if="['sftp','ssh','ftp','ftps','rsync_ssh'].includes(d.storage_type)" class="inline-flex"><i data-lucide="monitor" class="w-3.5 h-3.5"></i></span>
+                                                        <span v-else class="inline-flex"><i data-lucide="cloud" class="w-3.5 h-3.5"></i></span>
                                                     </span>
                                                     <div class="min-w-0 space-y-1">
-                                                        <div class="font-bold text-slate-100 text-[12.5px] truncate max-w-[220px]" :title="d.name">{{ d.name }}</div>
+                                                        <div class="font-bold text-slate-100 text-[12px] truncate" :title="d.name">{{ d.name }}</div>
                                                         <div class="flex flex-wrap items-center gap-1">
-                                                            <span class="px-1.5 py-0.5 rounded-[7px] text-[10px] font-bold uppercase bg-sky-500/15 text-sky-300 border border-sky-500/30">
+                                                            <span class="px-1.5 py-0.5 rounded-[7px] text-[9.5px] font-bold uppercase bg-sky-500/15 text-sky-300 border border-sky-500/30">
                                                                 {{ d.storage_type === 'rsync_ssh' ? 'RSYNC/SSH' : d.storage_type }}
                                                             </span>
                                                             <span v-if="d.is_default" class="px-1.5 py-0.5 rounded-[7px] text-[9.5px] font-bold uppercase bg-blue-500/20 text-blue-300 border border-blue-500/30">Mặc định</span>
                                                             <span v-if="d.is_default && isWebUser" class="px-1.5 py-0.5 rounded-[7px] text-[9.5px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 inline-flex items-center gap-1">
-                                                                <i data-lucide="lock" class="w-3 h-3"></i><span>Cố định</span>
+                                                                <i data-lucide="lock" class="w-2.5 h-2.5"></i><span>Cố định</span>
                                                             </span>
                                                         </div>
                                                     </div>
                                                 </div>
                                             </td>
-                                            <td class="py-3 px-3 align-top text-[11px] text-slate-400 max-w-[280px]">
+                                            <td class="py-2.5 px-2.5 align-top text-[11px] text-slate-400 max-w-0">
                                                 <div v-if="d.storage_type === 'local'" class="truncate font-mono" :title="d.local_path">
                                                     Path: <span class="text-slate-200">{{ d.local_path }}</span>
                                                 </div>
                                                 <template v-else-if="d.storage_type === 'gdrive'">
                                                     <div class="flex flex-wrap items-center gap-1">
-                                                        <span>Auth: <b class="text-slate-200">{{ d.auth_mode === 'presspanel_oauth' ? 'PressPanel 1-Click' : (d.auth_mode === 'rclone' ? 'Rclone Token' : (d.auth_mode === 'service_account' ? 'Service Account' : 'OAuth2')) }}</b></span>
-                                                        <span v-if="d.auth_mode === 'presspanel_oauth'" class="px-1.5 py-0.5 rounded-[7px] text-[9.5px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">1-Click</span>
-                                                        <span v-else-if="d.auth_mode === 'rclone' && d.has_custom_client_id" class="px-1.5 py-0.5 rounded-[7px] text-[9.5px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Client ID riêng</span>
-                                                        <span v-else-if="d.auth_mode === 'rclone'" title="Đang dùng Client ID mặc định của Rclone (có thể bị Google giới hạn 403). Sửa để nhập Client ID riêng." class="px-1.5 py-0.5 rounded-[7px] text-[9.5px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">Shared Client ID</span>
+                                                        <span>Auth: <b class="text-slate-200">{{ d.auth_mode === 'presspanel_oauth' ? '1-Click' : (d.auth_mode === 'rclone' ? 'Rclone' : (d.auth_mode === 'service_account' ? 'SA' : 'OAuth2')) }}</b></span>
+                                                        <span v-if="d.auth_mode === 'rclone' && d.has_custom_client_id" class="px-1 py-0.5 rounded-[7px] text-[9px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Client ID riêng</span>
+                                                        <span v-else-if="d.auth_mode === 'rclone'" title="Đang dùng Client ID mặc định của Rclone (có thể bị Google giới hạn 403). Sửa để nhập Client ID riêng." class="px-1 py-0.5 rounded-[7px] text-[9px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">Shared ID</span>
                                                     </div>
                                                     <div v-if="d.account_email" class="truncate mt-0.5" :title="d.account_email">Email: <b class="text-sky-400">{{ d.account_email }}</b></div>
                                                     <div class="truncate font-mono mt-0.5" :title="d.folder_id || d.base_path || 'Auto'">Folder: <span class="text-slate-300">{{ d.folder_id || d.base_path || 'Auto' }}</span></div>
@@ -314,20 +312,20 @@
                                                     <div v-if="d.host" class="truncate font-mono">Host: <b class="text-slate-200">{{ d.host }}:{{ d.port }}</b> ({{ d.user }})</div>
                                                     <div class="truncate font-mono mt-0.5">Path: <span class="text-slate-300">{{ d.base_path || '/' }}</span></div>
                                                 </template>
+                                                <div class="mt-1">
+                                                    <span v-if="d.compression === 'uncompressed'" class="px-1.5 py-0.5 rounded-[7px] text-[9.5px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Không nén</span>
+                                                    <span v-else-if="d.compression === 'zip'" class="px-1.5 py-0.5 rounded-[7px] text-[9.5px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 font-mono">.ZIP (lv {{ d.compression_level || 6 }})</span>
+                                                    <span v-else-if="d.compression === 'zstd'" class="px-1.5 py-0.5 rounded-[7px] text-[9.5px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 font-mono">.TAR.ZST (lv {{ d.compression_level || 6 }})</span>
+                                                    <span v-else class="px-1.5 py-0.5 rounded-[7px] text-[9.5px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 font-mono">.TAR.GZ (pigz, lv {{ d.compression_level || 6 }})</span>
+                                                </div>
                                             </td>
-                                            <td class="py-3 px-3 align-top whitespace-nowrap">
-                                                <span v-if="d.compression === 'uncompressed'" class="px-1.5 py-0.5 rounded-[7px] text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Không nén</span>
-                                                <span v-else-if="d.compression === 'zip'" class="px-1.5 py-0.5 rounded-[7px] text-[10px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 font-mono">.ZIP (lv {{ d.compression_level || 6 }})</span>
-                                                <span v-else-if="d.compression === 'zstd'" class="px-1.5 py-0.5 rounded-[7px] text-[10px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 font-mono">.TAR.ZST (lv {{ d.compression_level || 6 }})</span>
-                                                <span v-else class="px-1.5 py-0.5 rounded-[7px] text-[10px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 font-mono">.TAR.GZ (pigz, lv {{ d.compression_level || 6 }})</span>
-                                            </td>
-                                            <td class="py-3 px-3 align-top min-w-[220px] space-y-1.5">
-                                                <div class="flex items-center justify-between gap-2 text-[11px]">
+                                            <td class="py-2.5 px-2.5 align-top space-y-1.5">
+                                                <div class="flex items-center justify-between gap-1.5 text-[10.5px]">
                                                     <div class="flex items-center gap-1 min-w-0 truncate">
                                                         <i data-lucide="hard-drive" class="w-3 h-3 text-slate-400 shrink-0"></i>
                                                         <template v-if="d.quota_limit_gb > 0">
-                                                            <span class="font-mono text-slate-200 font-semibold">{{ d.quota_used_gb }} / {{ d.quota_limit_gb }} GB</span>
-                                                            <span class="font-mono text-emerald-300">(Còn {{ d.quota_free_gb }} GB)</span>
+                                                            <span class="font-mono text-slate-200 font-semibold">{{ d.quota_used_gb }}/{{ d.quota_limit_gb }} GB</span>
+                                                            <span class="font-mono text-emerald-300">({{ d.quota_free_gb }}G trống)</span>
                                                         </template>
                                                         <template v-else-if="d.quota_used_gb > 0">
                                                             <span class="font-mono text-slate-200 font-semibold">Đã dùng {{ d.quota_used_gb }} GB</span>
@@ -346,12 +344,12 @@
                                                         :style="{ width: Math.min(100, Math.round((d.quota_used_gb / d.quota_limit_gb) * 100)) + '%' }">
                                                     </div>
                                                 </div>
-                                                <div v-if="d.speed_upload_mbps > 0 || d.speed_download_mbps > 0" class="text-[10.5px] font-mono text-slate-300">
-                                                    <span class="text-emerald-300">↑ {{ d.speed_upload_mbps }} MB/s</span> · <span class="text-sky-300">↓ {{ d.speed_download_mbps }} MB/s</span><span v-if="d.latency_ms > 0" class="text-slate-400"> · {{ d.latency_ms }} ms</span>
+                                                <div v-if="d.speed_upload_mbps > 0 || d.speed_download_mbps > 0" class="text-[10px] font-mono text-slate-300 truncate">
+                                                    <span class="text-emerald-300">↑ {{ d.speed_upload_mbps }}</span> · <span class="text-sky-300">↓ {{ d.speed_download_mbps }} MB/s</span><span v-if="d.latency_ms > 0" class="text-slate-400"> · {{ d.latency_ms }}ms</span>
                                                 </div>
-                                                <div v-if="destTestProgressMap[d.id]" class="pt-1 space-y-1">
-                                                    <div class="flex items-center justify-between gap-2 text-[10.5px]">
-                                                        <div class="flex items-center gap-1.5 min-w-0 text-sky-300">
+                                                <div v-if="destTestProgressMap[d.id]" class="pt-0.5 space-y-1">
+                                                    <div class="flex items-center justify-between gap-2 text-[10px]">
+                                                        <div class="flex items-center gap-1 min-w-0 text-sky-300">
                                                             <i data-lucide="activity" class="w-3 h-3 text-sky-400 animate-pulse shrink-0"></i>
                                                             <span class="truncate">{{ destTestProgressMap[d.id].stage || 'Đang kiểm tra...' }}</span>
                                                         </div>
@@ -364,17 +362,17 @@
                                                     </div>
                                                 </div>
                                             </td>
-                                            <td class="py-3 px-3 align-top text-center whitespace-nowrap">
+                                            <td class="py-2.5 px-2 align-top text-center whitespace-nowrap">
                                                 <span :class="d.status === 'error' ? 'bg-rose-500/15 text-rose-400 border-rose-500/30' : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'"
-                                                    class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10.5px] font-semibold">
+                                                    class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-semibold">
                                                     <span class="w-1.5 h-1.5 rounded-full" :class="d.status === 'error' ? 'bg-rose-400' : 'bg-emerald-400'"></span>
                                                     <span>{{ d.status === 'error' ? 'Lỗi' : 'Sẵn sàng' }}</span>
                                                 </span>
                                             </td>
-                                            <td class="py-3 px-4 align-top text-right whitespace-nowrap">
-                                                <div class="inline-flex items-center justify-end gap-1.5">
+                                            <td class="py-2.5 px-3 align-top text-right">
+                                                <div class="flex flex-wrap items-center justify-end gap-1">
                                                     <button @click="testSavedDestination(d)" :disabled="!!destTestProgressMap[d.id] || testingSavedDestId === d.id" class="ui-btn ui-btn-primary ui-btn-xs disabled:opacity-60">
-                                                        {{ destTestProgressMap[d.id] ? ('Test (' + (destTestProgressMap[d.id].progress || 0) + '%)') : 'Test' }}
+                                                        {{ destTestProgressMap[d.id] ? ('Test ' + (destTestProgressMap[d.id].progress || 0) + '%') : 'Test' }}
                                                     </button>
                                                     <button @click="reindexDestination(d)" class="ui-btn ui-btn-primary ui-btn-xs" title="Quét & nạp bản backup từ Destination vào Accounts">Reindex</button>
                                                     <button @click="openEditDestModal(d)" class="ui-btn ui-btn-primary ui-btn-xs">Sửa</button>
@@ -384,7 +382,7 @@
                                             </td>
                                         </tr>
                                         <tr v-if="backupDestinations.length === 0">
-                                            <td colspan="6" class="py-10 text-center text-slate-500">
+                                            <td colspan="5" class="py-10 text-center text-slate-500">
                                                 <div class="inline-flex items-center justify-center w-10 h-10 rounded-[7px] bg-slate-800/80 text-slate-400 mb-2">
                                                     <i data-lucide="cloud" class="w-5 h-5"></i>
                                                 </div>
