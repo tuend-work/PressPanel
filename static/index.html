@@ -663,6 +663,86 @@
         <div id="modals-container"></div>
     </div>
     <script>
+        (function setupGlobalButtonAutoLoading() {
+            if (window.__ppAutoLoadingInstalled) return;
+            window.__ppAutoLoadingInstalled = true;
+
+            const origFetch = window.fetch.bind(window);
+            let lastBtn = null;
+            let lastAt = 0;
+            const pendingMap = new WeakMap();
+            const disabledByUs = new WeakSet();
+
+            const isIconOnlyBtn = (btn) => {
+                const clone = btn.cloneNode(true);
+                clone.querySelectorAll('.pp-auto-spinner').forEach(el => el.remove());
+                return (clone.textContent || '').trim().length === 0;
+            };
+
+            const startBtnLoading = (btn) => {
+                if (!btn || !btn.isConnected) return;
+                const count = (pendingMap.get(btn) || 0) + 1;
+                pendingMap.set(btn, count);
+                if (count > 1) return;
+
+                btn.classList.add('is-auto-loading');
+                btn.setAttribute('aria-busy', 'true');
+                if (!btn.disabled) {
+                    btn.disabled = true;
+                    disabledByUs.add(btn);
+                }
+
+                const hasExistingSpinner = btn.querySelector('.animate-spin, .pp-auto-spinner');
+                if (!hasExistingSpinner) {
+                    const iconOnly = isIconOnlyBtn(btn);
+                    if (iconOnly) btn.classList.add('is-auto-loading-icon');
+                    const sp = document.createElement('span');
+                    sp.className = 'pp-auto-spinner' + (iconOnly ? '' : ' mr-1.5');
+                    sp.setAttribute('aria-hidden', 'true');
+                    btn.insertBefore(sp, btn.firstChild);
+                }
+            };
+
+            const stopBtnLoading = (btn) => {
+                if (!btn) return;
+                const count = (pendingMap.get(btn) || 1) - 1;
+                if (count > 0) {
+                    pendingMap.set(btn, count);
+                    return;
+                }
+                pendingMap.delete(btn);
+                btn.classList.remove('is-auto-loading', 'is-auto-loading-icon');
+                btn.removeAttribute('aria-busy');
+                btn.querySelectorAll(':scope > .pp-auto-spinner').forEach(el => el.remove());
+                if (disabledByUs.has(btn)) {
+                    btn.disabled = false;
+                    disabledByUs.delete(btn);
+                }
+            };
+
+            document.addEventListener('click', (e) => {
+                const target = e.target && e.target.closest ? e.target.closest('button, [role="button"]') : null;
+                if (!target || target.disabled || target.dataset.noAutoLoading !== undefined) return;
+                lastBtn = target;
+                lastAt = performance.now();
+            }, true);
+
+            window.fetch = function(input, init) {
+                const url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+                const isApiCall = url.includes('/api/');
+                let boundBtn = null;
+                if (isApiCall && lastBtn && lastBtn.isConnected && (performance.now() - lastAt) < 120) {
+                    boundBtn = lastBtn;
+                    startBtnLoading(boundBtn);
+                }
+                const p = origFetch(input, init);
+                if (boundBtn) {
+                    return p.finally(() => stopBtnLoading(boundBtn));
+                }
+                return p;
+            };
+        })();
+
         const { createApp, ref, computed, watch, nextTick, onMounted, onUnmounted, onUpdated } = Vue;
 
         async function initWpcApp() {
