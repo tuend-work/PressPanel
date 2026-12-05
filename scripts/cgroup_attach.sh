@@ -184,6 +184,18 @@ detect_root_majmin() {
 ROOT_MAJMIN=$(detect_root_majmin)
 QUOTA_MOUNT=$(findmnt -n -o TARGET /home 2>/dev/null || echo "/")
 
+# Ghi giá trị vào file cgroup chỉ khi nội dung khác hiện tại để tránh kernel/systemd event thừa
+write_if_changed() {
+    local val="$1"
+    local file="$2"
+    [ -f "$file" ] || return 0
+    local cur=""
+    cur=$(cat "$file" 2>/dev/null || true)
+    if [ "$cur" != "$val" ]; then
+        printf '%s\n' "$val" > "$file" 2>/dev/null || true
+    fi
+}
+
 # Đồng bộ Cgroup cho một Hosting User cụ thể (Hỗ trợ Sub-cgroups phân cấp 2 tầng)
 enforce_hosting_user() {
     local h_user="$1"
@@ -195,55 +207,74 @@ enforce_hosting_user() {
     local iops_lim="${7:-2000}"
     local inode_lim="${8:-250000}"
 
+    # Không can thiệp user root/admin để tránh ảnh hưởng PID 1 / user@0.service
+    if [ "$h_user" = "root" ] || [ "$h_user" = "admin" ]; then
+        return 0
+    fi
+
     local cg_dir="/sys/fs/cgroup/presspanel/reseller_${reseller_id}/user_${h_user}"
     local cg_flat="/sys/fs/cgroup/presspanel/user_${h_user}"
     local cg_wpc_dir="/sys/fs/cgroup/wpc/reseller_${reseller_id}/user_${h_user}"
     local cg_wpc_flat="/sys/fs/cgroup/wpc/user_${h_user}"
 
     # 1. Tạo thư mục Cgroup trần cha của Hosting User & kích hoạt controllers cho cấp reseller
-    mkdir -p "$cg_dir" "$cg_flat" "$cg_wpc_dir" "$cg_wpc_flat" 2>/dev/null || true
-    for c in cpuset cpu memory io pids; do
-        echo "+$c" > "/sys/fs/cgroup/presspanel/reseller_${reseller_id}/cgroup.subtree_control" 2>/dev/null || true
-        echo "+$c" > "/sys/fs/cgroup/wpc/reseller_${reseller_id}/cgroup.subtree_control" 2>/dev/null || true
-    done
+    if [ ! -d "$cg_dir" ] || [ ! -d "$cg_flat" ]; then
+        mkdir -p "$cg_dir" "$cg_flat" "$cg_wpc_dir" "$cg_wpc_flat" 2>/dev/null || true
+        for c in cpuset cpu memory io pids; do
+            echo "+$c" > "/sys/fs/cgroup/presspanel/reseller_${reseller_id}/cgroup.subtree_control" 2>/dev/null || true
+            echo "+$c" > "/sys/fs/cgroup/wpc/reseller_${reseller_id}/cgroup.subtree_control" 2>/dev/null || true
+        done
+    fi
 
-    # 2. Thiết lập trần cha (Hard Ceiling của gói Hosting): CPU, CPUset và RAM
+    # 2. Thiết lập trần cha (Hard Ceiling của gói Hosting) chỉ khi thông số thay đổi
+    local spec_sig="${cpu_pct}:${mem_mb}:${io_mbps}:${iops_lim}:${inode_lim}"
+    local cache_file="/run/pp_cg_sig_${h_user}"
+    local prev_sig=""
+    [ -f "$cache_file" ] && prev_sig=$(cat "$cache_file" 2>/dev/null || true)
+
     local cpu_max="$((cpu_pct * 1000)) 100000"
     local mem_max="$((mem_mb * 1024 * 1024))"
     local io_bps="$((io_mbps * 1024 * 1024))"
     local host_cpuset
     host_cpuset=$(calc_cpuset_cpus "$cpu_pct" "$h_user")
 
-    for d in "$cg_dir" "$cg_flat" "$cg_wpc_dir" "$cg_wpc_flat"; do
-        [ -f "$d/cpuset.cpus" ] && echo "$host_cpuset" > "$d/cpuset.cpus" 2>/dev/null || true
-        [ -f "$d/cpu.max" ] && echo "$cpu_max" > "$d/cpu.max" 2>/dev/null || true
-        [ -f "$d/memory.max" ] && echo "$mem_max" > "$d/memory.max" 2>/dev/null || true
-        [ -f "$d/pids.max" ] && echo "150" > "$d/pids.max" 2>/dev/null || true
-        if [ -n "$ROOT_MAJMIN" ] && [ -f "$d/io.max" ] && [ "$io_bps" -gt 0 ]; then
-            echo "$ROOT_MAJMIN rbps=$io_bps wbps=$io_bps riops=$iops_lim wiops=$iops_lim" > "$d/io.max" 2>/dev/null || true
-        fi
-        for c in cpuset cpu memory io pids; do
-            echo "+$c" > "$d/cgroup.subtree_control" 2>/dev/null || true
+    if [ "$MODE" != "daemon" ] || [ "$spec_sig" != "$prev_sig" ]; then
+        for d in "$cg_dir" "$cg_flat" "$cg_wpc_dir" "$cg_wpc_flat"; do
+            write_if_changed "$host_cpuset" "$d/cpuset.cpus"
+            write_if_changed "$cpu_max" "$d/cpu.max"
+            write_if_changed "$mem_max" "$d/memory.max"
+            write_if_changed "150" "$d/pids.max"
+            if [ -n "$ROOT_MAJMIN" ] && [ -f "$d/io.max" ] && [ "$io_bps" -gt 0 ]; then
+                echo "$ROOT_MAJMIN rbps=$io_bps wbps=$io_bps riops=$iops_lim wiops=$iops_lim" > "$d/io.max" 2>/dev/null || true
+            fi
+            for c in cpuset cpu memory io pids; do
+                echo "+$c" > "$d/cgroup.subtree_control" 2>/dev/null || true
+            done
         done
-    done
 
-    # Áp dụng Inode quota cho user nếu filesystem đã bật usrquota
-    if command -v setquota &>/dev/null && id "$h_user" &>/dev/null && [ "$inode_lim" -gt 0 ]; then
-        setquota -u "$h_user" 0 0 "$inode_lim" "$inode_lim" "$QUOTA_MOUNT" 2>/dev/null || true
+        # Áp dụng Inode quota cho user chỉ khi khởi tạo/thay đổi thông số
+        if command -v setquota &>/dev/null && id "$h_user" &>/dev/null && [ "$inode_lim" -gt 0 ]; then
+            setquota -u "$h_user" 0 0 "$inode_lim" "$inode_lim" "$QUOTA_MOUNT" 2>/dev/null || true
+        fi
+
+        # Thiết lập Systemd Slice chỉ khi chạy once/target hoặc thay đổi thông số (tránh spam D-Bus tới PID 1)
+        systemctl set-property "presspanel-hosting_${h_user}.slice" CPUQuota="${cpu_pct}%" MemoryMax="${mem_mb}M" TasksMax=150 2>/dev/null || true
+        systemctl set-property "wpc-hosting_${h_user}.slice" CPUQuota="${cpu_pct}%" MemoryMax="${mem_mb}M" TasksMax=150 2>/dev/null || true
+
+        printf '%s' "$spec_sig" > "$cache_file" 2>/dev/null || true
     fi
 
-    # Thiết lập Systemd Slice tương ứng
-    systemctl set-property "presspanel-hosting_${h_user}.slice" CPUQuota="${cpu_pct}%" MemoryMax="${mem_mb}M" TasksMax=150 2>/dev/null || true
-    systemctl set-property "wpc-hosting_${h_user}.slice" CPUQuota="${cpu_pct}%" MemoryMax="${mem_mb}M" TasksMax=150 2>/dev/null || true
-
-    # 3. Quản lý tiến trình của chính Hosting User (nếu có SSH/cron)
+    # 3. Quản lý tiến trình của chính Hosting User (chỉ gắn PID chưa nằm đúng cgroup)
     if id "$h_user" &>/dev/null; then
         mapfile -t h_pids < <(pgrep -u "$h_user" 2>/dev/null || true)
         if [ ${#h_pids[@]} -gt 0 ]; then
             local main_cg="$cg_dir/main"
-            mkdir -p "$main_cg" 2>/dev/null || true
+            [ -d "$main_cg" ] || mkdir -p "$main_cg" 2>/dev/null || true
             for p in "${h_pids[@]}"; do
-                [ -n "$p" ] && echo "$p" > "$main_cg/cgroup.procs" 2>/dev/null || echo "$p" > "$cg_dir/cgroup.procs" 2>/dev/null || true
+                [ -n "$p" ] && [ -r "/proc/$p/cgroup" ] || continue
+                if ! grep -q "user_${h_user}/main" "/proc/$p/cgroup" 2>/dev/null; then
+                    echo "$p" > "$main_cg/cgroup.procs" 2>/dev/null || echo "$p" > "$cg_dir/cgroup.procs" 2>/dev/null || true
+                fi
             done
         fi
     fi
@@ -259,31 +290,35 @@ enforce_hosting_user() {
             IFS='@' read -r s_user s_cpu s_mem <<< "$site_info"
             [ -n "$s_user" ] || continue
 
-            # Hạn mức của Sub-cgroup website con:
-            # - Nếu website có Website Plan riêng (vd 150% hay 50%): giới hạn đúng mức đó
-            # - Nhưng vẫn chịu sự khống chế của trần cha (cpu_pct) bên ngoài
             local sub_cpu="${s_cpu:-$cpu_pct}"
             local sub_mem="${s_mem:-$mem_mb}"
             local sub_cpu_max="$((sub_cpu * 1000)) 100000"
             local sub_mem_max="$((sub_mem * 1024 * 1024))"
 
             local sub_cg="$cg_dir/site_${s_user}"
-            mkdir -p "$sub_cg" 2>/dev/null || true
+            local sub_sig="${sub_cpu}:${sub_mem}:${io_mbps}:${iops_lim}:${inode_lim}"
+            local sub_cache="/run/pp_cg_site_${s_user}"
+            local prev_sub_sig=""
+            [ -f "$sub_cache" ] && prev_sub_sig=$(cat "$sub_cache" 2>/dev/null || true)
 
-            local sub_cpuset
-            sub_cpuset=$(calc_cpuset_cpus "$sub_cpu" "$h_user")
-            [ -f "$sub_cg/cpuset.cpus" ] && echo "$sub_cpuset" > "$sub_cg/cpuset.cpus" 2>/dev/null || true
-            [ -f "$sub_cg/cpu.max" ] && echo "$sub_cpu_max" > "$sub_cg/cpu.max" 2>/dev/null || true
-            [ -f "$sub_cg/memory.max" ] && echo "$sub_mem_max" > "$sub_cg/memory.max" 2>/dev/null || true
-            [ -f "$sub_cg/pids.max" ] && echo "100" > "$sub_cg/pids.max" 2>/dev/null || true
-            if [ -n "$ROOT_MAJMIN" ] && [ -f "$sub_cg/io.max" ] && [ "$io_bps" -gt 0 ]; then
-                echo "$ROOT_MAJMIN rbps=$io_bps wbps=$io_bps riops=$iops_lim wiops=$iops_lim" > "$sub_cg/io.max" 2>/dev/null || true
-            fi
-            if command -v setquota &>/dev/null && id "$s_user" &>/dev/null && [ "$inode_lim" -gt 0 ]; then
-                setquota -u "$s_user" 0 0 "$inode_lim" "$inode_lim" "$QUOTA_MOUNT" 2>/dev/null || true
+            if [ ! -d "$sub_cg" ] || [ "$MODE" != "daemon" ] || [ "$sub_sig" != "$prev_sub_sig" ]; then
+                mkdir -p "$sub_cg" 2>/dev/null || true
+                local sub_cpuset
+                sub_cpuset=$(calc_cpuset_cpus "$sub_cpu" "$h_user")
+                write_if_changed "$sub_cpuset" "$sub_cg/cpuset.cpus"
+                write_if_changed "$sub_cpu_max" "$sub_cg/cpu.max"
+                write_if_changed "$sub_mem_max" "$sub_cg/memory.max"
+                write_if_changed "100" "$sub_cg/pids.max"
+                if [ -n "$ROOT_MAJMIN" ] && [ -f "$sub_cg/io.max" ] && [ "$io_bps" -gt 0 ]; then
+                    echo "$ROOT_MAJMIN rbps=$io_bps wbps=$io_bps riops=$iops_lim wiops=$iops_lim" > "$sub_cg/io.max" 2>/dev/null || true
+                fi
+                if command -v setquota &>/dev/null && id "$s_user" &>/dev/null && [ "$inode_lim" -gt 0 ]; then
+                    setquota -u "$s_user" 0 0 "$inode_lim" "$inode_lim" "$QUOTA_MOUNT" 2>/dev/null || true
+                fi
+                printf '%s' "$sub_sig" > "$sub_cache" 2>/dev/null || true
             fi
 
-            # Thu thập toàn bộ PID của website con này (LSPHP, PHP-FPM, pool worker)
+            # Thu thập toàn bộ PID của website con này và chỉ gắn những PID chưa nằm đúng sub-cgroup
             mapfile -t s_pids < <(
                 {
                     pgrep -u "$s_user" 2>/dev/null || true
@@ -292,10 +327,11 @@ enforce_hosting_user() {
                 } | sort -u
             )
 
-            # Gán vào Sub-cgroup con của website (hoặc fallback vào cha nếu subtree_control chưa bật)
             for p in "${s_pids[@]}"; do
-                if [ -n "$p" ] && [ -d "/proc/$p" ]; then
-                    echo "$p" > "$sub_cg/cgroup.procs" 2>/dev/null || echo "$p" > "$cg_dir/cgroup.procs" 2>/dev/null || true
+                if [ -n "$p" ] && [ -r "/proc/$p/cgroup" ]; then
+                    if ! grep -q "site_${s_user}" "/proc/$p/cgroup" 2>/dev/null; then
+                        echo "$p" > "$sub_cg/cgroup.procs" 2>/dev/null || echo "$p" > "$cg_dir/cgroup.procs" 2>/dev/null || true
+                    fi
                 fi
             done
 
@@ -318,12 +354,26 @@ enforce_hosting_user() {
     fi
 }
 
-# Quét toàn bộ hệ thống
+CACHED_MAPPINGS=""
+CACHED_DB_MTIME=""
+CACHED_AT=0
+
+# Quét toàn bộ hệ thống (cache DB mapping theo mtime để tránh spawn Python mỗi vòng lặp)
 sync_all_cgroups() {
     init_cgroup_root
 
-    local mappings
-    mappings=$(fetch_user_mappings)
+    local now_ts
+    now_ts=$(date +%s 2>/dev/null || echo 0)
+    local cur_mtime=""
+    [ -f "$WPC_DB" ] && cur_mtime=$(stat -c %Y "$WPC_DB" 2>/dev/null || echo "")
+
+    if [ -z "$CACHED_MAPPINGS" ] || [ "$cur_mtime" != "$CACHED_DB_MTIME" ] || [ $((now_ts - CACHED_AT)) -ge 60 ]; then
+        CACHED_MAPPINGS=$(fetch_user_mappings)
+        CACHED_DB_MTIME="$cur_mtime"
+        CACHED_AT="$now_ts"
+    fi
+
+    local mappings="$CACHED_MAPPINGS"
 
     if [ -n "$mappings" ]; then
         while IFS=':' read -r u r_id cpu mem sites io_mbps iops inodes; do
@@ -381,7 +431,7 @@ fi
 if [ "$MODE" = "daemon" ]; then
     while true; do
         sync_all_cgroups
-        sleep 2
+        sleep 5
     done
 else
     sync_all_cgroups
