@@ -222,37 +222,67 @@ def parse_kv(path):
     return res
 
 def dir_size_mb(path):
-    if not os.path.isdir(path):
+    real_p = os.path.realpath(path)
+    if not os.path.isdir(real_p):
         return 0.0
     try:
-        r = subprocess.run(["du", "-sm", path], capture_output=True, text=True, timeout=10)
+        r = subprocess.run(["du", "-skL", real_p], capture_output=True, text=True, timeout=8)
         if r.returncode == 0 and r.stdout.strip():
-            return float(r.stdout.strip().split()[0])
+            kb = float(r.stdout.strip().split()[0])
+            return round(kb / 1024.0, 2)
     except Exception:
         pass
     return 0.0
 
+def run_da_mysql(query):
+    env = os.environ.copy()
+    my_cnf = "/usr/local/directadmin/conf/my.cnf"
+    mysql_conf = "/usr/local/directadmin/conf/mysql.conf"
+    cmds = []
+    if os.path.isfile(my_cnf):
+        cmds.append((["mysql", f"--defaults-extra-file={my_cnf}", "-N", "-B", "-e", query], env))
+    if os.path.isfile(mysql_conf):
+        mc = parse_kv(mysql_conf)
+        u = mc.get("user", "").strip()
+        p = mc.get("passwd", "").strip()
+        h = mc.get("host", "").strip()
+        if u:
+            e2 = env.copy()
+            if p:
+                e2["MYSQL_PWD"] = p
+            c2 = ["mysql", "-u", u]
+            if h and h != "localhost":
+                c2.extend(["-h", h])
+            c2.extend(["-N", "-B", "-e", query])
+            cmds.append((c2, e2))
+    cmds.append((["mysql", "-N", "-B", "-e", query], env))
+    for cmd_args, cmd_env in cmds:
+        try:
+            r = subprocess.run(cmd_args, capture_output=True, text=True, timeout=15, env=cmd_env)
+            if r.returncode == 0:
+                return r.stdout
+        except Exception:
+            pass
+    return ""
+
 # Lay danh sach DB va dung luong tu MySQL/MariaDB neu co
 db_sizes = {}
-try:
-    q = "SELECT table_schema, ROUND(SUM(data_length + index_length) / 1048576, 2) FROM information_schema.tables GROUP BY table_schema;"
-    r = subprocess.run(["mysql", "-N", "-B", "-e", q], capture_output=True, text=True, timeout=15)
-    if r.returncode == 0:
-        for line in r.stdout.splitlines():
-            parts = line.split("\t")
-            if parts and parts[0]:
-                try:
-                    db_sizes[parts[0]] = float(parts[1]) if len(parts) > 1 and parts[1] not in ("NULL", "") else 0.0
-                except Exception:
-                    db_sizes[parts[0]] = 0.0
-    else:
-        r2 = subprocess.run(["mysql", "-N", "-B", "-e", "SHOW DATABASES;"], capture_output=True, text=True, timeout=10)
-        if r2.returncode == 0:
-            for line in r2.stdout.splitlines():
-                if line.strip():
-                    db_sizes[line.strip()] = 0.0
-except Exception:
-    pass
+q = "SELECT table_schema, ROUND(SUM(data_length + index_length) / 1048576, 2) FROM information_schema.tables GROUP BY table_schema;"
+out_q = run_da_mysql(q)
+if out_q:
+    for line in out_q.splitlines():
+        parts = line.split("\t")
+        if parts and parts[0]:
+            try:
+                db_sizes[parts[0]] = float(parts[1]) if len(parts) > 1 and parts[1] not in ("NULL", "") else 0.0
+            except Exception:
+                db_sizes[parts[0]] = 0.0
+out_show = run_da_mysql("SHOW DATABASES;")
+if out_show:
+    for line in out_show.splitlines():
+        dn = line.strip()
+        if dn and dn not in db_sizes:
+            db_sizes[dn] = 0.0
 
 all_dbs = list(db_sizes.keys())
 users_out = []
@@ -286,6 +316,13 @@ for uname in sorted(os.listdir(da_users_dir)):
         php_sel = dconf.get("php1_select", "1")
         pub_path = f"/home/{uname}/domains/{dom}/public_html"
         size_mb = dir_size_mb(pub_path)
+        if size_mb == 0.0:
+            dom_usage = parse_kv(os.path.join(upath, "domains", f"{dom}.usage"))
+            try:
+                if dom_usage.get("quota"):
+                    size_mb = round(float(dom_usage["quota"]), 2)
+            except Exception:
+                pass
         dom_items.append({
             "domain_name": dom,
             "ssl_enabled": dconf.get("ssl", "OFF").upper() == "ON" or has_cert,
@@ -319,6 +356,13 @@ for uname in sorted(os.listdir(da_users_dir)):
                         crons.append(val)
 
     total_mb = round(sum(d["size_mb"] for d in dom_items) + sum(db["size_mb"] for db in user_dbs), 2)
+    if total_mb == 0.0:
+        u_usage = parse_kv(os.path.join(upath, "user.usage"))
+        try:
+            if u_usage.get("quota"):
+                total_mb = round(float(u_usage["quota"]), 2)
+        except Exception:
+            pass
     users_out.append({
         "username": uname,
         "usertype": utype,
@@ -342,7 +386,7 @@ class DirectAdminAdapter(BaseTransferAdapter):
     async def discover_users(self, ssh_cfg: SSHConnectionConfig) -> Dict[str, Any]:
         with SSHRunner(ssh_cfg) as runner:
             cmd = f"python3 - <<'PYEOF'\n{_DA_DISCOVERY_SCRIPT}\nPYEOF"
-            rc, out, err = await runner.run_ssh(cmd, timeout=60)
+            rc, out, err = await runner.run_ssh(cmd, timeout=120)
             if rc != 0 and not out.strip():
                 raise RuntimeError(err.strip() or f"Kết nối SSH thất bại (mã {rc}).")
 
@@ -647,8 +691,19 @@ async def _transfer_database(
         check=False,
     )
 
-    # Stream mysqldump từ server DirectAdmin về MariaDB cục bộ
-    dump_cmd = f"mysqldump --single-transaction --routines --triggers --quick {shlex.quote(safe_db)}"
+    # Stream mysqldump từ server DirectAdmin về MariaDB cục bộ (tự đọc thông tin đăng nhập DirectAdmin MySQL)
+    q_db = shlex.quote(safe_db)
+    dump_cmd = (
+        "if [ -f /usr/local/directadmin/conf/my.cnf ]; then "
+        f"mysqldump --defaults-extra-file=/usr/local/directadmin/conf/my.cnf --single-transaction --routines --triggers --quick {q_db}; "
+        "elif [ -f /usr/local/directadmin/conf/mysql.conf ]; then "
+        "DA_U=$(awk -F= '/^user=/{print $2}' /usr/local/directadmin/conf/mysql.conf | tr -d '\\r'); "
+        "DA_P=$(awk -F= '/^passwd=/{print $2}' /usr/local/directadmin/conf/mysql.conf | tr -d '\\r'); "
+        f"MYSQL_PWD=\"$DA_P\" mysqldump -u \"$DA_U\" --single-transaction --routines --triggers --quick {q_db}; "
+        "else "
+        f"mysqldump --single-transaction --routines --triggers --quick {q_db}; "
+        "fi"
+    )
     ssh_cmd = runner.build_ssh_cmd(dump_cmd)
     _append_log(log_file, f"  [Database] Đang dump & import '{safe_db}' qua SSH stream...")
 
