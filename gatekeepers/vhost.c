@@ -37,6 +37,40 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
+    if (strcmp(action, "toggle-ssh") == 0) {
+        if (argc < 4) {
+            send_json_error("vhost", "Cu phap: vhost toggle-ssh <username> <enable|disable>");
+            return 1;
+        }
+        const char *ssh_user = argv[2];
+        const char *ssh_mode = argv[3];
+        if (!is_safe_id(ssh_user) || is_system_user(ssh_user)) {
+            send_json_error("vhost", "Username khong hop le hoac la tai khoan he thong");
+            return 1;
+        }
+        if (strcmp(ssh_mode, "enable") != 0 && strcmp(ssh_mode, "disable") != 0) {
+            send_json_error("vhost", "Che do SSH khong hop le");
+            return 1;
+        }
+        char ssh_cmd[512];
+        if (strcmp(ssh_mode, "enable") == 0) {
+            snprintf(ssh_cmd, sizeof(ssh_cmd),
+                     "sh_path=$(command -v bash || echo /bin/sh); usermod -s \"$sh_path\" %s && mkdir -p /home/%s && chown %s:%s /home/%s && chmod 750 /home/%s",
+                     ssh_user, ssh_user, ssh_user, ssh_user, ssh_user, ssh_user);
+        } else {
+            snprintf(ssh_cmd, sizeof(ssh_cmd),
+                     "nologin_path=$(command -v nologin || echo /usr/sbin/nologin); usermod -s \"$nologin_path\" %s",
+                     ssh_user);
+        }
+        int ret = system(ssh_cmd);
+        if (ret == 0) {
+            send_json_ok("\"action\":\"toggle-ssh\"");
+            return 0;
+        }
+        send_json_error("vhost", "Cap nhat shell SSH that bai");
+        return 1;
+    }
+
     if (argc < 4) {
         send_json_error("vhost", "Cu phap: vhost <add|remove|rename|set-php|ssl|suspend|unsuspend|apply-php-ini|reload-vhost> <username> <domain> [args...]");
         return 1;

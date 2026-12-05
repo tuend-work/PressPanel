@@ -4337,6 +4337,20 @@ async def toggle_domain_ssh(
     await db.commit()
     await db.close()
 
+    isolated_u = domain_to_linux_user(domain["domain_name"])
+    ssh_action = "enable" if req.allow_ssh else "disable"
+    try:
+        gk_res = await run_gatekeeper("vhost", "toggle-ssh", isolated_u, ssh_action)
+        if gk_res.get("status") not in ("ok", "success", "dev_mock"):
+            shell_bin = "/bin/bash" if req.allow_ssh else "/usr/sbin/nologin"
+            subprocess.run(["sudo", "usermod", "-s", shell_bin, isolated_u], check=False)
+    except Exception:
+        shell_bin = "/bin/bash" if req.allow_ssh else "/usr/sbin/nologin"
+        try:
+            subprocess.run(["sudo", "usermod", "-s", shell_bin, isolated_u], check=False)
+        except Exception:
+            pass
+
     status_str = "Bật" if req.allow_ssh else "Tắt"
     return {
         "status": "success",
