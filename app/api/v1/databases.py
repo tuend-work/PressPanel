@@ -1100,6 +1100,20 @@ async def generate_pma_sso_token(
     - Nếu hosting user (reseller): chỉ thấy các CSDL thuộc quyền quản lý của mình/khách hàng con.
     - Nếu web user (user): chỉ quản lý các CSDL thuộc website của mình.
     """
+    pma_installed = any(
+        os.path.exists(p)
+        for p in (
+            "/home/pma/public_html/index.php",
+            "/opt/presspanel/apps/phpmyadmin/index.php",
+            "/usr/share/phpmyadmin/index.php",
+        )
+    )
+    if os.name != "nt" and not pma_installed:
+        raise HTTPException(
+            status_code=400,
+            detail="Lỗi ứng dụng phpMyAdmin. Vui lòng báo quản trị viên."
+        )
+
     now = time.time()
     # Dọn dẹp token đã hết hạn (> 60s)
     expired = [t for t, item in PMA_SSO_TOKENS.items() if item.get("expires_at", 0) < now]

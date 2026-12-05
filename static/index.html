@@ -2584,6 +2584,12 @@ geo $limit_rate {
                     const dbObj = (db && typeof db === 'object' && !db.preventDefault && (db.id || db.db_name)) ? db : null;
                     const host = window.location.hostname || 'localhost';
 
+                    const pmaApp = (typeof getApp === 'function') ? getApp('phpmyadmin') : null;
+                    if (pmaApp && pmaApp.id === 'phpmyadmin' && pmaApp.installed === false) {
+                        showAlert('Lỗi ứng dụng phpMyAdmin. Vui lòng báo quản trị viên.', 'error');
+                        return;
+                    }
+
                     // Mở tab trước ngay lập tức để giữ Transient User Activation (tránh bị trình duyệt chặn popup sau await)
                     let newTab = null;
                     try {
@@ -2623,7 +2629,7 @@ geo $limit_rate {
                             const errData = await resp.json().catch(() => ({}));
                             if (errData && errData.detail) {
                                 if (newTab && !newTab.closed) newTab.close();
-                                showAlert(errData.detail);
+                                showAlert(errData.detail, 'error');
                                 return;
                             }
                         }
