@@ -2878,16 +2878,15 @@ async def save_domain_php_extensions(
     sync_user_php_scan_dir(isolated_user, php_ver, req.extensions)
     sync_fpm_pool_extensions(isolated_user, php_ver, req.extensions)
 
-    # Đảm bảo vhconf.conf của OpenLiteSpeed có chỉ thị env PHP_INI_SCAN_DIR
+    # Đảm bảo vhconf.conf của OpenLiteSpeed KHÔNG ghi đè PHP_INI_SCAN_DIR sang thư mục của PHP-FPM
+    # (ghi đè làm LSPHP mất thư mục mods-available riêng và thiếu mysqli/pdo_mysql)
     vh_conf_path = f"/usr/local/lsws/conf/vhosts/{clean_domain}/vhconf.conf"
     if os.path.exists(vh_conf_path):
         try:
             vh_c = read_file_privileged(vh_conf_path)
-            if vh_c and "PHP_INI_SCAN_DIR" not in vh_c:
-                pattern = rf"(extprocessor\s+lsphp_{isolated_user}\s*\{{[\s\S]*?env\s+LSAPI_CHILDREN=[^\n]+)"
-                replacement = rf"\1\n  env                     PHP_INI_SCAN_DIR=/etc/php/{php_ver}/fpm/users/{isolated_user}/conf.d"
-                if re.search(pattern, vh_c):
-                    vh_c_new = re.sub(pattern, replacement, vh_c)
+            if vh_c and "PHP_INI_SCAN_DIR=" in vh_c:
+                vh_c_new = re.sub(r"^\s*env\s+PHP_INI_SCAN_DIR=.*\n?", "", vh_c, flags=re.MULTILINE)
+                if vh_c_new != vh_c:
                     tmp_vh = f"/tmp/wpc_vh_{isolated_user}_{int(time.time())}.tmp"
                     with open(tmp_vh, "w", encoding="utf-8") as tf:
                         tf.write(vh_c_new)
@@ -4083,8 +4082,7 @@ async def save_domain_lsapi_service(
             env_lines = [
                 f"  env                     LSAPI_CHILDREN={max_ch}",
                 f"  env                     LSAPI_AVOID_FORK={avoid_fork}",
-                f"  env                     PHP_LSAPI_MAX_REQUESTS={max_req}",
-                f"  env                     PHP_INI_SCAN_DIR=/etc/php/{php_ver}/fpm/users/{isolated_user}/conf.d"
+                f"  env                     PHP_LSAPI_MAX_REQUESTS={max_req}"
             ]
             if req.env_custom:
                 for eline in req.env_custom.splitlines():
@@ -4209,7 +4207,7 @@ async def reset_domain_lsapi_service(
         default_block = render_ols_extprocessor_config({
             "USERNAME": isolated_user,
             "MAX_CONNS": 10,
-            "ENV_BLOCK": f"  env                     LSAPI_CHILDREN=10\n  env                     LSAPI_AVOID_FORK=1\n  env                     PHP_LSAPI_MAX_REQUESTS=1000\n  env                     PHP_INI_SCAN_DIR=/etc/php/{php_ver}/fpm/users/{isolated_user}/conf.d",
+            "ENV_BLOCK": f"  env                     LSAPI_CHILDREN=10\n  env                     LSAPI_AVOID_FORK=1\n  env                     PHP_LSAPI_MAX_REQUESTS=1000",
             "INIT_TIMEOUT": 60,
             "RETRY_TIMEOUT": 0,
             "PERSIST_CONN": 1,

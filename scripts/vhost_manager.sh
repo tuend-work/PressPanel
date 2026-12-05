@@ -191,7 +191,7 @@ setup_ols_vhost_php() {
     echo "" >> "$vh_conf"
     local lsapi_children=10
     if [ -f "$ols_tpl" ]; then
-        local env_str="  env                     PHP_LSAPI_CHILDREN=${lsapi_children}\n  env                     LSAPI_AVOID_FORK=0\n  env                     PHP_LSAPI_MAX_REQUESTS=200\n  env                     PHP_INI_SCAN_DIR=/etc/php/${php_ver}/fpm/users/${username}/conf.d"
+        local env_str="  env                     PHP_LSAPI_CHILDREN=${lsapi_children}\n  env                     LSAPI_AVOID_FORK=0\n  env                     PHP_LSAPI_MAX_REQUESTS=200"
         sed \
             -e "s|{{USERNAME}}|$username|g" \
             -e "s|{{MAX_CONNS}}|${lsapi_children}|g" \
@@ -226,7 +226,6 @@ extprocessor lsphp_${username} {
   env                     PHP_LSAPI_CHILDREN=${lsapi_children}
   env                     LSAPI_AVOID_FORK=0
   env                     PHP_LSAPI_MAX_REQUESTS=200
-  env                     PHP_INI_SCAN_DIR=/etc/php/${php_ver}/fpm/users/${username}/conf.d
   initTimeout             60
   retryTimeout            0
   persistConn             1
@@ -1581,10 +1580,8 @@ EOF_NGX_SUSP
         if [ "$WEBSERVER" = "ols" ] || [ -f "/usr/local/lsws/conf/vhosts/$DOMAIN/vhconf.conf" ]; then
             VH_CONF="/usr/local/lsws/conf/vhosts/$DOMAIN/vhconf.conf"
             if [ -f "$VH_CONF" ] && [ -f "$DOC_ROOT/.user.ini" ]; then
-                # Đảm bảo extprocessor có chỉ thị env PHP_INI_SCAN_DIR
-                if ! grep -q "PHP_INI_SCAN_DIR" "$VH_CONF"; then
-                    sed -i "/extprocessor[[:space:]]\+lsphp_${USERNAME}[[:space:]]*{/,/^[[:space:]]*}/ s/env[[:space:]]\+LSAPI_CHILDREN=\([0-9]\+\)/env                     LSAPI_CHILDREN=\1\n  env                     PHP_INI_SCAN_DIR=\/etc\/php\/${PHP_VER}\/fpm\/users\/${USERNAME}\/conf.d/" "$VH_CONF" 2>/dev/null || true
-                fi
+                # Gỡ bỏ PHP_INI_SCAN_DIR trỏ nhầm sang thư mục PHP-FPM (nếu có) để LSPHP luôn nạp đúng mods-available
+                sed -i '/PHP_INI_SCAN_DIR=/d' "$VH_CONF" 2>/dev/null || true
 
                 # Xóa block phpIniOverride cũ nếu có
                 sed -i '/phpIniOverride[[:space:]]*{/,/^[[:space:]]*}/d' "$VH_CONF" 2>/dev/null || true
