@@ -807,11 +807,28 @@ async def create_website_backup(
                 "php_version": dom_dict.get("php_version"),
             }
             if "domain_config" in comp_set:
+                rw_json_str = dom_dict.get("rewrite_rules_json") or "{}"
+                try:
+                    rw_obj = json.loads(rw_json_str) if isinstance(rw_json_str, str) and rw_json_str.strip() else {}
+                except Exception:
+                    rw_obj = {}
+                if not isinstance(rw_obj, dict):
+                    rw_obj = {}
+                if "htaccess" not in rw_obj:
+                    ht_raw = _read_file_sudo(os.path.join(doc_root, ".htaccess"))
+                    if ht_raw:
+                        rw_obj["htaccess"] = ht_raw.decode("utf-8", errors="ignore")
+                if "nginx_rules" not in rw_obj:
+                    ngx_rw_raw = _read_file_sudo(f"/etc/nginx/conf.d/{isolated_user}/{domain_name}.rewrite.inc")
+                    if ngx_rw_raw:
+                        rw_obj["nginx_rules"] = ngx_rw_raw.decode("utf-8", errors="ignore")
                 domain_cfg.update({
                     "php_extensions": dom_dict.get("php_extensions"),
                     "php_disable_functions": dom_dict.get("php_disable_functions"),
                     "php_ini_json": dom_dict.get("php_ini_json"),
                     "runtime_config_json": dom_dict.get("runtime_config_json"),
+                    "vhost_config_json": dom_dict.get("vhost_config_json"),
+                    "rewrite_rules_json": json.dumps(rw_obj, ensure_ascii=False),
                     "ssl_enabled": dom_dict.get("ssl_enabled"),
                     "rate_limit": dom_dict.get("rate_limit"),
                     "allow_ssh": dom_dict.get("allow_ssh"),
@@ -2050,58 +2067,95 @@ async def restore_website_backup(
                     restored_summary.append("Cấu hình gói & giới hạn tài nguyên")
 
         # ------------------------------------------------------------------
-        # 2. KHÔI PHỤC CẤU HÌNH TÊN MIỀN (domain_config + vhost + SSL)
+        # 2. KHÔI PHỤC CẤU HÌNH TÊN MIỀN (Lưu backup -> DB -> Sync qua Rewrite Config)
         # ------------------------------------------------------------------
         if "domain_config" in comps and is_v2:
             dom_file = os.path.join(extract_target, "meta", "domain_config.json")
             if os.path.exists(dom_file):
                 with open(dom_file, "r", encoding="utf-8") as f:
                     dom_cfg = json.load(f)
+
+                from app.api.v1.domains import (
+                    _ensure_domain_resource_columns,
+                    apply_domain_configs_from_db,
+                    detect_installed_webservers,
+                )
+                await _ensure_domain_resource_columns(db)
+
+                # Fallback trích xuất rewrite_rules_json từ backup cũ nếu chưa có sẵn trong domain_config.json
+                if not dom_cfg.get("rewrite_rules_json"):
+                    rw_fb = {}
+                    ngx_rw_fb = os.path.join(extract_target, "meta", "nginx_user_conf", f"{domain_name}.rewrite.inc")
+                    if os.path.exists(ngx_rw_fb):
+                        try:
+                            with open(ngx_rw_fb, "r", encoding="utf-8", errors="ignore") as rwf:
+                                rw_fb["nginx_rules"] = rwf.read()
+                        except Exception:
+                            pass
+                    if rw_fb:
+                        dom_cfg["rewrite_rules_json"] = json.dumps(rw_fb, ensure_ascii=False)
+
                 c_cols = await db.execute("PRAGMA table_info(domains)")
                 d_cols = {r[1] for r in await c_cols.fetchall()}
                 updates = []
                 vals = []
-                for k in ("php_version", "php_extensions", "php_disable_functions", "php_ini_json", "runtime_config_json", "ssl_enabled", "rate_limit", "allow_ssh"):
+                for k in (
+                    "php_version",
+                    "php_extensions",
+                    "php_disable_functions",
+                    "php_ini_json",
+                    "runtime_config_json",
+                    "vhost_config_json",
+                    "rewrite_rules_json",
+                    "ssl_enabled",
+                    "rate_limit",
+                    "allow_ssh",
+                ):
                     if k in d_cols and k in dom_cfg and dom_cfg[k] is not None:
+                        val_k = dom_cfg[k]
+                        if isinstance(val_k, (dict, list)):
+                            val_k = json.dumps(val_k, ensure_ascii=False)
                         updates.append(f"{k} = ?")
-                        vals.append(dom_cfg[k])
+                        vals.append(val_k)
                 if updates:
                     vals.append(domain_id)
                     await db.execute(f"UPDATE domains SET {', '.join(updates)} WHERE id = ?", vals)
                     await db.commit()
 
-                # Khôi phục vhost config thực tế
-                ws = dom_cfg.get("webserver") or bk_dict.get("webserver") or "ols"
-                ols_vh = os.path.join(extract_target, "meta", "vhost", "ols_vhconf.conf")
-                ngx_vh = os.path.join(extract_target, "meta", "vhost", "nginx_vhost.conf")
-                fpm_vh = os.path.join(extract_target, "meta", "vhost", "php_fpm_pool.conf")
-                ols_cluster = os.path.join(extract_target, "meta", "ols_user_conf")
-                ngx_cluster = os.path.join(extract_target, "meta", "nginx_user_conf")
-                if ws == "ols":
-                    if os.path.isdir(ols_cluster):
-                        dst_u = f"/usr/local/lsws/{isolated_user}"
-                        subprocess.run(["sudo", "mkdir", "-p", dst_u], check=False)
-                        subprocess.run(["sudo", "cp", "-af", f"{ols_cluster}/.", dst_u], check=False)
-                    if os.path.exists(ols_vh):
-                        dst = f"/usr/local/lsws/conf/vhosts/{domain_name}/vhconf.conf"
-                        subprocess.run(["sudo", "mkdir", "-p", os.path.dirname(dst)], check=False)
-                        subprocess.run(["sudo", "cp", "-f", ols_vh, dst], check=False)
-                    subprocess.run(["sudo", "pkill", "-9", "-u", isolated_user, "-f", "lsphp"], check=False)
-                    subprocess.run(["sudo", "/usr/local/lsws/bin/lswsctrl", "restart"], check=False)
-                elif ws == "nginx":
-                    if os.path.isdir(ngx_cluster):
-                        dst_u = f"/etc/nginx/conf.d/{isolated_user}"
-                        subprocess.run(["sudo", "mkdir", "-p", dst_u], check=False)
-                        subprocess.run(["sudo", "cp", "-af", f"{ngx_cluster}/.", dst_u], check=False)
-                        if os.path.exists(f"{dst_u}/{domain_name}.conf"):
-                            subprocess.run(["sudo", "ln", "-sf", f"{dst_u}/{domain_name}.conf", f"/etc/nginx/conf.d/{domain_name}.conf"], check=False)
-                    elif os.path.exists(ngx_vh):
-                        subprocess.run(["sudo", "cp", "-f", ngx_vh, f"/etc/nginx/conf.d/{domain_name}.conf"], check=False)
-                    if os.path.exists(fpm_vh):
-                        pver = str(dom_cfg.get("php_version") or bk_dict.get("php_version") or "8.2")
-                        subprocess.run(["sudo", "cp", "-f", fpm_vh, f"/etc/php/{pver}/fpm/users/{isolated_user}.conf"], check=False)
-                    subprocess.run(["sudo", "nginx", "-s", "reload"], check=False)
-                restored_summary.append("Cấu hình tên miền (PHP/VHost)")
+                # Khôi phục SSL certs trước (nếu có trong backup) để Rewrite Config tự động gắn SSL
+                if "certificates" in comps:
+                    ssl_src_dir = os.path.join(extract_target, "meta", "ssl")
+                    fc_src = os.path.join(ssl_src_dir, "fullchain.pem")
+                    pk_src = os.path.join(ssl_src_dir, "privkey.pem")
+                    if os.path.exists(fc_src) and os.path.exists(pk_src):
+                        ssl_dst_dir = f"/etc/letsencrypt/live/{domain_name}"
+                        subprocess.run(["sudo", "mkdir", "-p", ssl_dst_dir], check=False)
+                        subprocess.run(["sudo", "cp", "-f", fc_src, os.path.join(ssl_dst_dir, "fullchain.pem")], check=False)
+                        subprocess.run(["sudo", "cp", "-f", pk_src, os.path.join(ssl_dst_dir, "privkey.pem")], check=False)
+
+                # Nạp lại bản ghi domain mới nhất từ DB và đồng bộ ra file config qua Rewrite Config Engine
+                c_fresh = await db.execute(
+                    """
+                    SELECT d.*, COALESCE(u.username, 'admin') as username
+                    FROM domains d
+                    LEFT JOIN users u ON d.user_id = u.id
+                    WHERE d.id = ?
+                    """,
+                    (domain_id,),
+                )
+                fresh_dom = await c_fresh.fetchone()
+                if fresh_dom:
+                    installed_ws = detect_installed_webservers()
+                    active_ws = str(fresh_dom["webserver"] or dom_cfg.get("webserver") or bk_dict.get("webserver") or "ols").lower()
+                    target_ws_list = [active_ws] + [w for w in installed_ws if w != active_ws]
+                    await apply_domain_configs_from_db(fresh_dom, target_webservers=target_ws_list, skip_reload=False)
+                    if "ols" in target_ws_list:
+                        subprocess.run(["sudo", "pkill", "-9", "-u", isolated_user, "-f", "lsphp"], check=False)
+                        subprocess.run(["sudo", "/usr/local/lsws/bin/lswsctrl", "restart"], check=False)
+                    if "nginx" in target_ws_list:
+                        subprocess.run(["sudo", "nginx", "-s", "reload"], check=False)
+
+                restored_summary.append("Cấu hình tên miền (DB + Rewrite Config)")
 
         # ------------------------------------------------------------------
         # 3. KHÔI PHỤC MÃ NGUỒN / FILES (hỗ trợ chuỗi Incremental & chọn đường dẫn)

@@ -690,6 +690,8 @@ async def migrate_4tier_hierarchy(db):
         ("reseller_id", "INTEGER DEFAULT NULL"),
         ("app_user_id", "INTEGER DEFAULT NULL"),
         ("linux_user", "TEXT DEFAULT NULL"),
+        ("vhost_config_json", "TEXT DEFAULT '{}'"),
+        ("rewrite_rules_json", "TEXT DEFAULT '{}'"),
     ]
     for col_name, col_type in domain_extra_cols:
         try:

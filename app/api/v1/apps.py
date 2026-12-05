@@ -2877,13 +2877,19 @@ async def rewrite_webserver_config(
                 except Exception as e:
                     backup_notes.append(f"Lỗi sao lưu OLS: {str(e)}")
 
-        # 2. Lấy TOÀN BỘ websites trong DB để áp dụng Web Server cấp hệ thống
+        # 2. Lấy TOÀN BỘ websites (kèm toàn bộ PHP/VHost/Rewrite rules trong DB) để áp dụng Web Server
+        from app.api.v1.domains import (
+            _ensure_domain_resource_columns,
+            apply_domain_configs_from_db,
+            detect_installed_webservers,
+            domain_to_linux_user,
+        )
         db = await get_db_connection()
         domains = []
         try:
+            await _ensure_domain_resource_columns(db)
             cursor = await db.execute("""
-                SELECT d.id, d.domain_name, d.webserver, d.php_version, d.document_root,
-                       COALESCE(u.username, 'admin') as username
+                SELECT d.*, COALESCE(u.username, 'admin') as username
                 FROM domains d
                 LEFT JOIN users u ON d.user_id = u.id
             """)
@@ -2896,6 +2902,9 @@ async def rewrite_webserver_config(
             backup_notes.append(f"Lưu ý DB: {str(dbe)}")
         finally:
             await db.close()
+
+        installed_ws = detect_installed_webservers()
+        target_ws_list = [ws] + [w for w in installed_ws if w != ws]
 
         gatekeeper_vhost = f"{WPC_BASE}/bin/vhost"
         script_vhost = f"{WPC_BASE}/scripts/vhost_manager.sh"
@@ -2937,47 +2946,31 @@ async def rewrite_webserver_config(
         except Exception as rwe:
             backup_notes.append(f"Lưu ý rewrite gốc: {str(rwe)}")
 
-        # 3. Tạo lại từng Vhost theo template chuẩn (chỉ ghi config, restart service hàng loạt ở bước 4)
+        # 3. Tái tạo lại từng Vhost + PHP Rules + Rewrite + SSL từ Database cho các webserver đã cài đặt
         fpm_services = []
         for row in domains:
             try:
                 d_name = row["domain_name"]
-                hosting_u = row["username"] or "admin"
-                import re
-                u_name = re.sub(r"[^a-z0-9]", "", d_name)[:30] or hosting_u
+                u_name = domain_to_linux_user(d_name)
                 php_ver = row["php_version"] or "8.2"
                 if ws == "nginx":
                     fpm_services.append(f"presspanel-php{php_ver}-fpm@{u_name}.service")
 
-                success = False
-                err_msg = ""
-                # Ưu tiên gọi trực tiếp script với SKIP_RELOAD=1 & SKIP_FW=1 để không test/reload/ufw trên từng domain
-                if os.path.isfile(script_vhost):
-                    proc = subprocess.run(["sudo", "env", "SKIP_RELOAD=1", "SKIP_FW=1", script_vhost, "add", u_name, d_name, ws, php_ver, hosting_u],
-                                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-                    if proc.returncode == 0:
-                        success = True
-                    else:
-                        err_msg = proc.stderr or proc.stdout
-
-                # Fallback qua gatekeeper nếu cần
-                if not success and os.path.isfile(gatekeeper_vhost):
-                    proc = subprocess.run([gatekeeper_vhost, "add", u_name, d_name, ws, php_ver, hosting_u],
-                                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-                    if proc.returncode == 0:
-                        success = True
-                    else:
-                        err_msg = proc.stderr or proc.stdout
-
-                if success:
+                sync_res = await apply_domain_configs_from_db(
+                    row,
+                    target_webservers=target_ws_list,
+                    skip_reload=True,
+                )
+                if sync_res.get("ok"):
                     success_count += 1
+                    for e_item in sync_res.get("errors", []):
+                        backup_notes.append(f"Lưu ý {d_name}: {e_item}")
                 else:
                     fail_count += 1
-                    if err_msg:
-                        backup_notes.append(f"Lỗi tạo vhost {d_name}: {err_msg.strip()}")
+                    backup_notes.append(f"Lỗi đồng bộ vhost {d_name}: {', '.join(sync_res.get('errors', []))}")
             except Exception as e_vhost:
                 fail_count += 1
-                backup_notes.append(f"Lỗi tạo vhost {row.get('domain_name', 'unknown')}: {str(e_vhost)}")
+                backup_notes.append(f"Lỗi tạo vhost {row['domain_name'] if 'domain_name' in row.keys() else 'unknown'}: {str(e_vhost)}")
 
         # 3.5. Đồng bộ lại cấu hình phpMyAdmin (Port 888) theo Webserver mới (Nginx / OLS)
         pma_script = f"{WPC_BASE}/scripts/apps/phpmyadmin.sh"

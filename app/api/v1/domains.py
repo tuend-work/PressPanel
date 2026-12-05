@@ -438,7 +438,7 @@ async def _ensure_domain_resource_columns(db):
         for col_name in ("cpu_pct", "mem_mb", "disk_mb", "io_weight", "pids_max", "io_mbps", "iops_limit", "inode_limit", "max_databases", "reseller_id", "app_user_id"):
             if col_name not in cols:
                 await db.execute(f"ALTER TABLE domains ADD COLUMN {col_name} INTEGER DEFAULT NULL")
-        for txt_col in ("php_disable_functions", "php_ini_json", "runtime_config_json", "linux_user"):
+        for txt_col in ("php_disable_functions", "php_ini_json", "runtime_config_json", "vhost_config_json", "rewrite_rules_json", "linux_user"):
             if txt_col not in cols:
                 await db.execute(f"ALTER TABLE domains ADD COLUMN {txt_col} TEXT DEFAULT NULL")
         if "aliases" not in cols:
@@ -641,8 +641,8 @@ def _sync_domain_aliases_to_webserver(domain_name: str, ws: str, alias_list: Lis
     return True, "ok"
 
 async def _save_domain_json_col(domain_id: int, col: str, payload: dict):
-    """Lưu toàn bộ cấu hình PHP/Runtime của domain vào SQLite DB làm nguồn chuẩn duy nhất."""
-    if col not in ("php_ini_json", "runtime_config_json"):
+    """Lưu toàn bộ cấu hình PHP/Runtime/VHost/Rewrite của domain vào SQLite DB làm nguồn chuẩn duy nhất."""
+    if col not in ("php_ini_json", "runtime_config_json", "vhost_config_json", "rewrite_rules_json"):
         return
     try:
         db_w = await get_db_connection()
@@ -665,6 +665,242 @@ def _merge_domain_json_col(domain_row, col: str, target: dict):
                         target[k] = v
     except Exception:
         pass
+
+
+def detect_installed_webservers() -> List[str]:
+    """Phát hiện tất cả loại webserver đã cài đặt trên máy chủ (ols, nginx)."""
+    installed: List[str] = []
+    if os.path.exists("/usr/local/lsws/bin/lswsctrl") or os.path.exists("/usr/local/lsws/bin/openlitespeed"):
+        installed.append("ols")
+    if (
+        os.path.exists("/usr/sbin/nginx")
+        or os.path.exists("/usr/bin/nginx")
+        or os.path.exists("/usr/local/openresty/nginx/sbin/nginx")
+    ):
+        installed.append("nginx")
+    return installed
+
+
+def _parse_json_dict(raw_val) -> dict:
+    if isinstance(raw_val, dict):
+        return dict(raw_val)
+    if isinstance(raw_val, str) and raw_val.strip():
+        try:
+            parsed = json.loads(raw_val)
+            if isinstance(parsed, dict):
+                return parsed
+        except Exception:
+            pass
+    return {}
+
+
+async def apply_domain_configs_from_db(
+    domain_row,
+    target_webservers: Optional[List[str]] = None,
+    skip_reload: bool = True,
+) -> Dict[str, Any]:
+    """
+    Tái tạo sạch toàn bộ file cấu hình (VHost, PHP directives/extensions/pool/LSAPI, Rewrite rules, SSL)
+    cho website dựa trên dữ liệu đã lưu trong bảng `domains`.
+    """
+    d_dict = dict(domain_row) if domain_row else {}
+    clean_domain = str(d_dict.get("domain_name") or "").strip()
+    if not clean_domain:
+        return {"ok": False, "synced_webservers": [], "errors": ["Thiếu domain_name"]}
+
+    isolated_user = domain_to_linux_user(clean_domain)
+    hosting_user = str(d_dict.get("username") or d_dict.get("owner_username") or "admin").strip()
+    doc_root = str(d_dict.get("document_root") or f"/home/{isolated_user}/domains/{clean_domain}/public_html").strip()
+    php_ver = str(d_dict.get("php_version") or "8.2").strip()
+    php_num = php_ver.replace(".", "")
+
+    php_ini_data = _parse_json_dict(d_dict.get("php_ini_json"))
+    runtime_data = _parse_json_dict(d_dict.get("runtime_config_json"))
+    vhost_data = _parse_json_dict(d_dict.get("vhost_config_json"))
+    rewrite_data = _parse_json_dict(d_dict.get("rewrite_rules_json"))
+
+    raw_exts = d_dict.get("php_extensions")
+    exts_list: List[str] = []
+    if isinstance(raw_exts, list):
+        exts_list = [str(x).strip() for x in raw_exts if str(x).strip()]
+    elif isinstance(raw_exts, str) and raw_exts.strip():
+        try:
+            parsed_e = json.loads(raw_exts)
+            if isinstance(parsed_e, list):
+                exts_list = [str(x).strip() for x in parsed_e if str(x).strip()]
+        except Exception:
+            exts_list = [x.strip() for x in raw_exts.split(",") if x.strip()]
+
+    disable_funcs = str(d_dict.get("php_disable_functions") or php_ini_data.get("disable_functions") or "").strip()
+    if disable_funcs and "disable_functions" not in php_ini_data:
+        php_ini_data["disable_functions"] = disable_funcs
+
+    if not target_webservers:
+        ws_list = detect_installed_webservers()
+        pref_ws = str(d_dict.get("webserver") or "").lower().strip()
+        if pref_ws in ("ols", "nginx") and pref_ws not in ws_list:
+            ws_list.insert(0, pref_ws)
+        target_webservers = ws_list or [pref_ws or "ols"]
+
+    script_vhost = f"{PRESSPANEL_BASE}/scripts/vhost_manager.sh"
+    gatekeeper_vhost = f"{PRESSPANEL_BASE}/bin/vhost"
+    synced: List[str] = []
+    errors: List[str] = []
+
+    if os.name == "nt":
+        return {"ok": True, "synced_webservers": list(target_webservers), "errors": []}
+
+    # 1. Ghi .user.ini chuẩn từ php_ini_json (dùng chung cho cả PHP-FPM và OLS)
+    if php_ini_data and os.path.isdir(doc_root):
+        user_ini_path = os.path.join(doc_root, ".user.ini")
+        lines = ["; PressPanel Domain PHP Settings (Synced from Database)"]
+        for k, v in php_ini_data.items():
+            if k in ("custom_raw", "disable_functions"):
+                continue
+            if v is not None and str(v).strip() != "":
+                lines.append(f"{k} = {v}")
+        if php_ini_data.get("custom_raw"):
+            lines.append(str(php_ini_data["custom_raw"]).strip())
+        try:
+            ini_txt = "\n".join(lines) + "\n"
+            subprocess.run(["sudo", "tee", user_ini_path], input=ini_txt, text=True, stdout=subprocess.DEVNULL, check=False)
+            subprocess.run(["sudo", "chown", f"{isolated_user}:{isolated_user}", user_ini_path], check=False)
+            subprocess.run(["sudo", "chmod", "644", user_ini_path], check=False)
+        except Exception as e:
+            errors.append(f".user.ini: {e}")
+
+    for ws in target_webservers:
+        ws = ws.lower().strip()
+        if ws not in ("ols", "nginx"):
+            continue
+        try:
+            # 2. Tái tạo VHost gốc sạch từ template
+            created_ok = False
+            if os.path.isfile(script_vhost):
+                env_flags = ["SKIP_RELOAD=1", "SKIP_FW=1"] if skip_reload else ["SKIP_FW=1"]
+                p = subprocess.run(
+                    ["sudo", "env", *env_flags, script_vhost, "add", isolated_user, clean_domain, ws, php_ver, hosting_user],
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=45,
+                )
+                created_ok = (p.returncode == 0)
+                if not created_ok:
+                    errors.append(f"vhost_manager({ws}): {(p.stderr or p.stdout).strip()}")
+            if not created_ok and os.path.isfile(gatekeeper_vhost):
+                p = subprocess.run(
+                    [gatekeeper_vhost, "add", isolated_user, clean_domain, ws, php_ver, hosting_user],
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=45,
+                )
+                created_ok = (p.returncode == 0)
+
+            # 3. Áp dụng VHost settings từ vhost_config_json (nếu có)
+            if ws == "ols":
+                conf_path = f"/usr/local/lsws/conf/vhosts/{clean_domain}/vhconf.conf"
+            else:
+                user_conf = f"/etc/nginx/conf.d/{isolated_user}/{clean_domain}.conf"
+                conf_path = user_conf if os.path.exists(user_conf) else f"/etc/nginx/conf.d/{clean_domain}.conf"
+
+            if vhost_data and os.path.exists(conf_path):
+                cur_vh = read_file_privileged(conf_path)
+                if cur_vh:
+                    try:
+                        vh_req = VhostSettingsRequest(**{
+                            k: v for k, v in vhost_data.items()
+                            if k in VhostSettingsRequest.__fields__
+                        })
+                        new_vh = apply_vhost_settings(cur_vh, ws, clean_domain, vh_req, php_ver=php_ver)
+                        if ws == "ols":
+                            new_vh = re.sub(r"^\s*env\s+PHP_INI_SCAN_DIR=.*\n?", "", new_vh, flags=re.MULTILINE)
+                        subprocess.run(["sudo", "tee", conf_path], input=new_vh.replace("\r\n", "\n"), text=True, stdout=subprocess.DEVNULL, check=False)
+                        subprocess.run(["sudo", "chmod", "644", conf_path], check=False)
+                        if ws == "ols":
+                            subprocess.run(["sudo", "chown", "lsadm:lsadm", conf_path], check=False)
+                    except Exception as ve:
+                        errors.append(f"vhost_config({ws}): {ve}")
+
+            # 4. Áp dụng PHP Extensions, PHP-FPM Pool hoặc OLS LSAPI + phpIniOverride
+            if ws == "nginx":
+                if exts_list:
+                    sync_user_php_scan_dir(isolated_user, php_ver, exts_list)
+                    sync_fpm_pool_extensions(isolated_user, php_ver, exts_list)
+                pool_path = f"/etc/php/{php_ver}/fpm/users/{isolated_user}.conf"
+                if os.path.exists(pool_path):
+                    p_txt = read_file_privileged(pool_path) or ""
+                    if disable_funcs:
+                        p_txt = re.sub(r"^php_admin_value\[disable_functions\]\s*=.*\n?", "", p_txt, flags=re.MULTILINE)
+                        p_txt += f"\nphp_admin_value[disable_functions] = {disable_funcs}\n"
+                    for d_key in ("memory_limit", "upload_max_filesize", "post_max_size", "max_execution_time", "max_input_time", "max_input_vars"):
+                        if php_ini_data.get(d_key):
+                            p_txt = re.sub(rf"^php_value\[{d_key}\]\s*=.*\n?", "", p_txt, flags=re.MULTILINE)
+                            p_txt += f"php_value[{d_key}] = {php_ini_data[d_key]}\n"
+                    if runtime_data:
+                        for pm_key, ini_key in (
+                            ("pm", "pm"),
+                            ("pm_max_children", "pm.max_children"),
+                            ("pm_start_servers", "pm.start_servers"),
+                            ("pm_min_spare_servers", "pm.min_spare_servers"),
+                            ("pm_max_spare_servers", "pm.max_spare_servers"),
+                            ("pm_max_requests", "pm.max_requests"),
+                        ):
+                            if runtime_data.get(pm_key) is not None:
+                                p_txt = re.sub(rf"^{re.escape(ini_key)}\s*=.*\n?", "", p_txt, flags=re.MULTILINE)
+                                p_txt += f"{ini_key} = {runtime_data[pm_key]}\n"
+                    subprocess.run(["sudo", "tee", pool_path], input=p_txt, text=True, stdout=subprocess.DEVNULL, check=False)
+            elif ws == "ols":
+                if os.path.exists(conf_path):
+                    vh_c = read_file_privileged(conf_path) or ""
+                    # Gỡ PHP_INI_SCAN_DIR trỏ sang PHP-FPM
+                    vh_c = re.sub(r"^\s*env\s+PHP_INI_SCAN_DIR=.*\n?", "", vh_c, flags=re.MULTILINE)
+                    # Cập nhật phpIniOverride từ DB
+                    ini_overrides: List[str] = []
+                    for d_key in ("memory_limit", "upload_max_filesize", "post_max_size", "max_execution_time", "max_input_time", "max_input_vars"):
+                        if php_ini_data.get(d_key):
+                            ini_overrides.append(f"  php_value {d_key} {php_ini_data[d_key]}")
+                    if disable_funcs:
+                        ini_overrides.append(f"  php_admin_value disable_functions {disable_funcs}")
+                    if ini_overrides:
+                        vh_c = re.sub(r"phpIniOverride\s*\{[\s\S]*?\}\s*", "", vh_c)
+                        vh_c = vh_c.rstrip() + "\n\nphpIniOverride  {\n" + "\n".join(ini_overrides) + "\n}\n"
+                    # Cập nhật LSAPI children từ runtime_data (nếu có)
+                    if runtime_data and runtime_data.get("max_children") is not None:
+                        try:
+                            m_ch = int(runtime_data["max_children"])
+                            vh_c = re.sub(r"(maxConns\s+)\d+", rf"\g<1>{m_ch}", vh_c)
+                            vh_c = re.sub(r"((?:PHP_)?LSAPI_CHILDREN=)\d+", rf"\g<1>{m_ch}", vh_c)
+                        except Exception:
+                            pass
+                    subprocess.run(["sudo", "tee", conf_path], input=vh_c, text=True, stdout=subprocess.DEVNULL, check=False)
+                    subprocess.run(["sudo", "chown", "lsadm:lsadm", conf_path], check=False)
+                    subprocess.run(["sudo", "chmod", "644", conf_path], check=False)
+
+            # 5. Áp dụng Rewrite Rules từ rewrite_rules_json
+            if ws == "ols" and rewrite_data.get("htaccess") is not None and os.path.isdir(doc_root):
+                ht_path = os.path.join(doc_root, ".htaccess")
+                subprocess.run(["sudo", "tee", ht_path], input=str(rewrite_data["htaccess"]), text=True, stdout=subprocess.DEVNULL, check=False)
+                subprocess.run(["sudo", "chown", f"{isolated_user}:{isolated_user}", ht_path], check=False)
+                subprocess.run(["sudo", "chmod", "644", ht_path], check=False)
+            elif ws == "nginx" and rewrite_data:
+                paths = _ensure_nginx_user_structure(clean_domain, isolated_user)
+                if rewrite_data.get("nginx_rules") is not None:
+                    subprocess.run(["sudo", "tee", paths["rules"]], input=str(rewrite_data["nginx_rules"]), text=True, stdout=subprocess.DEVNULL, check=False)
+                for ck in ("custom1", "custom2", "custom3", "custom4"):
+                    if rewrite_data.get(ck) is not None:
+                        subprocess.run(["sudo", "tee", paths[ck]], input=str(rewrite_data[ck]), text=True, stdout=subprocess.DEVNULL, check=False)
+
+            # 6. Tự động gắn lại SSL nếu ssl_enabled=1 và chứng chỉ đã có trên đĩa
+            if int(d_dict.get("ssl_enabled") or 0) == 1:
+                cert_full = f"/etc/letsencrypt/live/{clean_domain}/fullchain.pem"
+                cert_key = f"/etc/letsencrypt/live/{clean_domain}/privkey.pem"
+                if os.path.exists(cert_full) and os.path.exists(cert_key) and os.path.isfile(script_vhost):
+                    subprocess.run(
+                        ["sudo", "env", "SKIP_RELOAD=1", script_vhost, "ssl-enable", isolated_user, clean_domain, ws, cert_full, cert_key],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+                    )
+
+            synced.append(ws)
+        except Exception as e:
+            errors.append(f"{ws}: {e}")
+
+    return {"ok": len(synced) > 0, "synced_webservers": synced, "errors": errors}
 
 
 @router.get("/")
@@ -5190,6 +5426,9 @@ async def save_domain_vhost_settings(domain_id: int, req: VHostSettingsUpdateReq
                     "detail": t_res.stderr.strip()
                 }
 
+        # Lưu cấu hình VHost vào DB để đồng bộ khi Rewrite Config hoặc Restore
+        await _save_domain_json_col(domain_id, "vhost_config_json", req.dict(exclude_none=True))
+
         # Gọi C SUID Gatekeeper để reload và chuẩn hóa phân quyền vhost
         try:
             res_gate = await run_gatekeeper("vhost", "reload-vhost", isolated_user, clean_domain, ws, php_ver)
@@ -5366,6 +5605,9 @@ async def save_domain_vhost_config(domain_id: int, req: VHostConfigRequest, curr
                     "message": f"Kiểm tra cú pháp Nginx thất bại. Đã tự động khôi phục cấu hình trước đó: {t_res.stderr.strip()}",
                     "detail": t_res.stderr.strip()
                 }
+
+        # Lưu cấu hình VHost vào DB để đồng bộ khi Rewrite Config hoặc Restore
+        await _save_domain_json_col(domain_id, "vhost_config_json", req.dict(exclude_none=True))
 
         # Gọi C SUID Gatekeeper để reload và chuẩn hóa phân quyền vhost
         try:
@@ -5658,6 +5900,13 @@ async def save_domain_rewrite_rules(domain_id: int, req: RewriteRulesRequest, cu
             raise HTTPException(status_code=400, detail=f"Lỗi cú pháp Nginx (đã tự khôi phục bản cũ):\n{err_msg}")
 
         subprocess.run(["sudo", "nginx", "-s", "reload"], check=False)
+        existing_rw = _parse_json_dict(domain["rewrite_rules_json"] if "rewrite_rules_json" in domain.keys() else "")
+        existing_rw["nginx_rules"] = normalized_rules
+        for ck in ("custom1", "custom2", "custom3", "custom4"):
+            val = getattr(req, ck, None)
+            if val is not None:
+                existing_rw[ck] = val.replace("\r\n", "\n")
+        await _save_domain_json_col(domain_id, "rewrite_rules_json", existing_rw)
         return {
             "status": "success",
             "webserver": "nginx",
@@ -5692,6 +5941,11 @@ async def save_domain_rewrite_rules(domain_id: int, req: RewriteRulesRequest, cu
             pass
     subprocess.run(["sudo", "pkill", "-9", "-u", isolated_user, "-f", "lsphp"], check=False)
     subprocess.run(["sudo", "/usr/local/lsws/bin/lswsctrl", "restart"], check=False)
+
+    if not (req.folder or "").strip():
+        existing_rw = _parse_json_dict(domain["rewrite_rules_json"] if "rewrite_rules_json" in domain.keys() else "")
+        existing_rw["htaccess"] = normalized_rules
+        await _save_domain_json_col(domain_id, "rewrite_rules_json", existing_rw)
 
     return {"status": "success", "webserver": "ols", "path": ht_path, "message": "Đã lưu .htaccess, áp dụng VHost và khởi động lại LSPHP Pool thành công!"}
 
