@@ -348,10 +348,17 @@ async def sync_all_databases(current_user: dict = Depends(get_current_user)):
     try:
         if current_user["role"] == "admin":
             cursor_doms = await db.execute("SELECT id, user_id, domain_name, document_root FROM domains WHERE is_system = 0")
-        elif current_user.get("web_domain_id"):
-            cursor_doms = await db.execute("SELECT id, user_id, domain_name, document_root FROM domains WHERE id = ?", (current_user["web_domain_id"],))
+        elif current_user.get("web_domain_id") or (current_user.get("role") or "").strip().lower() == "application":
+            dom_id_app = int(current_user.get("web_domain_id") or 0)
+            cursor_doms = await db.execute(
+                "SELECT id, user_id, domain_name, document_root FROM domains WHERE (id = ? OR app_user_id = ?) AND is_system = 0",
+                (dom_id_app, current_user["id"]),
+            )
         else:
-            cursor_doms = await db.execute("SELECT id, user_id, domain_name, document_root FROM domains WHERE user_id = ? AND is_system = 0", (current_user["id"],))
+            cursor_doms = await db.execute(
+                "SELECT id, user_id, domain_name, document_root FROM domains WHERE (user_id = ? OR app_user_id IN (SELECT id FROM users WHERE parent_id = ? AND role = 'application')) AND is_system = 0",
+                (current_user["id"], current_user["id"]),
+            )
         doms = [dict(r) for r in await cursor_doms.fetchall()]
 
         # 1. Lấy danh sách DB & DB User thực tế từ MariaDB/MySQL
@@ -504,23 +511,34 @@ async def create_database(req: DatabaseCreateRequest, current_user: dict = Depen
     db = await get_db_connection()
     
     # 0. Kiểm tra quyền sở hữu domain_id (chống IDOR) và giới hạn max_databases
+    role_lower = (current_user.get("role") or "").strip().lower()
+    is_app_actor = role_lower == "application" or bool(current_user.get("web_domain_id"))
     target_owner_id = current_user["id"]
+    quota_owner_id = current_user["id"]
     effective_domain_id = current_user.get("web_domain_id") or req.domain_id
 
-    if current_user.get("web_domain_id"):
-        if req.domain_id and int(req.domain_id) != int(current_user["web_domain_id"]):
+    if is_app_actor:
+        app_dom_id = int(current_user.get("web_domain_id") or 0)
+        if not app_dom_id:
+            d_lookup = await db.execute("SELECT id FROM domains WHERE app_user_id = ? LIMIT 1", (current_user["id"],))
+            d_lrow = await d_lookup.fetchone()
+            if d_lrow and d_lrow["id"]:
+                app_dom_id = int(d_lrow["id"])
+        if req.domain_id and app_dom_id and int(req.domain_id) != app_dom_id:
             await db.close()
             raise HTTPException(status_code=403, detail="Bạn chỉ được phép tạo cơ sở dữ liệu cho Web Application hiện tại.")
-        effective_domain_id = int(current_user["web_domain_id"])
+        effective_domain_id = app_dom_id or req.domain_id
 
     if effective_domain_id:
         dom_chk = await db.execute("""
-            SELECT d.id, d.user_id, d.domain_name,
+            SELECT d.id, d.user_id, d.app_user_id, d.domain_name,
                    COALESCE(d.max_databases, p_dom.max_databases, u.max_databases, p_u.max_databases, 10) as dom_max_db,
                    u.parent_id,
+                   au.parent_id as app_parent_id,
                    COALESCE(u.max_databases, p_u.max_databases, 10) as user_max_db
             FROM domains d
             JOIN users u ON d.user_id = u.id
+            LEFT JOIN users au ON d.app_user_id = au.id
             LEFT JOIN packages p_dom ON d.package_id = p_dom.id
             LEFT JOIN packages p_u ON u.package_id = p_u.id
             WHERE d.id = ?
@@ -529,15 +547,16 @@ async def create_database(req: DatabaseCreateRequest, current_user: dict = Depen
         if not dom_info:
             await db.close()
             raise HTTPException(status_code=404, detail="Không tìm thấy Web Application chỉ định.")
-        if current_user["role"] == "reseller" and dom_info["user_id"] != current_user["id"] and dom_info["parent_id"] != current_user["id"]:
+        if role_lower == "reseller" and dom_info["user_id"] != current_user["id"] and dom_info["parent_id"] != current_user["id"]:
             await db.close()
             raise HTTPException(status_code=403, detail="Bạn không có quyền tạo cơ sở dữ liệu cho website này.")
-        elif current_user["role"] not in ("admin", "reseller") and not current_user.get("web_domain_id") and dom_info["user_id"] != current_user["id"]:
+        elif role_lower not in ("admin", "reseller") and not is_app_actor and dom_info["user_id"] != current_user["id"] and dom_info["app_parent_id"] != current_user["id"]:
             await db.close()
             raise HTTPException(status_code=403, detail="Bạn không có quyền tạo cơ sở dữ liệu cho website này.")
-        target_owner_id = dom_info["user_id"]
+        quota_owner_id = dom_info["user_id"]
+        target_owner_id = current_user["id"] if is_app_actor else dom_info["user_id"]
 
-        if current_user["role"] != "admin":
+        if role_lower != "admin":
             cnt_dom_cur = await db.execute("SELECT COUNT(*) FROM databases WHERE domain_id = ?", (effective_domain_id,))
             dom_db_count = (await cnt_dom_cur.fetchone())[0]
             dom_limit = int(dom_info["dom_max_db"] or 0)
@@ -547,7 +566,7 @@ async def create_database(req: DatabaseCreateRequest, current_user: dict = Depen
                     status_code=403,
                     detail=f"Web Application '{dom_info['domain_name']}' đã đạt giới hạn tối đa {dom_limit} cơ sở dữ liệu (hiện có {dom_db_count}/{dom_limit})."
                 )
-            cnt_usr_cur = await db.execute("SELECT COUNT(*) FROM databases WHERE user_id = ?", (target_owner_id,))
+            cnt_usr_cur = await db.execute("SELECT COUNT(*) FROM databases WHERE user_id = ?", (quota_owner_id,))
             usr_db_count = (await cnt_usr_cur.fetchone())[0]
             usr_limit = int(dom_info["user_max_db"] or 0)
             if usr_db_count >= usr_limit:
@@ -584,8 +603,8 @@ async def create_database(req: DatabaseCreateRequest, current_user: dict = Depen
         raise HTTPException(status_code=400, detail="Tên Database và User chỉ được chứa chữ cái, số và dấu gạch dưới")
 
     app_username = ""
-    if req.domain_id:
-        dom_cur = await db.execute("SELECT domain_name FROM domains WHERE id = ?", (req.domain_id,))
+    if effective_domain_id:
+        dom_cur = await db.execute("SELECT domain_name FROM domains WHERE id = ?", (effective_domain_id,))
         dom_row = await dom_cur.fetchone()
         if dom_row and dom_row["domain_name"]:
             app_username = re.sub(r'[^a-zA-Z0-9]', '', str(dom_row["domain_name"])).lower()
@@ -630,8 +649,35 @@ FLUSH PRIVILEGES;
 
     # 3. Lưu vào CSDL SQLite Panel
     await _ensure_db_extra_cols(db)
-    init_assign_dom = int(req.assigned_domain_id) if req.assigned_domain_id else (int(effective_domain_id) if effective_domain_id else None)
-    init_assign_app = int(req.assigned_app_user_id) if req.assigned_app_user_id else None
+    if is_app_actor:
+        init_assign_dom = int(effective_domain_id) if effective_domain_id else None
+        init_assign_app = int(current_user["id"])
+    else:
+        init_assign_dom = int(req.assigned_domain_id) if req.assigned_domain_id else (int(effective_domain_id) if effective_domain_id else None)
+        init_assign_app = int(req.assigned_app_user_id) if req.assigned_app_user_id else None
+        if init_assign_dom and role_lower != "admin":
+            d_chk = await db.execute(
+                "SELECT d.user_id, u.parent_id, u.reseller_id, au.parent_id as app_parent_id FROM domains d JOIN users u ON d.user_id = u.id LEFT JOIN users au ON d.app_user_id = au.id WHERE d.id = ? LIMIT 1",
+                (init_assign_dom,),
+            )
+            d_crow = await d_chk.fetchone()
+            if not d_crow:
+                raise HTTPException(status_code=404, detail="Không tìm thấy Web Application được gán.")
+            uid_cur = int(current_user["id"])
+            if role_lower == "user" and int(d_crow["user_id"] or 0) != uid_cur and int(d_crow["app_parent_id"] or 0) != uid_cur:
+                raise HTTPException(status_code=403, detail="Bạn không có quyền gán database cho Web Application này.")
+            if role_lower == "reseller" and uid_cur not in (int(d_crow["user_id"] or 0), int(d_crow["parent_id"] or 0), int(d_crow["reseller_id"] or 0)):
+                raise HTTPException(status_code=403, detail="Bạn không có quyền gán database cho Web Application này.")
+        if init_assign_app and role_lower != "admin":
+            a_chk = await db.execute("SELECT parent_id, reseller_id FROM users WHERE id = ? LIMIT 1", (init_assign_app,))
+            a_crow = await a_chk.fetchone()
+            if not a_crow:
+                raise HTTPException(status_code=404, detail="Không tìm thấy tài khoản Web Application được gán.")
+            uid_cur = int(current_user["id"])
+            if role_lower == "user" and int(a_crow["parent_id"] or 0) != uid_cur:
+                raise HTTPException(status_code=403, detail="Web Application không thuộc quyền quản lý của bạn.")
+            if role_lower == "reseller" and uid_cur not in (int(a_crow["parent_id"] or 0), int(a_crow["reseller_id"] or 0)):
+                raise HTTPException(status_code=403, detail="Web Application không thuộc quyền quản lý của bạn.")
     if init_assign_dom and not init_assign_app:
         d_app = await db.execute("SELECT app_user_id FROM domains WHERE id = ? LIMIT 1", (init_assign_dom,))
         d_app_row = await d_app.fetchone()
@@ -1136,9 +1182,12 @@ async def get_mysql_controller_stats_endpoint(current_user: dict = Depends(get_c
     
     # Map DB user sang Domain / Owner nếu có trong bảng databases
     db = await get_db_connection()
+    await _ensure_db_extra_cols(db)
     cur = await db.execute(
-        "SELECT db.db_name, db.db_user, u.username as owner_username, d.domain_name "
-        "FROM databases db JOIN users u ON db.user_id = u.id LEFT JOIN domains d ON db.domain_id = d.id"
+        "SELECT db.id, db.user_id, db.domain_id, db.assigned_domain_id, db.assigned_app_user_id, "
+        "db.db_name, db.db_user, u.username as owner_username, COALESCE(ad.domain_name, d.domain_name) as domain_name "
+        "FROM databases db JOIN users u ON db.user_id = u.id "
+        "LEFT JOIN domains d ON db.domain_id = d.id LEFT JOIN domains ad ON db.assigned_domain_id = ad.id"
     )
     db_rows = await cur.fetchall()
     await db.close()
@@ -1150,7 +1199,8 @@ async def get_mysql_controller_stats_endpoint(current_user: dict = Depends(get_c
             user_map[u_clean] = {
                 "owner": r["owner_username"],
                 "domain": r["domain_name"] or "",
-                "db_name": r["db_name"]
+                "db_name": r["db_name"],
+                "db_row": dict(r),
             }
 
     enriched = []

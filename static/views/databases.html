@@ -906,6 +906,11 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                                         </td>
                                                         <td class="py-2.5 px-2.5 font-mono font-medium text-slate-100">
                                                             <div class="truncate" :title="db.db_name">{{ db.db_name }}</div>
+                                                            <div v-if="db.domain_name && db.domain_name !== 'Chưa gán'" class="text-[10px] font-sans text-sky-400 truncate mt-0.5 flex items-center gap-1" :title="'Web App: ' + db.domain_name">
+                                                                <i data-lucide="globe" class="w-3 h-3 shrink-0"></i>
+                                                                <span class="truncate">{{ db.domain_name }}</span>
+                                                            </div>
+                                                            <div v-else class="text-[10px] font-sans text-slate-500 truncate mt-0.5">Chưa gán Web App</div>
                                                         </td>
                                                         <td class="py-2.5 px-2.5 font-mono text-slate-300">
                                                             <div class="flex items-center justify-between gap-1 min-w-0">
