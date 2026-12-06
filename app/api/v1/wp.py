@@ -1669,14 +1669,8 @@ async def toggle_wpc_optimize(instance_id: int, req: WPCOptimizeToggleRequest, c
     inst = await _fetch_wp_instance_authorized(instance_id, current_user)
 
     file_name = req.file_name.strip()
-    if not file_name.startswith("wpc-optimize-") or not file_name.endswith(".php"):
+    if not re.match(r"^wpc-optimize-[a-zA-Z0-9_-]+\.php$", file_name):
         raise HTTPException(status_code=400, detail="Tên file MU-Plugin không hợp lệ")
-
-    if not re.match(r"^[A-Z][A-Z0-9_]{1,63}$", req.constant or ""):
-        raise HTTPException(status_code=400, detail="Tên hằng số WP Define không hợp lệ")
-    val_str = str(req.value or "").strip()
-    if any(ch in val_str for ch in ("\n", "\r", "\x00", ";", "`", "$", "'", '"', "<", ">", "\\")):
-        raise HTTPException(status_code=400, detail="Giá trị WP Define chứa ký tự không an toàn")
     enable_str = "1" if req.enable else "0"
     res = await run_gatekeeper(
         "wp", "wpc_optimize", inst["owner_username"], inst["domain_name"],
