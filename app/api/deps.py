@@ -187,7 +187,7 @@ async def get_current_user(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Tai khoan dang bi khoa")
     if not anc_ok:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=anc_err or "Tai khoan cha dang bi khoa")
-    if payload.get("tv") is not None and int(payload.get("tv")) != int(user["token_version"]):
+    if payload.get("tv") is None or int(payload.get("tv")) != int(user["token_version"]):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Phien dang nhap da het han do thay doi thong tin tai khoan",

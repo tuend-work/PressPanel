@@ -775,7 +775,7 @@ EOF
 
                     VHOST_RATE="${RATE_LIMIT:-}"
                     if [ -z "$VHOST_RATE" ] && [ -f "$WPC_DIR/data/panel.db" ]; then
-                        VHOST_RATE=$(sqlite3 "$WPC_DIR/data/panel.db" "SELECT rate_limit FROM domains WHERE domain_name = '$DOMAIN' LIMIT 1;" 2>/dev/null || true)
+                        VHOST_RATE=$(python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); r=c.execute('SELECT rate_limit FROM domains WHERE domain_name=? LIMIT 1',(sys.argv[2],)).fetchone(); print(r[0] if r and r[0] is not None else '')" "$WPC_DIR/data/panel.db" "$DOMAIN" 2>/dev/null || true)
                     fi
                     VHOST_RATE="${VHOST_RATE:-0}"
 

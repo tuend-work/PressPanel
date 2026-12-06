@@ -1017,6 +1017,14 @@ async def clone_wordpress(req: WPCloneRequest, current_user: dict = Depends(get_
     username = src_inst["owner_username"]
     src_domain = src_inst["domain_name"]
     dest_domain = req.dest_domain_name.strip().lower()
+    if not re.match(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$", dest_domain):
+        await db.close()
+        raise HTTPException(status_code=400, detail="Tên miền đích không hợp lệ")
+    dest_cur = await db.execute("SELECT id, user_id FROM domains WHERE domain_name = ?", (dest_domain,))
+    dest_dom = await dest_cur.fetchone()
+    if dest_dom and current_user["role"] != "admin" and dest_dom["user_id"] != current_user["id"]:
+        await db.close()
+        raise HTTPException(status_code=403, detail="Bạn không có quyền ghi đè lên tên miền đích này")
 
     # Chạy gatekeeper clone: wp clone <username> <src_domain> <dest_domain>
     res = await run_gatekeeper("wp", "clone", username, src_domain, dest_domain)
@@ -1270,7 +1278,11 @@ async def reinstall_plugin_clean(instance_id: int, req: WPPluginReinstallRequest
     uname = inst["owner_username"]
     domain = _wp_domain_arg(inst)
     slug = req.slug.strip()
+    if not re.match(r"^[a-zA-Z0-9._-]+$", slug) or ".." in slug:
+        raise HTTPException(status_code=400, detail="Tên slug plugin không hợp lệ")
     zip_url = req.zip_url.strip() if req.zip_url else f"https://downloads.wordpress.org/plugin/{slug}.zip"
+    if not zip_url.startswith("https://"):
+        raise HTTPException(status_code=400, detail="Chỉ hỗ trợ tải ZIP qua giao thức HTTPS")
 
     res = await run_gatekeeper("wp", "download_zip", uname, domain, "plugin", slug, zip_url)
     if res.get("status") == "error":
@@ -1300,6 +1312,8 @@ async def toggle_plugin(instance_id: int, req: WPPluginToggleRequest, current_us
         raise HTTPException(status_code=400, detail="Không thể đọc cơ sở dữ liệu để bật/tắt plugin")
 
     plugin_file = req.plugin_file.strip()
+    if not re.match(r"^[a-zA-Z0-9._/-]+\.php$", plugin_file) or ".." in plugin_file:
+        raise HTTPException(status_code=400, detail="Đường dẫn plugin_file không hợp lệ")
 
     # Lấy danh sách plugin đang active
     sql = f"SELECT option_value FROM {cfg['table_prefix']}options WHERE option_name = 'active_plugins' LIMIT 1;"
@@ -1321,8 +1335,8 @@ async def toggle_plugin(instance_id: int, req: WPPluginToggleRequest, current_us
         serialized_parts.append(f'i:{idx};s:{len(item)}:"{item}";')
     serialized_str = f'a:{len(items)}:{{{"" .join(serialized_parts)}}}'
 
-    # Escape quotes
-    escaped_str = serialized_str.replace("'", "\\'")
+    # Escape quotes & backslashes
+    escaped_str = serialized_str.replace("\\", "\\\\").replace("'", "\\'")
     update_sql = f"UPDATE {cfg['table_prefix']}options SET option_value = '{escaped_str}' WHERE option_name = 'active_plugins';"
     await run_mysql_query(cfg, update_sql)
 
@@ -1343,6 +1357,8 @@ async def delete_plugin(instance_id: int, req: WPPluginReinstallRequest, current
     uname = inst["owner_username"]
     domain = _wp_domain_arg(inst)
     slug = req.slug.strip()
+    if not re.match(r"^[a-zA-Z0-9._-]+$", slug) or ".." in slug:
+        raise HTTPException(status_code=400, detail="Tên slug plugin không hợp lệ")
 
     res = await run_gatekeeper("wp", "delete_item", uname, domain, "plugin", slug)
     if res.get("status") == "error":
@@ -1420,10 +1436,13 @@ async def activate_theme(instance_id: int, req: WPThemeActionRequest, current_us
     docroot = inst["document_root"] or resolve_target_dir(inst["owner_username"], inst["domain_name"])
     cfg = parse_wp_config_file(docroot)
     slug = req.slug.strip()
+    if not re.match(r"^[a-zA-Z0-9._-]+$", slug):
+        raise HTTPException(status_code=400, detail="Tên theme slug không hợp lệ")
+    esc_slug = slug.replace("\\", "\\\\").replace("'", "\\'")
 
     sql = f"""
-    UPDATE {cfg['table_prefix']}options SET option_value = '{slug}' WHERE option_name = 'template';
-    UPDATE {cfg['table_prefix']}options SET option_value = '{slug}' WHERE option_name = 'stylesheet';
+    UPDATE {cfg['table_prefix']}options SET option_value = '{esc_slug}' WHERE option_name = 'template';
+    UPDATE {cfg['table_prefix']}options SET option_value = '{esc_slug}' WHERE option_name = 'stylesheet';
     """
     await run_mysql_query(cfg, sql)
 
@@ -1439,7 +1458,11 @@ async def reinstall_theme_clean(instance_id: int, req: WPThemeActionRequest, cur
     uname = inst["owner_username"]
     domain = _wp_domain_arg(inst)
     slug = req.slug.strip()
+    if not re.match(r"^[a-zA-Z0-9._-]+$", slug) or ".." in slug:
+        raise HTTPException(status_code=400, detail="Tên slug theme không hợp lệ")
     zip_url = req.zip_url.strip() if req.zip_url else f"https://downloads.wordpress.org/theme/{slug}.zip"
+    if not zip_url.startswith("https://"):
+        raise HTTPException(status_code=400, detail="Chỉ hỗ trợ tải ZIP qua giao thức HTTPS")
 
     res = await run_gatekeeper("wp", "download_zip", uname, domain, "theme", slug, zip_url)
     if res.get("status") == "error":
@@ -1551,7 +1574,10 @@ async def modify_wp_user(instance_id: int, req: WPUserModifyRequest, current_use
 
     updates = []
     if req.user_email:
-        updates.append(f"user_email = '{req.user_email.strip()}'")
+        clean_email = req.user_email.strip()
+        if not re.match(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$", clean_email):
+            raise HTTPException(status_code=400, detail="Email không hợp lệ")
+        updates.append(f"user_email = '{clean_email}'")
 
     if req.user_pass:
         # Sử dụng MD5 fallback hoặc cập nhật pass
@@ -1561,15 +1587,17 @@ async def modify_wp_user(instance_id: int, req: WPUserModifyRequest, current_use
         updates.append(f"user_pass = '{md5_pass}'")
 
     if updates:
-        sql = f"UPDATE {prefix}users SET {', '.join(updates)} WHERE ID = {req.user_id};"
+        sql = f"UPDATE {prefix}users SET {', '.join(updates)} WHERE ID = {int(req.user_id)};"
         await run_mysql_query(cfg, sql)
 
     if req.role:
         role = req.role.strip().lower()
+        if not re.match(r"^[a-z0-9_-]{1,32}$", role):
+            raise HTTPException(status_code=400, detail="Vai trò WordPress không hợp lệ")
         role_serialized = f'a:1:{{s:{len(role)}:"{role}";b:1;}}'
         sql_role = f"""
         UPDATE {prefix}usermeta SET meta_value = '{role_serialized}'
-        WHERE user_id = {req.user_id} AND meta_key = '{prefix}capabilities';
+        WHERE user_id = {int(req.user_id)} AND meta_key = '{prefix}capabilities';
         """
         await run_mysql_query(cfg, sql_role)
 
@@ -1620,6 +1648,11 @@ async def save_wp_define(instance_id: int, req: WPDefineSaveRequest, current_use
     """Cập nhật giá trị WP Define trong wp-config.php an toàn"""
     inst = await _fetch_wp_instance_authorized(instance_id, current_user)
 
+    if not re.match(r"^[A-Z][A-Z0-9_]{1,63}$", req.constant or ""):
+        raise HTTPException(status_code=400, detail="Tên hằng số WP Define không hợp lệ")
+    val_str = str(req.value or "").strip()
+    if any(ch in val_str for ch in ("\n", "\r", "\x00", ";", "`", "$", "'", '"', "<", ">", "\\")):
+        raise HTTPException(status_code=400, detail="Giá trị WP Define chứa ký tự không an toàn")
     enable_str = "1" if req.enable else "0"
     res = await run_gatekeeper(
         "wp", "config_define", inst["owner_username"], inst["domain_name"],
@@ -1639,6 +1672,11 @@ async def toggle_wpc_optimize(instance_id: int, req: WPCOptimizeToggleRequest, c
     if not file_name.startswith("wpc-optimize-") or not file_name.endswith(".php"):
         raise HTTPException(status_code=400, detail="Tên file MU-Plugin không hợp lệ")
 
+    if not re.match(r"^[A-Z][A-Z0-9_]{1,63}$", req.constant or ""):
+        raise HTTPException(status_code=400, detail="Tên hằng số WP Define không hợp lệ")
+    val_str = str(req.value or "").strip()
+    if any(ch in val_str for ch in ("\n", "\r", "\x00", ";", "`", "$", "'", '"', "<", ">", "\\")):
+        raise HTTPException(status_code=400, detail="Giá trị WP Define chứa ký tự không an toàn")
     enable_str = "1" if req.enable else "0"
     res = await run_gatekeeper(
         "wp", "wpc_optimize", inst["owner_username"], inst["domain_name"],
@@ -1822,6 +1860,9 @@ async def bulk_update_plugin(slug: str, current_user: dict = Depends(get_current
     """Cập nhật / Làm sạch hàng loạt Plugin trên toàn server qua Direct ZIP"""
     if current_user["role"] != "admin":
         raise HTTPException(status_code=403, detail="Chỉ có Quản trị viên mới được cập nhật toàn server")
+    slug = slug.strip()
+    if not re.match(r"^[a-zA-Z0-9._-]+$", slug) or ".." in slug:
+        raise HTTPException(status_code=400, detail="Tên slug plugin không hợp lệ")
 
     db = await get_db_connection()
     cursor = await db.execute("""

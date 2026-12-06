@@ -1821,6 +1821,26 @@ def _build_dest_config(req: DestinationCreateReq, existing_cfg: Optional[Dict[st
 
     if cfg_out is None:
         raise HTTPException(status_code=400, detail=f"Destination '{stype}' chưa được hỗ trợ!")
+    # Chống SSRF: chặn endpoint/host trỏ vào loopback, mạng nội bộ hoặc metadata
+    target_ssrf = (cfg_out.get("endpoint") or cfg_out.get("host") or "").strip()
+    if target_ssrf:
+        import ipaddress, socket
+        from urllib.parse import urlparse
+        parsed_ep = urlparse(target_ssrf if "://" in target_ssrf else f"tcp://{target_ssrf}")
+        hostname = (parsed_ep.hostname or "").strip().lower()
+        if hostname in ("localhost", "ip6-localhost", "0.0.0.0", "127.0.0.1", "::1") or hostname.endswith(".local"):
+            raise HTTPException(status_code=400, detail="Không được phép kết nối tới địa chỉ nội bộ hoặc loopback!")
+        if hostname:
+            try:
+                addr_infos = socket.getaddrinfo(hostname, None)
+                for ai in addr_infos:
+                    ip_obj = ipaddress.ip_address(ai[4][0])
+                    if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved or ip_obj.is_multicast:
+                        raise HTTPException(status_code=400, detail="Không được phép kết nối tới IP nội bộ, loopback hoặc metadata!")
+            except HTTPException:
+                raise
+            except Exception:
+                pass
     cfg_out.pop("bwlimit", None)
     comp = str((req.compression if req.compression is not None else ex.get("compression", "uncompressed")) or "uncompressed").strip().lower()
     if comp not in ("uncompressed", "zip", "pigz", "gzip", "zstd", "none"):

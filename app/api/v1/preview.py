@@ -129,10 +129,18 @@ async def proxy_domain_preview(domain_id: int, subpath: str, request: Request, p
         "X-Forwarded-Proto": request.url.scheme or "http",
         "X-Real-IP": request.client.host if request.client else "127.0.0.1",
     }
-    for h_name in ("accept", "content-type", "user-agent", "cookie", "referer"):
+    for h_name in ("accept", "content-type", "user-agent", "referer"):
         val = request.headers.get(h_name)
         if val:
             fwd_headers[h_name.title()] = val
+    raw_cookie = request.headers.get("cookie")
+    if raw_cookie:
+        safe_cookies = [
+            c.strip() for c in raw_cookie.split(";")
+            if c.strip() and not c.strip().lower().startswith("pp_portal_ok=")
+        ]
+        if safe_cookies:
+            fwd_headers["Cookie"] = "; ".join(safe_cookies)
 
     body = await request.body()
     try:
@@ -162,6 +170,9 @@ async def proxy_domain_preview(domain_id: int, subpath: str, request: Request, p
         txt = _rewrite_preview_text(txt, domain_name, preview_base)
         resp_body = txt.encode("utf-8")
 
+    # Cô lập origin cho preview để chặn XSS đọc localStorage/cookie của PressPanel
+    out_headers["Content-Security-Policy"] = "sandbox allow-scripts allow-forms allow-popups"
+    out_headers["X-Content-Type-Options"] = "nosniff"
     response = Response(content=resp_body, status_code=status_code, headers=out_headers, media_type=content_type or None)
     if pt:
         response.set_cookie(

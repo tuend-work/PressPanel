@@ -29,6 +29,8 @@ class CronJobUpdate(BaseModel):
 
 
 def validate_cron_schedule(sched: str) -> bool:
+    if any(ch in sched for ch in ("\n", "\r", "\x00")):
+        return False
     parts = sched.strip().split()
     return len(parts) in (5, 6)
 
@@ -53,12 +55,15 @@ async def sync_user_crontab(username: str, db):
     ]
     import shlex
     for j in jobs:
-        cmd = j["command"].strip()
+        sched = str(j["schedule"] or "").strip()
+        cmd = str(j["command"] or "").strip()
+        if any(ch in sched for ch in ("\n", "\r", "\x00")) or any(ch in cmd for ch in ("\n", "\r", "\x00")):
+            continue
         if os.path.exists("/usr/local/bin/presspanel-ssh-cage"):
             wrapped_cmd = f"sudo -n /usr/local/bin/presspanel-ssh-cage --root-exec {shlex.quote(cmd)}"
-            lines.append(f"{j['schedule']} {wrapped_cmd}")
+            lines.append(f"{sched} {wrapped_cmd}")
         else:
-            lines.append(f"{j['schedule']} {cmd}")
+            lines.append(f"{sched} {cmd}")
     lines.append("# ==================== PRESSPANEL-CRON-END ====================\n")
 
     content = "\n".join(lines)
@@ -256,6 +261,8 @@ async def update_cron_job(
             raise HTTPException(status_code=400, detail="Cú pháp lịch biểu Cron không hợp lệ")
 
         new_command = req.command.strip() if req.command else job["command"]
+        if any(ch in new_command for ch in ("\n", "\r", "\x00")):
+            raise HTTPException(status_code=400, detail="Lệnh Cronjob không được chứa ký tự xuống dòng")
         new_name = req.name if req.name is not None else job["name"]
         new_status = req.status if req.status in ("active", "disabled") else job["status"]
 
@@ -388,10 +395,15 @@ async def run_cron_job_now(
                 check=False
             )
         else:
+            import shlex
+            has_cage = os.path.exists("/usr/local/bin/presspanel-ssh-cage")
+            if not is_admin and not has_cage:
+                raise HTTPException(status_code=403, detail="Không thể chạy Cronjob trực tiếp khi môi trường cách ly (SSH Cage) chưa sẵn sàng")
+            exec_cmd = f"sudo -n /usr/local/bin/presspanel-ssh-cage --root-exec {shlex.quote(cmd)}" if (not is_admin and has_cage) else cmd
             if os.getuid() == 0:
-                run_cmd = ["su", "-s", "/bin/bash", target_username, "-c", cmd]
+                run_cmd = ["su", "-s", "/bin/bash", target_username, "-c", exec_cmd]
             else:
-                run_cmd = ["sudo", "-n", "-u", target_username, "/bin/bash", "-c", cmd]
+                run_cmd = ["sudo", "-n", "-u", target_username, "/bin/bash", "-c", exec_cmd]
 
             proc = subprocess.run(
                 run_cmd,

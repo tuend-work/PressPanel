@@ -79,7 +79,8 @@ ensure_selfsigned_cert() {
         san_list="${san_list},DNS:${PANEL_DOMAIN}"
     fi
 
-    local ext_cfg="/tmp/pp_openssl_san_$$.cnf"
+    local ext_cfg
+    ext_cfg=$(mktemp /tmp/pp_openssl_san_XXXXXX.cnf)
     cat > "$ext_cfg" << EOF
 [req]
 default_bits = 2048

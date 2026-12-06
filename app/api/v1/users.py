@@ -506,7 +506,7 @@ async def create_customer(req: CustomerCreate, current_user: dict = Depends(requ
                 await db.execute("""
                     INSERT INTO users (parent_id, reseller_id, username, linux_user, password_hash, email, role, package_id, cpu_pct, mem_mb, disk_mb, io_weight, pids_max, allow_ssh, direct_login_enabled, status)
                     VALUES (?, ?, ?, ?, ?, ?, 'application', ?, ?, ?, ?, 100, 100, 1, 0, 'active')
-                """, (user_id, assigned_reseller_id, app_uname, clean_d, app_pwd_hash, f"{clean_d}@app.presspanel.local", package_id, req.cpu_pct, req.mem_mb, req.disk_mb))
+                """, (user_id, assigned_reseller_id, app_uname, clean_d, app_pwd_hash, f"{clean_d}@app.presspanel.local", package_id, eff_cpu_pct, eff_mem_mb, eff_disk_mb))
                 await db.commit()
                 app_id_cur = await db.execute("SELECT id FROM users WHERE username = ?", (app_uname,))
                 app_row = await app_id_cur.fetchone()
@@ -518,7 +518,7 @@ async def create_customer(req: CustomerCreate, current_user: dict = Depends(requ
                 sync_os_account(clean_d, "application", home_dir=f"/home/{clean_d}", allow_ssh=1)
 
                 res_cg = str(assigned_reseller_id or 0)
-                await run_gatekeeper("cgroup", "set-app", res_cg, linux_u, clean_d, str(req.cpu_pct), str(req.mem_mb), "100", "100")
+                await run_gatekeeper("cgroup", "set-app", res_cg, linux_u, clean_d, str(eff_cpu_pct), str(eff_mem_mb), "100", "100")
 
                 try:
                     await db.execute("""
@@ -632,9 +632,12 @@ async def change_customer_plan(user_id: int, req: CustomerChangePlan, current_us
         await db.close()
         raise HTTPException(status_code=404, detail="Không tìm thấy tài khoản")
 
-    if current_user["role"] == "reseller" and target_user["parent_id"] != current_user["id"] and target_user["reseller_id"] != current_user["id"]:
-        await db.close()
-        raise HTTPException(status_code=403, detail="Bạn chỉ có thể đổi plan cho user do bạn quản lý")
+    if current_user["role"] == "reseller":
+        if target_user["id"] == current_user["id"] or target_user["role"] != "user" or (
+            target_user["parent_id"] != current_user["id"] and target_user["reseller_id"] != current_user["id"]
+        ):
+            await db.close()
+            raise HTTPException(status_code=403, detail="Bạn chỉ có thể đổi plan cho user con do bạn quản lý")
 
     # Lấy thông tin package mới
     pkg_cur = await db.execute(
@@ -645,6 +648,9 @@ async def change_customer_plan(user_id: int, req: CustomerChangePlan, current_us
     if not pkg:
         await db.close()
         raise HTTPException(status_code=404, detail="Không tìm thấy Service Plan đã chọn")
+    if current_user["role"] == "reseller" and pkg["package_type"] == "reseller":
+        await db.close()
+        raise HTTPException(status_code=403, detail="Reseller không được phép gán gói Reseller")
 
     if not req.overwrite_custom:
         # Chỉ gán lại tên gói, giữ nguyên toàn bộ thông số CPU/RAM/Disk... đã cấu hình thủ công
@@ -1454,8 +1460,11 @@ async def admin_edit_customer(target_id: int, req: CustomerAdminEditRequest, cur
             raise HTTPException(status_code=404, detail="Không tìm thấy người dùng này")
         if target["role"] == "admin" and current_user["id"] != target["id"]:
             raise HTTPException(status_code=403, detail="Không thể chỉnh sửa tài khoản Admin khác")
-        if current_user["role"] == "reseller" and target["parent_id"] != current_user["id"] and target["reseller_id"] != current_user["id"]:
-            raise HTTPException(status_code=403, detail="Bạn chỉ có thể chỉnh sửa khách hàng do bạn quản lý")
+        if current_user["role"] == "reseller":
+            if target["id"] == current_user["id"] or target["role"] != "user" or (
+                target["parent_id"] != current_user["id"] and target["reseller_id"] != current_user["id"]
+            ):
+                raise HTTPException(status_code=403, detail="Bạn chỉ có thể chỉnh sửa khách hàng con do bạn quản lý")
 
         updates = []
         params = []
@@ -1478,6 +1487,12 @@ async def admin_edit_customer(target_id: int, req: CustomerAdminEditRequest, cur
             updates.append("status = ?")
             params.append(req.status)
         if req.package_id is not None:
+            p_chk = await db.execute("SELECT id, package_type FROM packages WHERE id = ?", (req.package_id,))
+            p_row = await p_chk.fetchone()
+            if not p_row:
+                raise HTTPException(status_code=404, detail="Không tìm thấy Service Plan")
+            if current_user["role"] == "reseller" and p_row["package_type"] == "reseller":
+                raise HTTPException(status_code=403, detail="Reseller không được gán gói Reseller")
             updates.append("package_id = ?")
             params.append(req.package_id)
         if req.password:
@@ -1552,10 +1567,10 @@ async def admin_edit_customer(target_id: int, req: CustomerAdminEditRequest, cur
         if req.max_databases is not None:
             updates.append("max_databases = ?")
             params.append(req.max_databases)
-        if req.allow_overselling is not None:
+        if req.allow_overselling is not None and current_user["role"] == "admin":
             updates.append("allow_overselling = ?")
             params.append(1 if req.allow_overselling else 0)
-        if req.max_users is not None:
+        if req.max_users is not None and current_user["role"] == "admin":
             updates.append("max_users = ?")
             params.append(int(req.max_users))
         if target["role"] != "admin":

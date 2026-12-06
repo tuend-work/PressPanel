@@ -2496,25 +2496,33 @@ async def add_firewall_rule(req: FirewallRuleCreate, current_user: dict = Depend
         if not ip_source or ip_source == "0.0.0.0/0":
             raise HTTPException(status_code=400, detail="Vui lòng nhập địa chỉ IP hoặc dải IP cần cấu hình!")
 
-    # 1. Áp dụng lệnh tường lửa hệ thống (iptables / firewalld / ufw)
+    if ip_source and ip_source != "0.0.0.0/0":
+        import ipaddress
+        try:
+            ip_source = str(ipaddress.ip_network(ip_source, strict=False))
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Địa chỉ IP hoặc dải CIDR không hợp lệ!")
+    if protocol not in ("tcp", "udp"):
+        raise HTTPException(status_code=400, detail="Giao thức phải là tcp hoặc udp!")
+    if port is not None and not (1 <= int(port) <= 65535):
+        raise HTTPException(status_code=400, detail="Cổng không hợp lệ (1-65535)!")
+
+    # 1. Áp dụng lệnh tường lửa hệ thống (iptables / firewalld / ufw) không dùng shell=True
     try:
         if port:
-            # Mở cổng hoặc chặn cổng
             target_chain = "ACCEPT" if action == "allow" else "DROP"
+            cmd_args = ["iptables", "-I", "INPUT", "-p", protocol]
             if ip_source and ip_source != "0.0.0.0/0":
-                cmd = f"iptables -I INPUT -p {protocol} -s {ip_source} --dport {port} -j {target_chain}"
-            else:
-                cmd = f"iptables -I INPUT -p {protocol} --dport {port} -j {target_chain}"
-            subprocess.run(cmd, shell=True, timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            
-            # Firewalld nếu có
+                cmd_args.extend(["-s", ip_source])
+            cmd_args.extend(["--dport", str(int(port)), "-j", target_chain])
+            subprocess.run(cmd_args, shell=False, timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
             if shutil.which("firewall-cmd"):
-                subprocess.run(f"firewall-cmd --add-port={port}/{protocol} --permanent && firewall-cmd --reload", shell=True, timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                subprocess.run(["firewall-cmd", f"--add-port={int(port)}/{protocol}", "--permanent"], shell=False, timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                subprocess.run(["firewall-cmd", "--reload"], shell=False, timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         else:
-            # Chặn / Cho phép toàn bộ IP
             target_chain = "ACCEPT" if action == "allow" else "DROP"
-            cmd = f"iptables -I INPUT -s {ip_source} -j {target_chain}"
-            subprocess.run(cmd, shell=True, timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(["iptables", "-I", "INPUT", "-s", ip_source, "-j", target_chain], shell=False, timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except Exception as e:
         logger.warning(f"Lỗi khi thực thi iptables: {e}")
 
@@ -2549,20 +2557,20 @@ async def delete_firewall_rule(rule_id: int, current_user: dict = Depends(get_cu
     action = rule[3]
     ip_source = rule[4]
 
-    # Gỡ khỏi iptables nếu có
+    # Gỡ khỏi iptables nếu có (không dùng shell=True)
     try:
         target_chain = "ACCEPT" if action == "allow" else "DROP"
         if port:
+            cmd_args = ["iptables", "-D", "INPUT", "-p", str(protocol)]
             if ip_source and ip_source != "0.0.0.0/0":
-                cmd = f"iptables -D INPUT -p {protocol} -s {ip_source} --dport {port} -j {target_chain}"
-            else:
-                cmd = f"iptables -D INPUT -p {protocol} --dport {port} -j {target_chain}"
-            subprocess.run(cmd, shell=True, timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                cmd_args.extend(["-s", str(ip_source)])
+            cmd_args.extend(["--dport", str(int(port)), "-j", target_chain])
+            subprocess.run(cmd_args, shell=False, timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             if shutil.which("firewall-cmd"):
-                subprocess.run(f"firewall-cmd --remove-port={port}/{protocol} --permanent && firewall-cmd --reload", shell=True, timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        else:
-            cmd = f"iptables -D INPUT -s {ip_source} -j {target_chain}"
-            subprocess.run(cmd, shell=True, timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                subprocess.run(["firewall-cmd", f"--remove-port={int(port)}/{protocol}", "--permanent"], shell=False, timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                subprocess.run(["firewall-cmd", "--reload"], shell=False, timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        elif ip_source:
+            subprocess.run(["iptables", "-D", "INPUT", "-s", str(ip_source), "-j", target_chain], shell=False, timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except Exception:
         pass
 

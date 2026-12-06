@@ -256,7 +256,9 @@ async def connect_cloudflare(req: CFConnectRequest, current_user: dict = Depends
         zone_name = zones[0]["name"]
         zone_info = zones[0]
     else:
-        z_res = _cf_request(token, "GET", f"/zones/{urllib.parse.quote(zone_id)}")
+        if not re.match(r"^[a-zA-Z0-9_-]{1,64}$", zone_id):
+            raise HTTPException(status_code=400, detail="Zone ID không hợp lệ")
+        z_res = _cf_request(token, "GET", f"/zones/{urllib.parse.quote(zone_id, safe='')}")
         zone_info = z_res.get("result") or {}
         if zone_info.get("name"):
             zone_name = zone_info["name"]
@@ -328,6 +330,8 @@ async def create_cf_dns(req: CFDnsRecordRequest, current_user: dict = Depends(ge
 
 @router.put("/dns/{record_id}")
 async def update_cf_dns(record_id: str, req: CFDnsRecordRequest, current_user: dict = Depends(get_current_user)):
+    if not re.match(r"^[a-zA-Z0-9_-]{1,64}$", record_id):
+        raise HTTPException(status_code=400, detail="Record ID không hợp lệ")
     _, cfg, _ = await _resolve_domain_and_cf(req.domain_id, current_user)
     token, zone_id = _require_cf_connected(cfg)
     payload: Dict[str, Any] = {
@@ -339,15 +343,17 @@ async def update_cf_dns(record_id: str, req: CFDnsRecordRequest, current_user: d
     }
     if req.type.upper() == "MX" and req.priority is not None:
         payload["priority"] = int(req.priority)
-    res = _cf_request(token, "PUT", f"/zones/{zone_id}/dns_records/{record_id}", payload)
+    res = _cf_request(token, "PUT", f"/zones/{urllib.parse.quote(zone_id, safe='')}/dns_records/{urllib.parse.quote(record_id, safe='')}", payload)
     return {"status": "ok", "record": res.get("result"), "message": "Đã cập nhật bản ghi DNS!"}
 
 
 @router.delete("/dns/{record_id}")
 async def delete_cf_dns(record_id: str, domain_id: int = Query(...), current_user: dict = Depends(get_current_user)):
+    if not re.match(r"^[a-zA-Z0-9_-]{1,64}$", record_id):
+        raise HTTPException(status_code=400, detail="Record ID không hợp lệ")
     _, cfg, _ = await _resolve_domain_and_cf(domain_id, current_user)
     token, zone_id = _require_cf_connected(cfg)
-    _cf_request(token, "DELETE", f"/zones/{zone_id}/dns_records/{record_id}")
+    _cf_request(token, "DELETE", f"/zones/{urllib.parse.quote(zone_id, safe='')}/dns_records/{urllib.parse.quote(record_id, safe='')}")
     return {"status": "ok", "message": "Đã xóa bản ghi DNS trên Cloudflare."}
 
 
@@ -433,7 +439,7 @@ async def get_cf_fail2ban_info(domain_id: int = Query(...), current_user: dict =
     token, zone_id = _require_cf_connected(cfg)
 
     from app.services.fail2ban_manager import get_fail2ban_status
-    f2b = get_fail2ban_status()
+    f2b = get_fail2ban_status() if current_user.get("role") == "admin" else {"enabled": False, "jails": [], "restricted": True}
 
     rules_res = _cf_request(token, "GET", f"/zones/{zone_id}/firewall/access_rules/rules?per_page=50")
     cf_rules = rules_res.get("result") or []
@@ -496,9 +502,11 @@ async def block_ip_on_cf(req: CFBlockIpRequest, current_user: dict = Depends(get
 
 @router.delete("/fail2ban/rule/{rule_id}")
 async def delete_cf_ip_rule(rule_id: str, domain_id: int = Query(...), current_user: dict = Depends(get_current_user)):
+    if not re.match(r"^[a-zA-Z0-9_-]{1,64}$", rule_id):
+        raise HTTPException(status_code=400, detail="Rule ID không hợp lệ")
     _, cfg, _ = await _resolve_domain_and_cf(domain_id, current_user)
     token, zone_id = _require_cf_connected(cfg)
-    _cf_request(token, "DELETE", f"/zones/{zone_id}/firewall/access_rules/rules/{rule_id}")
+    _cf_request(token, "DELETE", f"/zones/{urllib.parse.quote(zone_id, safe='')}/firewall/access_rules/rules/{urllib.parse.quote(rule_id, safe='')}")
     db = await get_db_connection()
     await db.execute("DELETE FROM cloudflare_blocked_ips WHERE cf_rule_id = ? AND domain_id = ?", (rule_id, domain_id))
     await db.commit()

@@ -123,21 +123,20 @@ async def terminal_websocket(
         elif web_user_name:
             cur_dom = await db.execute("SELECT id, domain_name, status, allow_ssh, linux_user FROM domains WHERE linux_user = ? OR REPLACE(REPLACE(LOWER(domain_name), '.', ''), '-', '') = ? LIMIT 1", (web_user_name, re.sub(r'[^a-z0-9]', '', str(web_user_name).lower())))
             dom_row = await cur_dom.fetchone()
-        if dom_row:
-            if (dom_row["status"] or "active") != "active" or int(dom_row["allow_ssh"] or 0) != 1:
-                await db.close()
-                await websocket.send_text("\r\n\x1b[31m[Chính sách bảo mật] Tài khoản Web Application chưa được cấp quyền SSH hoặc website đang bị tạm khóa.\x1b[0m\r\n")
-                await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
-                return
-            if dom_row["linux_user"]:
-                web_user_name = dom_row["linux_user"]
-            elif not web_user_name:
-                web_user_name = re.sub(r'[^a-z0-9]', '', str(dom_row["domain_name"] or "").lower())
-        elif not web_user_name:
+        if not dom_row:
             await db.close()
             await websocket.send_text("\r\n\x1b[31m[Lỗi] Không tìm thấy Web Application mục tiêu cho phiên Terminal.\x1b[0m\r\n")
             await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
             return
+        if (dom_row["status"] or "active") != "active" or int(dom_row["allow_ssh"] or 0) != 1:
+            await db.close()
+            await websocket.send_text("\r\n\x1b[31m[Chính sách bảo mật] Tài khoản Web Application chưa được cấp quyền SSH hoặc website đang bị tạm khóa.\x1b[0m\r\n")
+            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+            return
+        if dom_row["linux_user"]:
+            web_user_name = dom_row["linux_user"]
+        elif not web_user_name:
+            web_user_name = re.sub(r'[^a-z0-9]', '', str(dom_row["domain_name"] or "").lower())
         target_username = web_user_name
     elif is_admin:
         if target_user and target_user != "root":
@@ -211,10 +210,9 @@ async def terminal_websocket(
             else:
                 shell_cmd = ["sudo", "-n", cage_script, target_username]
         else:
-            if os.getuid() == 0:
-                shell_cmd = ["su", "-s", "/bin/bash", "-", target_username]
-            else:
-                shell_cmd = ["sudo", "-n", "-u", target_username, "/bin/bash", "--login"]
+            await websocket.send_text("\r\n\x1b[31m[Chính sách bảo mật] Không tìm thấy môi trường cách ly Terminal (cage_terminal.sh).\x1b[0m\r\n")
+            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+            return
         spawn_cwd = home_dir if (os.path.isdir(home_dir) and os.access(home_dir, os.X_OK)) else "/"
 
     # Mở PTY (Pseudo-Terminal)

@@ -83,17 +83,17 @@ execute_sql_file() {
 
     # Cách 4: Sử dụng mật khẩu hiện tại nếu có
     if [ -n "$CURRENT_PASS" ]; then
-        if mysql -u root -p"$CURRENT_PASS" < "$target_file" 2>/dev/null; then
+        if MYSQL_PWD="$CURRENT_PASS" mysql -u root < "$target_file" 2>/dev/null; then
             return 0
-        elif mariadb -u root -p"$CURRENT_PASS" < "$target_file" 2>/dev/null; then
+        elif MYSQL_PWD="$CURRENT_PASS" mariadb -u root < "$target_file" 2>/dev/null; then
             return 0
         fi
     fi
 
     # Cách 5: Thử chính mật khẩu mới (trường hợp terminal đã đổi sang mật khẩu mới trước đó)
-    if mysql -u root -p"$NEW_PASS" < "$target_file" 2>/dev/null; then
+    if MYSQL_PWD="$NEW_PASS" mysql -u root < "$target_file" 2>/dev/null; then
         return 0
-    elif mariadb -u root -p"$NEW_PASS" < "$target_file" 2>/dev/null; then
+    elif MYSQL_PWD="$NEW_PASS" mariadb -u root < "$target_file" 2>/dev/null; then
         return 0
     fi
 
@@ -146,7 +146,7 @@ EOF
         if [ -d "$PMA_DIR" ]; then
             # Xóa các file session cũ trong thư mục tạm của phpMyAdmin để tránh kẹt phiên đăng nhập cũ
             rm -f "$PMA_DIR/tmp/sess_"* 2>/dev/null || true
-            chmod 777 "$PMA_DIR/tmp" 2>/dev/null || true
+            chmod 1777 "$PMA_DIR/tmp" 2>/dev/null || true
         fi
     done
 

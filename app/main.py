@@ -155,7 +155,7 @@ def _is_ip_authorized(client_ip: str, whitelist_csv: str) -> bool:
     try:
         addr = ipaddress.ip_address(client_ip)
     except Exception:
-        return True
+        return False
     for raw_item in whitelist_csv.split(","):
         item = raw_item.strip()
         if not item:
@@ -206,31 +206,31 @@ def _extract_client_ip(request: Request) -> str:
     return peer_ip
 
 
-def _has_active_magic_bypass_ip(client_ip: str) -> bool:
-    if not client_ip or not os.path.isfile(settings.DB_PATH):
+def _has_active_magic_bypass_ip(request: Request) -> bool:
+    if request.url.path != "/api/v1/auth/magic":
+        return False
+    token = (request.query_params.get("token") or "").strip()
+    if not token or not os.path.isfile(settings.DB_PATH):
         return False
     from datetime import datetime, timezone
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
     try:
         conn = sqlite3.connect(settings.DB_PATH)
         cur = conn.cursor()
         cur.execute(
-            "SELECT expires_at FROM panel_magic_links WHERE bypass_ip = 1 AND used_at IS NULL ORDER BY id DESC LIMIT 20"
+            "SELECT expires_at FROM panel_magic_links WHERE token_hash = ? AND bypass_ip = 1 AND used_at IS NULL LIMIT 1",
+            (token_hash,),
         )
-        now = datetime.now(timezone.utc)
-        for (exp_str,) in cur.fetchall():
-            try:
-                exp_dt = datetime.fromisoformat(exp_str)
-                if exp_dt.tzinfo is None:
-                    exp_dt = exp_dt.replace(tzinfo=timezone.utc)
-                if now <= exp_dt:
-                    conn.close()
-                    return True
-            except Exception:
-                continue
+        row = cur.fetchone()
         conn.close()
+        if not row or not row[0]:
+            return False
+        exp_dt = datetime.fromisoformat(row[0])
+        if exp_dt.tzinfo is None:
+            exp_dt = exp_dt.replace(tzinfo=timezone.utc)
+        return datetime.now(timezone.utc) <= exp_dt
     except Exception:
-        pass
-    return False
+        return False
 
 
 @app.middleware("http")
@@ -239,7 +239,7 @@ async def add_security_and_cache_headers(request: Request, call_next):
     sec_rules = get_panel_security_rules()
     if sec_rules["authorized_ips"] and path != "/health":
         cip = _extract_client_ip(request)
-        if cip and not _is_ip_authorized(cip, sec_rules["authorized_ips"]) and not _has_active_magic_bypass_ip(cip):
+        if not cip or (not _is_ip_authorized(cip, sec_rules["authorized_ips"]) and not _has_active_magic_bypass_ip(request)):
             return JSONResponse(status_code=403, content={"detail": "IP address is not authorized to access this panel"})
 
     response = await call_next(request)
@@ -297,6 +297,7 @@ async def serve_spa_fallback(full_path: str, request: Request):
                 key="pp_portal_ok",
                 value=_portal_cookie_token(secret_uri),
                 httponly=True,
+                secure=request.url.scheme == "https",
                 samesite="lax",
                 max_age=86400 * 7
             )

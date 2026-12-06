@@ -2207,6 +2207,8 @@ async def app_action(
                 script_path = local_s
 
         version_param = req.version if req.version and req.version != "default" else app.get("default_version", "latest")
+        if not re.match(r"^[a-zA-Z0-9._-]+$", str(version_param)):
+            raise HTTPException(status_code=400, detail="Phiên bản ứng dụng không hợp lệ")
         if req.action == "switch":
             action_title = "Switch Version"
         elif req.action == "reinstall":
@@ -2307,6 +2309,8 @@ async def app_action(
                 script_path = local_s
 
         ver = req.version if req.version and req.version != "default" else app.get("default_version", "latest")
+        if not re.match(r"^[a-zA-Z0-9._-]+$", str(ver)):
+            raise HTTPException(status_code=400, detail="Phiên bản ứng dụng không hợp lệ")
         if os.path.exists(script_path):
             update_subcmd = f"sudo bash {script_path} update {ver}"
         elif os.path.isfile(gatekeeper_bin) and os.access(gatekeeper_bin, os.X_OK):
@@ -3034,11 +3038,16 @@ async def action_php_single_pool(version: str, user: str, req: PoolActionRequest
     else:
         dot_ver = clean_ver
 
+    if not re.match(r"^[a-zA-Z0-9_.-]+$", user):
+        raise HTTPException(status_code=400, detail="Tên pool không hợp lệ")
     if current_user.get("role") != "admin":
         from app.db.session import get_db_connection
         db = await get_db_connection()
         try:
-            cursor = await db.execute("SELECT id, user_id FROM domains WHERE domain_name = ? OR domain_name LIKE ?", (user, f"%{user}%"))
+            cursor = await db.execute(
+                "SELECT id, user_id FROM domains WHERE linux_user = ? OR domain_name = ? LIMIT 1",
+                (user, user),
+            )
             dom = await cursor.fetchone()
             if not dom or dom["user_id"] != current_user["id"]:
                 raise HTTPException(status_code=403, detail="Bạn không có quyền quản lý pool này.")

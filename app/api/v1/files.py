@@ -1274,7 +1274,8 @@ async def restore_from_recycle_bin(
     safe_rec_name = _validate_single_name(item["recycle_name"], "Tên mục thùng rác")
     src = os.path.join(recycle_dir, safe_rec_name)
     dest = item.get("original_path") or ""
-    _assert_within_base(dest, base_dir, follow_symlinks=False)
+    _assert_within_base(dest, base_dir, follow_symlinks=True)
+    _assert_within_base(os.path.dirname(dest), base_dir, follow_symlinks=True)
 
     try:
         os.makedirs(os.path.dirname(dest), exist_ok=True)
@@ -1685,7 +1686,7 @@ async def extract_archive(
     if req.dest_subdir and req.dest_subdir.strip():
         sub_clean = _validate_single_name(req.dest_subdir.strip(), "Thư mục giải nén")
         extract_dir = resolve_safe_child(work_dir, sub_clean, base_dir)
-    _assert_within_base(os.path.abspath(extract_dir), base_dir, follow_symlinks=False)
+    _assert_within_base(os.path.abspath(extract_dir), base_dir, follow_symlinks=True)
 
     low = archive_path.lower()
     if not low.endswith(SUPPORTED_ARCHIVE_EXTS):
@@ -1896,7 +1897,7 @@ async def archive_extract_members_endpoint(
     elif req.dest_subdir and req.dest_subdir.strip():
         sub_clean = _validate_single_name(req.dest_subdir.strip(), "Thư mục giải nén")
         extract_dir = resolve_safe_child(work_dir, sub_clean, base_dir)
-    _assert_within_base(os.path.abspath(extract_dir), base_dir, follow_symlinks=False)
+    _assert_within_base(os.path.abspath(extract_dir), base_dir, follow_symlinks=True)
 
     readable_path, tmp_copy = _open_archive_temp_copy(archive_path)
     tmp_extract_dir = tempfile.mkdtemp(prefix="pp_arcext_")

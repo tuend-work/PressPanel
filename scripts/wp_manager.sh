@@ -178,8 +178,8 @@ case "$ACTION" in
             WP_ZIP_URL="https://wordpress.org/latest.zip"
         fi
 
-        TEMP_ZIP="/tmp/wp_download_${USERNAME}_$$.zip"
-        TEMP_EXTRACT="/tmp/wp_extract_${USERNAME}_$$"
+        TEMP_ZIP=$(mktemp /tmp/wp_download_XXXXXX.zip)
+        TEMP_EXTRACT=$(mktemp -d /tmp/wp_extract_XXXXXX)
 
         echo "[+] Dang tai ban WordPress core tu: $WP_ZIP_URL..."
         if ! curl -fsSL -A "Mozilla/5.0 (X11; Linux x86_64) PressPanel/1.0" --connect-timeout 20 --max-time 300 "$WP_ZIP_URL" -o "$TEMP_ZIP" || [ ! -s "$TEMP_ZIP" ]; then
@@ -319,7 +319,7 @@ EOF
         fi
 
         echo "[+] Dang khoi tao schema CSDL WordPress qua PHP Engine..."
-        SCHEMA_SCRIPT="/tmp/wp_init_schema_${USERNAME}_$$.php"
+        SCHEMA_SCRIPT=$(mktemp /tmp/wp_init_schema_XXXXXX.php)
         cat << 'EOF_SCHEMA' > "$SCHEMA_SCRIPT"
 <?php
 define('WP_INSTALLING', true);
@@ -386,7 +386,7 @@ EOF_SCHEMA
         # 5. TỰ ĐỘNG TÍCH HỢP CACHE NẾU ĐƯỢC CHỌN
         if [ "$ENABLE_CACHE" = "1" ]; then
             echo "[+] Cai dat Plugin Cache (LiteSpeed Cache)..."
-            CACHE_ZIP="/tmp/litespeed_cache_$$.zip"
+            CACHE_ZIP=$(mktemp /tmp/litespeed_cache_XXXXXX.zip)
             if curl -fsSL --connect-timeout 10 "https://downloads.wordpress.org/plugin/litespeed-cache.zip" -o "$CACHE_ZIP" 2>/dev/null; then
                 mkdir -p "$TARGET_DIR/wp-content/plugins"
                 unzip -q -o "$CACHE_ZIP" -d "$TARGET_DIR/wp-content/plugins" 2>/dev/null || true
@@ -445,7 +445,7 @@ EOF_SCHEMA
         fi
 
         echo "[+] Dang tai $TYPE [$SLUG] tu: $ZIP_URL..."
-        TEMP_ZIP="/tmp/presspanel_dl_${TYPE}_${SLUG}_$$.zip"
+        TEMP_ZIP=$(mktemp /tmp/presspanel_dl_XXXXXX.zip)
         curl -fsSL --connect-timeout 15 --max-time 180 "$ZIP_URL" -o "$TEMP_ZIP" || {
             echo "[-] Khong the tai file ZIP tu URL: $ZIP_URL"
             rm -f "$TEMP_ZIP"
@@ -493,7 +493,7 @@ EOF_SCHEMA
             echo "[+] Lam sach va cai dat Theme [$SLUG] thanh cong!"
 
         elif [ "$TYPE" = "core" ]; then
-            TEMP_CORE="/tmp/presspanel_core_extract_$$"
+            TEMP_CORE=$(mktemp -d /tmp/presspanel_core_extract_XXXXXX)
             mkdir -p "$TEMP_CORE"
             unzip -q -o "$TEMP_ZIP" -d "$TEMP_CORE"
             echo "[+] Chep de ma nguon Core WordPress sach (bao ve wp-config.php va wp-content)..."
@@ -756,7 +756,7 @@ EOF
         DELETE FROM \`${PREFIX}postmeta\` WHERE post_id NOT IN (SELECT ID FROM \`${PREFIX}posts\`);
         DELETE FROM \`${PREFIX}options\` WHERE option_name LIKE '_transient_%';
         "
-        mysql -h "$DB_HOST" -u "$DB_USER" -p"$DB_PASS" "$DB_NAME" -e "$SQL" 2>/dev/null || true
+        MYSQL_PWD="$DB_PASS" mysql -h "$DB_HOST" -u "$DB_USER" "$DB_NAME" -e "$SQL" 2>/dev/null || true
         echo "[+] Da don dep toi uu database thanh cong!"
         exit 0
         ;;

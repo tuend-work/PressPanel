@@ -839,9 +839,26 @@ async def user_redis_apply_wp(
 
     db = await get_db_connection()
     if req.domain_name:
-        cur = await db.execute("SELECT id, domain_name, document_root FROM domains WHERE domain_name = ?", (req.domain_name,))
+        if current_user["role"] == "admin":
+            cur = await db.execute("SELECT id, domain_name, document_root FROM domains WHERE domain_name = ?", (req.domain_name,))
+        elif current_user.get("web_domain_id"):
+            cur = await db.execute(
+                "SELECT id, domain_name, document_root FROM domains WHERE domain_name = ? AND id = ?",
+                (req.domain_name, int(current_user["web_domain_id"])),
+            )
+        else:
+            cur = await db.execute(
+                "SELECT id, domain_name, document_root FROM domains WHERE domain_name = ? AND user_id = ?",
+                (req.domain_name, current_user["id"]),
+            )
     else:
-        cur = await db.execute("SELECT id, domain_name, document_root FROM domains WHERE user_id = ? LIMIT 1", (current_user["id"],))
+        if current_user.get("web_domain_id"):
+            cur = await db.execute(
+                "SELECT id, domain_name, document_root FROM domains WHERE id = ? LIMIT 1",
+                (int(current_user["web_domain_id"]),),
+            )
+        else:
+            cur = await db.execute("SELECT id, domain_name, document_root FROM domains WHERE user_id = ? LIMIT 1", (current_user["id"],))
     dom = await cur.fetchone()
     await db.close()
 
@@ -983,14 +1000,20 @@ async def snipe_slow_queries_endpoint(
     from app.services.mysql_controller import snipe_slow_queries
     
     target_users = None
-    if req.target_user:
-        target_users = [req.target_user]
-    elif current_user["role"] != "admin":
+    if current_user["role"] != "admin":
         db = await get_db_connection()
         cur = await db.execute("SELECT db_user FROM databases WHERE user_id = ?", (current_user["id"],))
         rows = await cur.fetchall()
         await db.close()
-        target_users = [r["db_user"] for r in rows if r["db_user"]]
+        owned_db_users = [r["db_user"] for r in rows if r["db_user"]]
+        if req.target_user:
+            if req.target_user not in owned_db_users:
+                raise HTTPException(status_code=403, detail="Bạn không có quyền kill truy vấn của database user này.")
+            target_users = [req.target_user]
+        else:
+            target_users = owned_db_users
+    elif req.target_user:
+        target_users = [req.target_user]
 
     killed = snipe_slow_queries(target_users=target_users, max_time_sec=req.max_time_sec or 3)
     
@@ -1130,17 +1153,19 @@ async def generate_pma_sso_token(
         if req_db_id:
             cursor = await db.execute("SELECT * FROM databases WHERE id = ?", (req_db_id,))
             row = await cursor.fetchone()
-            if row:
+            if not row:
                 if current_user["role"] != "admin":
-                    owner_id = row["user_id"]
-                    if owner_id != current_user["id"]:
-                        if current_user["role"] == "reseller":
-                            u_cur = await db.execute("SELECT parent_id FROM users WHERE id = ?", (owner_id,))
-                            u_row = await u_cur.fetchone()
-                            if not u_row or u_row["parent_id"] != current_user["id"]:
-                                raise HTTPException(status_code=403, detail="Bạn không có quyền truy cập cơ sở dữ liệu này.")
-                        else:
+                    raise HTTPException(status_code=403, detail="Bạn không có quyền truy cập cơ sở dữ liệu này.")
+            elif current_user["role"] != "admin":
+                owner_id = row["user_id"]
+                if owner_id != current_user["id"]:
+                    if current_user["role"] == "reseller":
+                        u_cur = await db.execute("SELECT parent_id FROM users WHERE id = ?", (owner_id,))
+                        u_row = await u_cur.fetchone()
+                        if not u_row or u_row["parent_id"] != current_user["id"]:
                             raise HTTPException(status_code=403, detail="Bạn không có quyền truy cập cơ sở dữ liệu này.")
+                    else:
+                        raise HTTPException(status_code=403, detail="Bạn không có quyền truy cập cơ sở dữ liệu này.")
                 target_db = row["db_name"]
                 only_db = target_db if current_user["role"] != "admin" else False
             elif req_db_id >= 1000:
@@ -1165,17 +1190,19 @@ async def generate_pma_sso_token(
             clean_name = req_db_name.strip()
             cursor = await db.execute("SELECT * FROM databases WHERE db_name = ?", (clean_name,))
             row = await cursor.fetchone()
-            if row:
+            if not row:
                 if current_user["role"] != "admin":
-                    owner_id = row["user_id"]
-                    if owner_id != current_user["id"]:
-                        if current_user["role"] == "reseller":
-                            u_cur = await db.execute("SELECT parent_id FROM users WHERE id = ?", (owner_id,))
-                            u_row = await u_cur.fetchone()
-                            if not u_row or u_row["parent_id"] != current_user["id"]:
-                                raise HTTPException(status_code=403, detail="Bạn không có quyền truy cập cơ sở dữ liệu này.")
-                        else:
+                    raise HTTPException(status_code=403, detail="Bạn không có quyền truy cập cơ sở dữ liệu này.")
+            elif current_user["role"] != "admin":
+                owner_id = row["user_id"]
+                if owner_id != current_user["id"]:
+                    if current_user["role"] == "reseller":
+                        u_cur = await db.execute("SELECT parent_id FROM users WHERE id = ?", (owner_id,))
+                        u_row = await u_cur.fetchone()
+                        if not u_row or u_row["parent_id"] != current_user["id"]:
                             raise HTTPException(status_code=403, detail="Bạn không có quyền truy cập cơ sở dữ liệu này.")
+                    else:
+                        raise HTTPException(status_code=403, detail="Bạn không có quyền truy cập cơ sở dữ liệu này.")
             target_db = clean_name
             only_db = target_db if current_user["role"] != "admin" else False
         else:
@@ -1548,7 +1575,7 @@ async def update_db_permission(db_id: int, req: DbPermissionReq, current_user: d
         dname = row["db_name"]
         pw = row["db_password"] or ""
         if perm != "localhost" and uname:
-            esc_pw = pw.replace("'", "\\'")
+            esc_pw = pw.replace("\\", "\\\\").replace("'", "\\'")
             if esc_pw:
                 sql = f"CREATE USER IF NOT EXISTS '{uname}'@'{perm}' IDENTIFIED BY '{esc_pw}'; GRANT ALL PRIVILEGES ON `{dname}`.* TO '{uname}'@'{perm}'; FLUSH PRIVILEGES;"
             else:

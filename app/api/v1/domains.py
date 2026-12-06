@@ -1766,10 +1766,8 @@ async def impersonate_website_user(
     if not domain:
         raise HTTPException(status_code=404, detail="Không tìm thấy website này")
 
-    # Kiểm tra quyền: Admin, hoặc Hosting User sở hữu website
-    if current_user["role"] != "admin":
-        if current_user["id"] != domain["user_id"] and current_user["id"] != domain["parent_id"]:
-            raise HTTPException(status_code=403, detail="Bạn không có quyền quản trị website này")
+    # Kiểm tra quyền: Admin, hoặc Hosting User sở hữu website (không cho application token tự leo sang domain khác)
+    _check_domain_access(domain, current_user)
 
     web_user_name = (domain["linux_user"] or "").strip() or domain_to_linux_user(domain["domain_name"])
     from app.core.security import create_access_token
@@ -5335,9 +5333,21 @@ async def save_domain_vhost_settings(domain_id: int, req: VHostSettingsUpdateReq
 
     domain = dict(row)
 
-    if current_user["role"] != "admin":
-        if current_user["id"] != domain.get("user_id") and current_user["id"] != domain.get("parent_id"):
-            raise HTTPException(status_code=403, detail="Không có quyền chỉnh sửa cấu hình website này")
+    _check_domain_access(domain, current_user)
+    for fname, fval in (
+        ("aliases", req.aliases),
+        ("adminEmail", req.adminEmail),
+        ("indexFiles", req.indexFiles),
+        ("clientMaxBodySize", req.clientMaxBodySize),
+        ("logLevel", req.logLevel),
+        ("wsUri", req.wsUri),
+        ("wsTarget", req.wsTarget),
+    ):
+        if fval is not None and any(ch in str(fval) for ch in ("\n", "\r", "{", "}", ";")):
+            raise HTTPException(status_code=400, detail=f"Trường '{fname}' chứa ký tự không hợp lệ")
+    if current_user["role"] != "admin" and req.rewriteRules:
+        if re.search(r"(?i)\b(root|alias|proxy_pass|fastcgi_pass|uwsgi_pass|scgi_pass|grpc_pass|include|auth_request|extprocessor)\b|lua_|_by_lua", req.rewriteRules):
+            raise HTTPException(status_code=403, detail="Chỉ Admin mới được sử dụng các directive nâng cao trong cấu hình vhost")
 
     clean_domain = str(domain.get("domain_name") or "").strip()
     ws = str(domain.get("webserver") or detect_running_webserver()).lower()
@@ -5673,9 +5683,7 @@ async def rebuild_domain_vhost(domain_id: int, current_user: dict = Depends(get_
 
     domain = dict(row)
 
-    if current_user["role"] != "admin":
-        if current_user["id"] != domain.get("user_id") and current_user["id"] != domain.get("parent_id"):
-            raise HTTPException(status_code=403, detail="Không có quyền tái tạo website này")
+    _check_domain_access(domain, current_user)
 
     clean_domain = str(domain.get("domain_name") or "").strip()
     ws = str(domain.get("webserver") or detect_running_webserver()).lower()
@@ -5809,8 +5817,7 @@ async def get_domain_rewrite_rules(
     await db.close()
     if not domain:
         raise HTTPException(status_code=404, detail="Không tìm thấy website này")
-    if current_user["role"] != "admin" and current_user["id"] != domain["user_id"] and current_user["id"] != domain["parent_id"]:
-        raise HTTPException(status_code=403, detail="Không có quyền truy cập website này")
+    _check_domain_access(domain, current_user)
 
     clean_domain = domain["domain_name"]
     isolated_user = domain_to_linux_user(clean_domain)
@@ -5868,8 +5875,13 @@ async def save_domain_rewrite_rules(domain_id: int, req: RewriteRulesRequest, cu
     await db.close()
     if not domain:
         raise HTTPException(status_code=404, detail="Không tìm thấy website này")
-    if current_user["role"] != "admin" and current_user["id"] != domain["user_id"] and current_user["id"] != domain["parent_id"]:
-        raise HTTPException(status_code=403, detail="Không có quyền chỉnh sửa website này")
+    _check_domain_access(domain, current_user)
+    if current_user["role"] != "admin":
+        for ck in ("custom1", "custom2", "custom3", "custom4"):
+            if getattr(req, ck, None) is not None:
+                raise HTTPException(status_code=403, detail="Chỉ Admin mới được chỉnh sửa file CUSTOM Nginx toàn cục")
+        if re.search(r"(?i)\b(root|alias|proxy_pass|fastcgi_pass|uwsgi_pass|scgi_pass|grpc_pass|include|auth_request|server|http|events)\b|lua_|_by_lua", req.rules or ""):
+            raise HTTPException(status_code=403, detail="Quy tắc rewrite chứa directive hệ thống chỉ dành cho Admin")
 
     clean_domain = domain["domain_name"]
     isolated_user = domain_to_linux_user(clean_domain)
@@ -5959,8 +5971,7 @@ async def get_domain_logs(domain_id: int, log_type: str = Query("access"), curre
     await db.close()
     if not domain:
         raise HTTPException(status_code=404, detail="Không tìm thấy website này")
-    if current_user["role"] != "admin" and current_user["id"] != domain["user_id"] and current_user["id"] != domain["parent_id"]:
-        raise HTTPException(status_code=403, detail="Không có quyền truy cập website này")
+    _check_domain_access(domain, current_user)
 
     clean_domain = domain["domain_name"]
     isolated_user = domain_to_linux_user(clean_domain)
@@ -6342,8 +6353,7 @@ async def clear_domain_logs(domain_id: int, log_type: str = Query("all"), curren
     await db.close()
     if not domain:
         raise HTTPException(status_code=404, detail="Không tìm thấy website này")
-    if current_user["role"] != "admin" and current_user["id"] != domain["user_id"] and current_user["id"] != domain["parent_id"]:
-        raise HTTPException(status_code=403, detail="Không có quyền chỉnh sửa website này")
+    _check_domain_access(domain, current_user)
 
     clean_domain = domain["domain_name"]
     isolated_user = domain_to_linux_user(clean_domain)

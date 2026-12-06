@@ -19,6 +19,7 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 # Cache đếm số lần đăng nhập thất bại: identifier -> (failed_count, lock_until_timestamp)
 LOGIN_ATTEMPTS: Dict[str, Tuple[int, float]] = {}
 MAX_LOGIN_ATTEMPTS = 5
+MAX_IP_LOGIN_ATTEMPTS = 20
 LOCKOUT_SECONDS = 900  # 15 phút
 
 class LoginRequest(BaseModel):
@@ -39,6 +40,7 @@ async def login(req: LoginRequest, request: Request):
     forwarded_for = request.headers.get("X-Forwarded-For", "").split(",")[0].strip() if peer_ip in trusted_proxies else ""
     client_ip = forwarded_for or peer_ip
     lock_key = f"{client_ip}:{req.username.strip().lower()}"
+    ip_lock_key = f"ip:{client_ip}"
     now = time.time()
 
     # Dọn dẹp định kỳ các entry đã hết hạn để tránh rò rỉ bộ nhớ
@@ -47,17 +49,18 @@ async def login(req: LoginRequest, request: Request):
         for k in expired_keys:
             LOGIN_ATTEMPTS.pop(k, None)
 
-    # Kiểm tra trạng thái tạm khóa chống brute-force
-    if lock_key in LOGIN_ATTEMPTS:
-        count, lock_until = LOGIN_ATTEMPTS[lock_key]
-        if now < lock_until:
-            wait_mins = max(1, int((lock_until - now) / 60))
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail=f"Đăng nhập thất bại quá nhiều lần. Tài khoản tạm khóa, vui lòng thử lại sau {wait_mins} phút."
-            )
-        elif now >= lock_until and count >= MAX_LOGIN_ATTEMPTS:
-            LOGIN_ATTEMPTS.pop(lock_key, None)
+    # Kiểm tra trạng thái tạm khóa chống brute-force & password-spraying theo IP
+    for k_chk, max_att in ((lock_key, MAX_LOGIN_ATTEMPTS), (ip_lock_key, MAX_IP_LOGIN_ATTEMPTS)):
+        if k_chk in LOGIN_ATTEMPTS:
+            count, lock_until = LOGIN_ATTEMPTS[k_chk]
+            if now < lock_until:
+                wait_mins = max(1, int((lock_until - now) / 60))
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail=f"Đăng nhập thất bại quá nhiều lần. Tài khoản tạm khóa, vui lòng thử lại sau {wait_mins} phút."
+                )
+            elif now >= lock_until and count >= max_att:
+                LOGIN_ATTEMPTS.pop(k_chk, None)
 
     db = await get_db_connection()
     try:
@@ -74,14 +77,18 @@ async def login(req: LoginRequest, request: Request):
         await db.close()
 
     if not user or not verify_password(req.password, user["password_hash"]):
-        # Tăng số lần thất bại
+        # Tăng số lần thất bại theo cả user và IP
+        ip_cnt, _ = LOGIN_ATTEMPTS.get(ip_lock_key, (0, 0.0))
+        ip_cnt += 1
+        LOGIN_ATTEMPTS[ip_lock_key] = (ip_cnt, now + LOCKOUT_SECONDS if ip_cnt >= MAX_IP_LOGIN_ATTEMPTS else 0.0)
+
         cur_count, _ = LOGIN_ATTEMPTS.get(lock_key, (0, 0.0))
         cur_count += 1
-        if cur_count >= MAX_LOGIN_ATTEMPTS:
+        if cur_count >= MAX_LOGIN_ATTEMPTS or ip_cnt >= MAX_IP_LOGIN_ATTEMPTS:
             LOGIN_ATTEMPTS[lock_key] = (cur_count, now + LOCKOUT_SECONDS)
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail=f"Đăng nhập sai quá 5 lần. Tạm khóa trong 15 phút để bảo vệ an toàn."
+                detail=f"Đăng nhập sai quá nhiều lần. Tạm khóa trong 15 phút để bảo vệ an toàn."
             )
         else:
             LOGIN_ATTEMPTS[lock_key] = (cur_count, 0.0)
@@ -273,7 +280,7 @@ async def consume_magic_login(raw_token: str, request: Request):
             conn.rollback()
         except Exception:
             pass
-        raise HTTPException(status_code=500, detail=f"Magic login error: {exc}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Lỗi hệ thống khi xác thực magic login")
     finally:
         conn.close()
 
@@ -347,7 +354,23 @@ async def consume_magic_login(raw_token: str, request: Request):
             key="pp_portal_ok",
             value=cookie_val,
             httponly=True,
+            secure=request.url.scheme == "https",
             samesite="lax",
             max_age=86400 * 7,
         )
     return resp
+
+
+@router.post("/logout")
+async def logout(current_user: dict = Depends(get_current_user)):
+    """Thu hồi toàn bộ JWT hiện tại của user bằng cách tăng token_version."""
+    db = await get_db_connection()
+    try:
+        await db.execute(
+            "UPDATE users SET token_version = COALESCE(token_version, 1) + 1 WHERE id = ?",
+            (current_user["id"],),
+        )
+        await db.commit()
+    finally:
+        await db.close()
+    return {"status": "ok", "message": "Đã đăng xuất và thu hồi phiên đăng nhập"}
