@@ -2588,7 +2588,7 @@ async def toggle_ping(req: TogglePingRequest, current_user: dict = Depends(get_c
 
     val = "0" if req.enabled else "1"
     try:
-        subprocess.run(f"sysctl -w net.ipv4.icmp_echo_ignore_all={val}", shell=True, timeout=3, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(["sysctl", "-w", f"net.ipv4.icmp_echo_ignore_all={val}"], timeout=3, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
         if os.path.exists("/proc/sys/net/ipv4/icmp_echo_ignore_all"):
             with open("/proc/sys/net/ipv4/icmp_echo_ignore_all", "w") as f:
                 f.write(val)
@@ -3639,7 +3639,13 @@ async def save_admin_system_settings(payload: dict, current_user: dict = Depends
             changed.append("Auto Backup Panel")
 
         if "server_ip_override" in payload:
-            await _set_db("server_ip_override", str(payload["server_ip_override"] or "").strip())
+            ip_val = str(payload["server_ip_override"] or "").strip()
+            if ip_val:
+                try:
+                    ipaddress.ip_address(ip_val)
+                except ValueError:
+                    raise HTTPException(status_code=400, detail="Invalid server_ip_override IP address")
+            await _set_db("server_ip_override", ip_val)
             changed.append("Server IP")
 
         if "timezone" in payload and payload["timezone"]:
@@ -3658,6 +3664,18 @@ async def save_admin_system_settings(payload: dict, current_user: dict = Depends
 
         if "authorized_ips" in payload:
             ips = str(payload["authorized_ips"] or "").strip()
+            if ips:
+                for token in re.split(r"[,\s]+", ips):
+                    t = token.strip()
+                    if not t:
+                        continue
+                    try:
+                        if "/" in t:
+                            ipaddress.ip_network(t, strict=False)
+                        else:
+                            ipaddress.ip_address(t)
+                    except ValueError:
+                        raise HTTPException(status_code=400, detail=f"Invalid authorized IP or CIDR: {t}")
             await _set_db("panel_authorized_ips", ips)
             changed.append("Authorized IPs")
 
@@ -3666,7 +3684,10 @@ async def save_admin_system_settings(payload: dict, current_user: dict = Depends
             changed.append("Panel BasicAuth")
 
         if "basic_auth_user" in payload:
-            await _set_db("panel_basic_auth_user", str(payload["basic_auth_user"] or "").strip())
+            ba_user = str(payload["basic_auth_user"] or "").strip()
+            if ba_user and not re.fullmatch(r"[A-Za-z0-9_.@-]{1,64}", ba_user):
+                raise HTTPException(status_code=400, detail="Invalid basic_auth_user format")
+            await _set_db("panel_basic_auth_user", ba_user)
 
         if "basic_auth_pass" in payload and payload["basic_auth_pass"]:
             from app.core.security import get_password_hash

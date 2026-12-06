@@ -3706,36 +3706,36 @@ async def save_domain_fpm_service(
         start_s = max(1, min(max_ch, int(req.pm_start_servers or 2)))
         min_s = max(1, min(start_s, int(req.pm_min_spare_servers or 1)))
         max_s = max(min_s, min(max_ch, int(req.pm_max_spare_servers or 3)))
-        idle_timeout = str(req.pm_process_idle_timeout or "10s").strip()
+        idle_timeout = re.sub(r"[\r\n]", "", str(req.pm_process_idle_timeout or "10s").strip())
         max_req = max(0, int(req.pm_max_requests or 500))
-        timeout = str(req.request_terminate_timeout or "0s").strip()
-        slowlog_timeout = str(req.request_slowlog_timeout or "0s").strip()
-        slow_log_path = (req.slowlog or f"/home/{isolated_user}/logs/php-fpm.slow.log").strip()
+        timeout = re.sub(r"[\r\n]", "", str(req.request_terminate_timeout or "0s").strip())
+        slowlog_timeout = re.sub(r"[\r\n]", "", str(req.request_slowlog_timeout or "0s").strip())
+        slow_log_path = re.sub(r"[\r\n]", "", (req.slowlog or f"/home/{isolated_user}/logs/php-fpm.slow.log").strip())
         catch_workers = "yes" if req.catch_workers_output != "no" else "no"
         decorate_workers = "yes" if req.decorate_workers_output == "yes" else "no"
         clear_env = "yes" if req.clear_env == "yes" else "no"
 
-        status_path = (req.pm_status_path or f"/status-{isolated_user}").strip()
+        status_path = re.sub(r"[\r\n]", "", (req.pm_status_path or f"/status-{isolated_user}").strip())
         if status_path and not status_path.startswith("/"):
             status_path = "/" + status_path
 
-        ping_p = (req.ping_path or f"/ping-{isolated_user}").strip()
+        ping_p = re.sub(r"[\r\n]", "", (req.ping_path or f"/ping-{isolated_user}").strip())
         if ping_p and not ping_p.startswith("/"):
             ping_p = "/" + ping_p
-        ping_resp = (req.ping_response or "pong").strip()
+        ping_resp = re.sub(r"[\r\n]", "", (req.ping_response or "pong").strip())
 
         listen_backlog_v = int(req.listen_backlog or 511)
-        listen_mode_v = (req.listen_mode or "0666").strip()
+        listen_mode_v = re.sub(r"[^0-7]", "", (req.listen_mode or "0666").strip()) or "0666"
         rlimit_files_v = int(req.rlimit_files or 65535)
-        rlimit_core_v = str(req.rlimit_core or "0").strip()
+        rlimit_core_v = re.sub(r"[\r\n]", "", str(req.rlimit_core or "0").strip())
 
-        mem_limit_v = str(req.php_memory_limit or "512M").strip()
+        mem_limit_v = re.sub(r"[\r\n]", "", str(req.php_memory_limit or "512M").strip())
         max_exec_v = int(req.php_max_execution_time or 300)
-        upload_max_v = str(req.php_upload_max_filesize or "128M").strip()
-        post_max_v = str(req.php_post_max_size or "128M").strip()
-        open_basedir_v = (req.php_open_basedir or f"/home/{isolated_user}/:/tmp/:/var/tmp/").strip()
+        upload_max_v = re.sub(r"[\r\n]", "", str(req.php_upload_max_filesize or "128M").strip())
+        post_max_v = re.sub(r"[\r\n]", "", str(req.php_post_max_size or "128M").strip())
+        open_basedir_v = re.sub(r"[\r\n]", "", (req.php_open_basedir or f"/home/{isolated_user}/:/tmp/:/var/tmp/").strip())
         if req.php_disable_functions is not None:
-            disable_funcs_v = req.php_disable_functions.strip()
+            disable_funcs_v = re.sub(r"[\r\n]", "", req.php_disable_functions.strip())
         else:
             disable_funcs_v = "exec,passthru,shell_exec,system,proc_open,popen,parse_ini_file,show_source"
 
@@ -4074,7 +4074,10 @@ async def get_domain_lsapi_service(
 
     clean_domain = domain["domain_name"]
     isolated_user = domain_to_linux_user(clean_domain)
-    php_ver = str(domain["php_version"] or "8.2")
+    php_ver = str(domain["php_version"] or "8.2").replace("php", "")
+    if len(php_ver) == 2 and "." not in php_ver:
+        php_ver = f"{php_ver[0]}.{php_ver[1]}"
+    php_num = php_ver.replace(".", "")
     processor_name = f"lsphp_{isolated_user}"
     conf_dir = f"/usr/local/lsws/conf/vhosts/{clean_domain}"
     conf_path = f"{conf_dir}/vhconf.conf"
@@ -4612,8 +4615,8 @@ async def toggle_domain_ssh(
     isolated_u = (domain["linux_user"] or "").strip() or domain_to_linux_user(domain["domain_name"])
     await db.execute("UPDATE domains SET allow_ssh = ?, linux_user = ? WHERE id = ?", (val, isolated_u, domain_id))
     await db.execute(
-        "UPDATE users SET allow_ssh = ? WHERE role = 'application' AND (web_domain_id = ? OR id = ? OR linux_user = ?)",
-        (val, domain_id, domain["app_user_id"] or -1, isolated_u),
+        "UPDATE users SET allow_ssh = ? WHERE role = 'application' AND (web_domain_id = ? OR (? IS NOT NULL AND id = ?))",
+        (val, domain_id, domain["app_user_id"], domain["app_user_id"]),
     )
     await db.commit()
     await db.close()
@@ -4670,8 +4673,8 @@ async def update_domain_status(
     isolated_u = (domain["linux_user"] or "").strip() or domain_to_linux_user(domain["domain_name"])
     await db.execute("UPDATE domains SET status = ?, linux_user = ? WHERE id = ?", (req.status, isolated_u, domain_id))
     await db.execute(
-        "UPDATE users SET status = ? WHERE role = 'application' AND (web_domain_id = ? OR id = ? OR linux_user = ?)",
-        (req.status, domain_id, domain["app_user_id"] or -1, isolated_u),
+        "UPDATE users SET status = ? WHERE role = 'application' AND (web_domain_id = ? OR (? IS NOT NULL AND id = ?))",
+        (req.status, domain_id, domain["app_user_id"], domain["app_user_id"]),
     )
     await db.commit()
     await db.close()
@@ -6226,8 +6229,7 @@ async def update_domain_ssl_options(
         enableGzip=req.enableGzip,
         secHeaders=req.secHeaders,
     )
-    proxy_user = {**current_user, "role": "admin"}
-    return await save_domain_vhost_settings(domain_id, vhost_req, proxy_user)
+    return await save_domain_vhost_settings(domain_id, vhost_req, current_user)
 
 
 @router.post("/{domain_id}/ssl/install")
