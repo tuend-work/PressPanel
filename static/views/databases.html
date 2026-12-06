@@ -935,6 +935,7 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                                         </td>
                                                         <td class="py-2.5 px-3 text-right whitespace-nowrap">
                                                             <div class="inline-flex items-center justify-end gap-1.5">
+                                                                <button v-if="!isWebUser" type="button" @click="openAssignDbModal(db)" class="ui-btn ui-btn-primary ui-btn-xs" title="Gán DB cho Web Application">Assign</button>
                                                                 <button type="button" @click="handleManageDb(db)" class="ui-btn ui-btn-primary ui-btn-xs">phpMyAdmin</button>
                                                                 <button type="button" @click="handleDbPermission(db)" class="ui-btn ui-btn-primary ui-btn-xs">Permission</button>
                                                                 <button type="button" @click="handleDbTools(db)" class="ui-btn ui-btn-primary ui-btn-xs">Tools</button>
@@ -1735,13 +1736,47 @@ define( 'WP_REDIS_PATH', '{{ userRedis.socket_path || ('/home/' + currentUser.us
                                 </div>
                                 <div class="flex items-center justify-between gap-2 p-4 border-t border-default">
                                     <button type="button" @click="showDbPrivilegesModal = false; openCreateMysqlUserModal(dbPrivForm.db_obj)"
-                                        class="px-3 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/35 text-sky-300 border border-sky-500/30 font-medium">
-                                        + Tạo thêm User
+                                        class="px-3 py-1.5 rounded-[7px] bg-sky-600/20 hover:bg-sky-600/35 text-sky-300 border border-sky-500/30 font-medium">
+                                        <i data-lucide="plus" class="w-3.5 h-3.5 inline-block mr-1"></i>+ Tạo thêm User
                                     </button>
                                     <div class="flex gap-2">
-                                        <button type="button" @click="showDbPrivilegesModal = false" class="px-3.5 py-1.5 rounded-lg bg-surface text-slate-300">Hủy</button>
-                                        <button type="button" @click="submitDbPrivileges" class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">Lưu Quyền</button>
+                                        <button type="button" @click="showDbPrivilegesModal = false" class="px-3.5 py-1.5 rounded-[7px] bg-surface text-slate-300">Hủy</button>
+                                        <button type="button" @click="submitDbPrivileges" class="px-4 py-1.5 rounded-[7px] bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">Lưu Quyền</button>
                                     </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- MODAL GÁN DATABASE CHO WEB APPLICATION -->
+                        <div v-if="showAssignDbModal" class="fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+                            <div class="bg-surface rounded-[7px] border border-default w-full max-w-md flex flex-col shadow-2xl text-xs">
+                                <div class="flex items-center justify-between border-b border-default p-4">
+                                    <h3 class="text-sm font-bold text-white flex items-center gap-1.5">
+                                        <i data-lucide="link" class="w-3.5 h-3.5 text-sky-400"></i>
+                                        <span>Gán Database cho Web Application</span>
+                                    </h3>
+                                    <button type="button" @click="showAssignDbModal = false" class="text-slate-400 hover:text-white">
+                                        <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                                    </button>
+                                </div>
+                                <div class="p-4 space-y-3">
+                                    <div>
+                                        <span class="text-slate-400 block mb-1">Database:</span>
+                                        <div class="px-3 py-2 rounded-[7px] bg-canvas border border-default font-mono font-bold text-emerald-400">{{ assignDbForm.db_name }}</div>
+                                    </div>
+                                    <div>
+                                        <label class="text-slate-300 font-medium block mb-1">Web Application (Website):</label>
+                                        <select v-model="assignDbForm.domain_id" class="w-full px-3 py-2 rounded-[7px] bg-canvas border border-default text-slate-200">
+                                            <option :value="null">-- Không gán (Hủy gán) --</option>
+                                            <option v-for="d in domains" :key="'assign_dom_' + d.id" :value="d.id">{{ d.domain_name }}</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="flex items-center justify-end gap-2 p-4 border-t border-default">
+                                    <button type="button" @click="showAssignDbModal = false" class="px-3.5 py-1.5 rounded-[7px] bg-surface text-slate-300">Hủy</button>
+                                    <button type="button" @click="submitAssignDatabase" :disabled="assigningDb" class="px-4 py-1.5 rounded-[7px] bg-blue-600 hover:bg-blue-500 text-white font-semibold disabled:opacity-60">
+                                        {{ assigningDb ? 'Đang lưu...' : 'Lưu Gán DB' }}
+                                    </button>
                                 </div>
                             </div>
                         </div>

@@ -10253,6 +10253,51 @@ if ($host ~* ^www\\.(.*)$) {
                     }
                 };
 
+                const showAssignDbModal = ref(false);
+                const assigningDb = ref(false);
+                const assignDbForm = ref({ db_id: null, db_name: '', domain_id: null, app_user_id: null });
+
+                const openAssignDbModal = (dbItem) => {
+                    assignDbForm.value = {
+                        db_id: dbItem.id,
+                        db_name: dbItem.db_name,
+                        domain_id: dbItem.assigned_domain_id || dbItem.domain_id || null,
+                        app_user_id: dbItem.assigned_app_user_id || null
+                    };
+                    showAssignDbModal.value = true;
+                    refreshLucideIcons();
+                };
+
+                const submitAssignDatabase = async () => {
+                    if (!assignDbForm.value.db_id) return;
+                    assigningDb.value = true;
+                    try {
+                        const res = await fetch(`/api/v1/databases/${assignDbForm.value.db_id}/assign`, {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Authorization': `Bearer ${token.value}`
+                            },
+                            body: JSON.stringify({
+                                domain_id: assignDbForm.value.domain_id ? Number(assignDbForm.value.domain_id) : null,
+                                app_user_id: assignDbForm.value.app_user_id ? Number(assignDbForm.value.app_user_id) : null
+                            })
+                        });
+                        const data = await res.json();
+                        if (res.ok) {
+                            showAlert(data.message || 'Đã cập nhật gán database!');
+                            showAssignDbModal.value = false;
+                            await fetchDatabasesList();
+                        } else {
+                            showAlert('Lỗi: ' + (data.detail || 'Không thể gán database'));
+                        }
+                    } catch (e) {
+                        showAlert('Lỗi kết nối: ' + e.message);
+                    } finally {
+                        assigningDb.value = false;
+                    }
+                };
+
                 const handleDeleteDatabase = async (dbItem) => {
                     if (!await uiConfirm(`Bạn có chắc chắn muốn XÓA vĩnh viễn CSDL "${dbItem.db_name}" không?\nToàn bộ dữ liệu bên trong sẽ bị xóa và không thể khôi phục!`)) return;
                     try {
@@ -16141,7 +16186,7 @@ if ($host ~* ^www\\.(.*)$) {
                     allMysqlPrivilegesList, showDbPrivilegesModal, loadingDbPrivs, dbPrivForm, applyMysqlPrivPreset, loadDbUserPrivileges, submitDbPrivileges,
                     revealedDbIds, toggleRevealDbPassword, copyDbPassword, handleDbPermission, handleDbTools, handleChangeDbPassword,
                     syncMysqlFromServer, fetchMysqlUsers, openCreateMysqlUserModal, submitCreateMysqlUser, changeMysqlUserPassword, deleteMysqlUser,
-                    showAddDbModal, creatingDb, newDb, openAddDbModal, handleCreateDatabase, handleDeleteDatabase, handleBackupDatabase,
+                    showAddDbModal, creatingDb, newDb, openAddDbModal, handleCreateDatabase, showAssignDbModal, assigningDb, assignDbForm, openAssignDbModal, submitAssignDatabase, handleDeleteDatabase, handleBackupDatabase,
                     showRootPasswordModal, updatingRootPassword, rootPasswordForm, handleUpdateRootPassword,
                     showRemoteDbModal, savingRemoteDb, remoteDbForm, handleSaveRemoteAccess,
                     showAdvDbModal, advDbForm, showGetDbModal, getDbForm, redisStats, handleFlushRedis,
