@@ -519,6 +519,7 @@ def _parse_and_normalize_aliases(raw_input: str, primary_domain: str) -> Tuple[L
     """Chuẩn hóa danh sách alias domain (lowercase, bỏ scheme/path, loại domain chính & www, phát hiện domain lỗi)."""
     primary_low = str(primary_domain or "").strip().lower()
     www_primary = f"www.{primary_low}" if primary_low else ""
+    blocked_aliases = {"localhost", "127.0.0.1", "::1", "0.0.0.0", "presspanel.org", "www.presspanel.org", "panel.presspanel.org"}
     tokens = re.split(r"[\s,;]+", str(raw_input or "").strip())
     valid: List[str] = []
     invalid: List[str] = []
@@ -532,6 +533,10 @@ def _parse_and_normalize_aliases(raw_input: str, primary_domain: str) -> Tuple[L
         if not t:
             continue
         if t in (primary_low, www_primary):
+            continue
+        if t in blocked_aliases or t.endswith(".presspanel.org"):
+            if t not in invalid:
+                invalid.append(t)
             continue
         if not _ALIAS_DOMAIN_RE.match(t):
             if t not in invalid:
@@ -1919,6 +1924,9 @@ async def get_domain_available_php(
         raise HTTPException(status_code=404, detail="Không tìm thấy website này")
 
     if current_user["role"] != "admin":
+        if current_user.get("web_domain_id") or normalize_role(current_user.get("role")) == "application":
+            await db.close()
+            raise HTTPException(status_code=403, detail="Bạn không có quyền quản trị website này")
         if current_user["id"] != domain["user_id"] and current_user["id"] != domain["parent_id"]:
             await db.close()
             raise HTTPException(status_code=403, detail="Bạn không có quyền quản trị website này")
@@ -1972,6 +1980,9 @@ async def change_domain_php(
         raise HTTPException(status_code=404, detail="Không tìm thấy website này")
 
     if current_user["role"] != "admin":
+        if current_user.get("web_domain_id") or normalize_role(current_user.get("role")) == "application":
+            await db.close()
+            raise HTTPException(status_code=403, detail="Bạn không có quyền quản trị website này")
         if current_user["id"] != domain["user_id"] and current_user["id"] != domain["parent_id"]:
             await db.close()
             raise HTTPException(status_code=403, detail="Bạn không có quyền quản trị website này")
@@ -2057,6 +2068,8 @@ async def get_domain_php_ini(
         raise HTTPException(status_code=404, detail="Không tìm thấy website này")
 
     if current_user["role"] != "admin":
+        if current_user.get("web_domain_id") or normalize_role(current_user.get("role")) == "application":
+            raise HTTPException(status_code=403, detail="Bạn không có quyền quản trị website này")
         if current_user["id"] != domain["user_id"] and current_user["id"] != domain["parent_id"]:
             raise HTTPException(status_code=403, detail="Bạn không có quyền quản trị website này")
 
@@ -2215,6 +2228,8 @@ async def save_domain_php_ini(
         raise HTTPException(status_code=404, detail="Không tìm thấy website này")
 
     if current_user["role"] != "admin":
+        if current_user.get("web_domain_id") or normalize_role(current_user.get("role")) == "application":
+            raise HTTPException(status_code=403, detail="Bạn không có quyền quản trị website này")
         if current_user["id"] != domain["user_id"] and current_user["id"] != domain["parent_id"]:
             raise HTTPException(status_code=403, detail="Bạn không có quyền quản trị website này")
 
@@ -2288,25 +2303,31 @@ async def save_domain_php_ini(
         f"realpath_cache_ttl={rp_ttl}",
         ""
     ])
-    tmp_oc = f"/tmp/wpc_opcache_{clean_domain}.ini"
+    import tempfile
     try:
-        with open(tmp_oc, "w", encoding="utf-8") as f:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False, prefix="wpc_oc_", suffix=".ini") as f:
             f.write(opcache_ini_content)
+            tmp_oc = f.name
         os.chmod(tmp_oc, 0o644)
-        import subprocess
         oc_targets = [
-            f"/etc/php/{pver}/fpm/conf.d",
-            f"/etc/php/{pver}/mods-available",
             f"/etc/php/{pver}/fpm/users/{isolated_user}/conf.d",
-            f"/etc/opt/remi/php{pver_nodot}/php.d",
-            f"/usr/local/lsws/lsphp{pver_nodot}/etc/php/{pver}/mods-available",
             f"/usr/local/lsws/lsphp{pver_nodot}/etc/php.d",
         ]
-        copy_cmds = " ".join([f'[ -d "{d}" ] && cp -f "{tmp_oc}" "{d}/99-presspanel-opcache.ini" || true;' for d in oc_targets])
-        subprocess.run(["sudo", "bash", "-c", copy_cmds], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=10, check=False)
+        for d in oc_targets:
+            if os.path.isdir(d) and not os.path.islink(d):
+                subprocess.run(["sudo", "cp", "-f", tmp_oc, f"{d}/99-presspanel-opcache.ini"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=10, check=False)
+        try:
+            os.remove(tmp_oc)
+        except OSError:
+            pass
     except Exception:
         pass
 
+    allowed_custom_ini_keys = {
+        "memory_limit", "upload_max_filesize", "post_max_size", "max_execution_time",
+        "max_input_time", "max_input_vars", "display_errors", "date.timezone",
+        "opcache.revalidate_freq", "opcache.validate_timestamps", "realpath_cache_ttl",
+    }
     if req.custom_directives:
         lines.append("")
         lines.append("; Custom Directives")
@@ -2318,7 +2339,7 @@ async def save_domain_php_ini(
                 ck, cv = cline_s.split("=", 1)
                 ck_clean = re.sub(r'[^a-zA-Z0-9_.-]', '', ck.strip())
                 cv_clean = clean_val(cv.strip(), 256)
-                if ck_clean and cv_clean:
+                if ck_clean in allowed_custom_ini_keys and ck_clean and cv_clean:
                     lines.append(f"{ck_clean} = {cv_clean}")
 
     ini_content = "\n".join(lines) + "\n"
@@ -2327,22 +2348,23 @@ async def save_domain_php_ini(
     if not os.path.exists(doc_root) and os.path.exists(f"/home/{isolated_user}/httpdocs/{clean_domain}"):
         doc_root = f"/home/{isolated_user}/httpdocs/{clean_domain}"
 
-    # 1. Ghi nội dung vào tệp tạm /tmp/wpc_phpini_{clean_domain}.ini
-    # Thư mục /tmp luôn có quyền ghi cho wpc
-    tmp_ini = f"/tmp/wpc_phpini_{clean_domain}.ini"
+    # 1. Ghi nội dung vào tệp tạm an toàn
+    tmp_ini = ""
     try:
-        with open(tmp_ini, "w", encoding="utf-8") as f:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False, prefix="wpc_ini_", suffix=".ini") as f:
             f.write(ini_content)
+            tmp_ini = f.name
         os.chmod(tmp_ini, 0o644)
     except Exception:
         pass
 
-    # 2. Thử ghi trực tiếp vào doc_root nếu quyền cho phép
+    # 2. Ghi trực tiếp vào doc_root nếu không phải symlink
     try:
         os.makedirs(doc_root, exist_ok=True)
         ini_path = os.path.join(doc_root, ".user.ini")
-        with open(ini_path, "w", encoding="utf-8") as f:
-            f.write(ini_content)
+        if not os.path.islink(ini_path):
+            with open(ini_path, "w", encoding="utf-8") as f:
+                f.write(ini_content)
     except Exception:
         pass
 
@@ -2610,6 +2632,8 @@ async def get_domain_php_extensions(
         raise HTTPException(status_code=404, detail="Không tìm thấy website này")
 
     if current_user["role"] != "admin":
+        if current_user.get("web_domain_id") or normalize_role(current_user.get("role")) == "application":
+            raise HTTPException(status_code=403, detail="Bạn không có quyền quản trị website này")
         if current_user["id"] != domain["user_id"] and current_user["id"] != domain["parent_id"]:
             raise HTTPException(status_code=403, detail="Bạn không có quyền quản trị website này")
 
@@ -2968,6 +2992,9 @@ async def save_domain_php_extensions(
         raise HTTPException(status_code=404, detail="Không tìm thấy website này")
 
     if current_user["role"] != "admin":
+        if current_user.get("web_domain_id") or normalize_role(current_user.get("role")) == "application":
+            await db.close()
+            raise HTTPException(status_code=403, detail="Bạn không có quyền quản trị website này")
         if current_user["id"] != domain["user_id"] and current_user["id"] != domain["parent_id"]:
             await db.close()
             raise HTTPException(status_code=403, detail="Bạn không có quyền quản trị website này")
@@ -2987,37 +3014,32 @@ async def save_domain_php_extensions(
         php_ver = f"{php_ver[0]}.{php_ver[1]}"
     php_num = php_ver.replace(".", "")
 
-    # 2. Tự động phát hiện và cài đặt gói extension còn thiếu nếu người dùng bật ON
+    # 2. Tự động phát hiện và cài đặt gói extension còn thiếu nếu người dùng bật ON (chỉ admin mới cài gói hệ thống)
     PKG_EXT_LIST = ["redis", "imagick", "intl", "soap", "memcached", "bcmath"]
     installed_mods = get_installed_php_modules(domain["php_version"])
     
     installed_any = False
-    for pkg_ext in PKG_EXT_LIST:
-        if req.extensions.get(pkg_ext) is True:
-            # Nếu đã xác định được danh sách modules mà extension chưa có, tự động kích hoạt cài đặt
-            if installed_mods and not is_ext_module_installed(pkg_ext, installed_mods):
-                try:
-                    await run_gatekeeper("app", "php-ext", "install", php_ver, pkg_ext)
-                    installed_any = True
-                except Exception:
+    if current_user.get("role") == "admin":
+        for pkg_ext in PKG_EXT_LIST:
+            if req.extensions.get(pkg_ext) is True:
+                # Nếu đã xác định được danh sách modules mà extension chưa có, tự động kích hoạt cài đặt
+                if installed_mods and not is_ext_module_installed(pkg_ext, installed_mods):
                     try:
-                        subprocess.run(
-                            ["sudo", f"{PRESSPANEL_BASE}/scripts/apps/php.sh", "install-ext", php_ver, pkg_ext],
-                            check=False,
-                            timeout=60
-                        )
+                        await run_gatekeeper("app", "php-ext", "install", php_ver, pkg_ext)
                         installed_any = True
                     except Exception:
-                        pass
+                        try:
+                            subprocess.run(
+                                ["sudo", f"{PRESSPANEL_BASE}/scripts/apps/php.sh", "install-ext", php_ver, pkg_ext],
+                                check=False,
+                                timeout=60
+                            )
+                            installed_any = True
+                        except Exception:
+                            pass
 
     if installed_any:
         try:
-            subprocess.run(["pkill", "-9", "-f", f"lsphp{php_num}"], check=False)
-            subprocess.run(["/usr/local/lsws/bin/lswsctrl", "restart"], check=False)
-        except Exception:
-            pass
-        try:
-            subprocess.run(["sudo", "systemctl", "restart", f"php{php_ver}-fpm"], check=False)
             subprocess.run(["sudo", f"{PRESSPANEL_BASE}/scripts/php_fpm_service.sh", "restart", isolated_user, php_ver], check=False)
             subprocess.run(["sudo", "systemctl", "restart", f"presspanel-php{php_ver}-fpm@{isolated_user}.service"], check=False)
             subprocess.run(["sudo", "systemctl", "restart", f"wpc-php{php_ver}-fpm@{isolated_user}.service"], check=False)
@@ -3103,8 +3125,9 @@ async def save_domain_php_extensions(
 
     try:
         os.makedirs(doc_root, exist_ok=True)
-        with open(ini_path, "w", encoding="utf-8") as f:
-            f.write(new_ini_content)
+        if not os.path.islink(ini_path):
+            with open(ini_path, "w", encoding="utf-8") as f:
+                f.write(new_ini_content)
     except Exception:
         pass
 
@@ -3415,6 +3438,8 @@ async def get_domain_fpm_service(
         raise HTTPException(status_code=404, detail="Không tìm thấy website này")
 
     if current_user["role"] != "admin":
+        if current_user.get("web_domain_id") or normalize_role(current_user.get("role")) == "application":
+            raise HTTPException(status_code=403, detail="Bạn không có quyền quản trị website này")
         if current_user["id"] != domain["user_id"] and current_user["id"] != domain["parent_id"]:
             raise HTTPException(status_code=403, detail="Bạn không có quyền quản trị website này")
 
@@ -3655,6 +3680,8 @@ async def save_domain_fpm_service(
         raise HTTPException(status_code=404, detail="Không tìm thấy website này")
 
     if current_user["role"] != "admin":
+        if current_user.get("web_domain_id") or normalize_role(current_user.get("role")) == "application":
+            raise HTTPException(status_code=403, detail="Bạn không có quyền quản trị website này")
         if current_user["id"] != domain["user_id"] and current_user["id"] != domain["parent_id"]:
             raise HTTPException(status_code=403, detail="Bạn không có quyền quản trị website này")
 
@@ -3876,6 +3903,8 @@ async def reset_domain_fpm_service(
         raise HTTPException(status_code=404, detail="Không tìm thấy website này")
 
     if current_user["role"] != "admin":
+        if current_user.get("web_domain_id") or normalize_role(current_user.get("role")) == "application":
+            raise HTTPException(status_code=403, detail="Bạn không có quyền quản trị website này")
         if current_user["id"] != domain["user_id"] and current_user["id"] != domain["parent_id"]:
             raise HTTPException(status_code=403, detail="Bạn không có quyền quản trị website này")
 
@@ -3970,6 +3999,8 @@ async def control_domain_fpm_service(
         raise HTTPException(status_code=404, detail="Không tìm thấy website này")
 
     if current_user["role"] != "admin":
+        if current_user.get("web_domain_id") or normalize_role(current_user.get("role")) == "application":
+            raise HTTPException(status_code=403, detail="Bạn không có quyền quản trị website này")
         if current_user["id"] != domain["user_id"] and current_user["id"] != domain["parent_id"]:
             raise HTTPException(status_code=403, detail="Bạn không có quyền quản trị website này")
 
@@ -4036,6 +4067,8 @@ async def get_domain_lsapi_service(
         raise HTTPException(status_code=404, detail="Không tìm thấy website này")
 
     if current_user["role"] != "admin":
+        if current_user.get("web_domain_id") or normalize_role(current_user.get("role")) == "application":
+            raise HTTPException(status_code=403, detail="Bạn không có quyền quản trị website này")
         if current_user["id"] != domain["user_id"] and current_user["id"] != domain["parent_id"]:
             raise HTTPException(status_code=403, detail="Bạn không có quyền quản trị website này")
 
@@ -4237,6 +4270,8 @@ async def save_domain_lsapi_service(
         raise HTTPException(status_code=404, detail="Không tìm thấy website này")
 
     if current_user["role"] != "admin":
+        if current_user.get("web_domain_id") or normalize_role(current_user.get("role")) == "application":
+            raise HTTPException(status_code=403, detail="Bạn không có quyền quản trị website này")
         if current_user["id"] != domain["user_id"] and current_user["id"] != domain["parent_id"]:
             raise HTTPException(status_code=403, detail="Bạn không có quyền quản trị website này")
 
@@ -4414,6 +4449,8 @@ async def reset_domain_lsapi_service(
         raise HTTPException(status_code=404, detail="Không tìm thấy website này")
 
     if current_user["role"] != "admin":
+        if current_user.get("web_domain_id") or normalize_role(current_user.get("role")) == "application":
+            raise HTTPException(status_code=403, detail="Bạn không có quyền quản trị website này")
         if current_user["id"] != domain["user_id"] and current_user["id"] != domain["parent_id"]:
             raise HTTPException(status_code=403, detail="Bạn không có quyền quản trị website này")
 
@@ -4516,6 +4553,8 @@ async def control_domain_lsapi_service(
         raise HTTPException(status_code=404, detail="Không tìm thấy website này")
 
     if current_user["role"] != "admin":
+        if current_user.get("web_domain_id") or normalize_role(current_user.get("role")) == "application":
+            raise HTTPException(status_code=403, detail="Bạn không có quyền quản trị website này")
         if current_user["id"] != domain["user_id"] and current_user["id"] != domain["parent_id"]:
             raise HTTPException(status_code=403, detail="Bạn không có quyền quản trị website này")
 
@@ -4562,6 +4601,9 @@ async def toggle_domain_ssh(
         raise HTTPException(status_code=404, detail="Không tìm thấy website này")
 
     if current_user["role"] != "admin":
+        if current_user.get("web_domain_id") or normalize_role(current_user.get("role")) == "application":
+            await db.close()
+            raise HTTPException(status_code=403, detail="Bạn không có quyền quản trị website này")
         if current_user["id"] != domain["user_id"] and current_user["id"] != domain["parent_id"]:
             await db.close()
             raise HTTPException(status_code=403, detail="Bạn không có quyền quản trị website này")
@@ -6222,17 +6264,27 @@ async def install_domain_ssl(domain_id: int, req: SSLInstallRequest, background_
             if os.name != "nt":
                 tmp_key = f"/tmp/pp_ssl_key_{uuid.uuid4().hex}.pem"
                 tmp_crt = f"/tmp/pp_ssl_crt_{uuid.uuid4().hex}.pem"
-                with open(tmp_key, "w", encoding="utf-8") as fk:
-                    fk.write(req.private_key.strip() + "\n")
-                with open(tmp_crt, "w", encoding="utf-8") as fc:
-                    fc.write(req.certificate.strip() + "\n")
-                proc = subprocess.run(
-                    ["sudo", "bash", ssl_script, "custom", clean_domain, iso_u, doc_root, tmp_key, tmp_crt],
-                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60
-                )
-                if proc.returncode != 0:
-                    err_msg = (proc.stdout or "").strip().splitlines()[-1] if proc.stdout else "Cài đặt Custom SSL thất bại"
-                    raise HTTPException(status_code=400, detail=err_msg)
+                try:
+                    with open(tmp_key, "w", encoding="utf-8") as fk:
+                        fk.write(req.private_key.strip() + "\n")
+                    os.chmod(tmp_key, 0o600)
+                    with open(tmp_crt, "w", encoding="utf-8") as fc:
+                        fc.write(req.certificate.strip() + "\n")
+                    os.chmod(tmp_crt, 0o600)
+                    proc = subprocess.run(
+                        ["sudo", "bash", ssl_script, "custom", clean_domain, iso_u, doc_root, tmp_key, tmp_crt],
+                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60
+                    )
+                    if proc.returncode != 0:
+                        err_msg = (proc.stdout or "").strip().splitlines()[-1] if proc.stdout else "Cài đặt Custom SSL thất bại"
+                        raise HTTPException(status_code=400, detail=err_msg)
+                finally:
+                    for p in (tmp_key, tmp_crt):
+                        try:
+                            if os.path.exists(p):
+                                os.remove(p)
+                        except Exception:
+                            pass
             await db.execute("DELETE FROM ssl_certificates WHERE domain_id = ?", (domain_id,))
             await db.execute(
                 "INSERT INTO ssl_certificates (domain_id, provider, cert_path, key_path, auto_renew) VALUES (?, 'custom', ?, ?, 0)",

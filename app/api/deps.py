@@ -152,6 +152,14 @@ async def get_current_user(
         )
         user_dict["auth_type"] = "api_key"
         user_dict["api_key_scopes"] = k_row["scopes"] or "all"
+        req_method = (request.method or "GET").upper()
+        req_path = request.url.path or ""
+        if req_method not in ("GET", "HEAD", "OPTIONS"):
+            if "write" not in [s.strip().lower() for s in str(user_dict["api_key_scopes"]).split(",") if s.strip()] and "all" not in [s.strip().lower() for s in str(user_dict["api_key_scopes"]).split(",") if s.strip()]:
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="API key is read-only")
+        blocked_prefixes = ("/api/v1/auth/", "/api/v1/users/", "/api/v1/api-keys")
+        if any(req_path.startswith(p) for p in blocked_prefixes) and req_method not in ("GET", "HEAD", "OPTIONS"):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="API key cannot mutate auth, user, or API key resources")
         if k_row["web_domain_id"]:
             await _apply_application_domain_scope(user_dict, int(k_row["web_domain_id"]), k_row["web_user_name"] or None)
         return user_dict

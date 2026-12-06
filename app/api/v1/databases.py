@@ -719,7 +719,7 @@ async def get_user_redis_status(
     Lấy thông tin trạng thái Redis / Valkey Object Cache Socket riêng của Website User.
     Đường dẫn socket: /home/{user}/.redis/redis.sock
     """
-    username = target_user if (current_user["role"] == "admin" and target_user) else current_user["username"]
+    username = target_user if (current_user["role"] == "admin" and target_user) else (current_user.get("linux_user") or current_user["username"])
     
     if os.name != "nt":
         script = get_redis_user_script_path()
@@ -761,7 +761,7 @@ async def user_redis_action(
     """
     Bật (start), Dừng (stop), Khởi động lại (restart) hoặc Xóa Cache (flush) socket Redis riêng của Website User.
     """
-    username = req.target_user if (current_user["role"] == "admin" and req.target_user) else current_user["username"]
+    username = req.target_user if (current_user["role"] == "admin" and req.target_user) else (current_user.get("linux_user") or current_user["username"])
     action = req.action.lower()
     if action not in ["start", "stop", "restart", "flush"]:
         raise HTTPException(status_code=400, detail="Hành động không hợp lệ.")
@@ -809,7 +809,7 @@ async def user_redis_set_memory(
     current_user: dict = Depends(get_current_user)
 ):
     """Thay đổi hạn mức RAM tối đa cho socket Redis của Website User (ví dụ 32MB, 64MB, 128MB, 256MB)"""
-    username = req.target_user if (current_user["role"] == "admin" and req.target_user) else current_user["username"]
+    username = req.target_user if (current_user["role"] == "admin" and req.target_user) else (current_user.get("linux_user") or current_user["username"])
     mem = max(16, min(2048, req.maxmemory_mb))
 
     if os.name != "nt":
@@ -834,7 +834,7 @@ async def user_redis_apply_wp(
     """
     Tự động áp dụng cấu hình Redis Socket vào wp-config.php của website WordPress.
     """
-    username = req.target_user if (current_user["role"] == "admin" and req.target_user) else current_user["username"]
+    username = req.target_user if (current_user["role"] == "admin" and req.target_user) else (current_user.get("linux_user") or current_user["username"])
     sock_path = f"/home/{username}/.redis/redis.sock"
 
     db = await get_db_connection()
@@ -1231,13 +1231,46 @@ async def generate_pma_sso_token(
     finally:
         await db.close()
 
-    root_pass = get_mysql_root_password() or ""
+    if current_user.get("web_domain_id"):
+        if not target_db:
+            raise HTTPException(status_code=403, detail="Web Application user requires a scoped database for SSO.")
+        db_chk = await get_db_connection()
+        try:
+            c_dom_db = await db_chk.execute(
+                "SELECT 1 FROM databases WHERE db_name = ? AND domain_id = ? LIMIT 1",
+                (target_db, int(current_user["web_domain_id"])),
+            )
+            if not await c_dom_db.fetchone():
+                raise HTTPException(status_code=403, detail="Database does not belong to this Web Application.")
+        finally:
+            await db_chk.close()
+
+    if current_user["role"] == "admin":
+        sso_user = "root"
+        sso_pass = get_mysql_root_password() or ""
+    else:
+        if not target_db:
+            raise HTTPException(status_code=403, detail="Non-admin SSO requires a target database.")
+        db_u = await get_db_connection()
+        try:
+            await _ensure_db_extra_cols(db_u)
+            c_u = await db_u.execute(
+                "SELECT db_user, COALESCE(db_password, '') as db_password FROM databases WHERE db_name = ? LIMIT 1",
+                (target_db,),
+            )
+            u_row = await c_u.fetchone()
+        finally:
+            await db_u.close()
+        sso_user = (u_row["db_user"] if u_row and u_row["db_user"] else "").strip()
+        sso_pass = (u_row["db_password"] if u_row and u_row["db_password"] else "").strip()
+        if not sso_user or sso_user.lower() in ("root", "mysql", "mariadb.sys", "phpmyadmin") or not sso_pass:
+            raise HTTPException(status_code=400, detail="Scoped database credentials are not available for SSO.")
 
     # Sinh mã token ngẫu nhiên an toàn 256-bit và lưu vào SQLite (chia sẻ giữa các worker uvicorn)
     token = secrets.token_urlsafe(32)
     payload_data = {
-        "user": "root",
-        "password": root_pass,
+        "user": sso_user,
+        "password": sso_pass,
         "database": target_db,
         "only_db": only_db,
         "expires_at": now + 60,
@@ -1273,8 +1306,14 @@ async def generate_pma_sso_token(
         "sso_url": f"{sso_file}?token={token}"
     }
 
+from fastapi import Request
+
+
 @router.get("/pma-sso/verify")
-async def verify_pma_sso_token(token: str):
+async def verify_pma_sso_token(token: str, request: Request):
+    client_ip = (request.client.host if request.client else "").strip()
+    if client_ip not in ("127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost"):
+        raise HTTPException(status_code=403, detail="SSO token verification is restricted to local host.")
     """
     Xác minh và tiêu thụ mã token SSO từ presspanel_signon.php / wpc_signon.php nội bộ máy chủ.
     Mỗi token chỉ được sử dụng duy nhất một lần và hết hạn sau 60 giây.

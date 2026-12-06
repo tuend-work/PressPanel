@@ -900,21 +900,36 @@ async def create_service_plan(req: PlanCreate, current_user: dict = Depends(requ
         oversell_int = 1 if req.allow_overselling else 0
         max_users_int = int(req.max_users or 0)
 
+        if current_user.get("web_domain_id"):
+            raise HTTPException(status_code=403, detail="Web Application user cannot create service plans")
         if not is_admin_actor:
             if role == "reseller":
-                r_cur = await db.execute("SELECT COALESCE(allow_overselling, 1) as ao FROM users WHERE id = ?", (current_user["id"],))
+                r_cur = await db.execute("SELECT COALESCE(allow_overselling, 1) as ao, COALESCE(disk_mb, 5120) as disk_mb, COALESCE(mem_mb, 1024) as mem_mb, COALESCE(cpu_pct, 100) as cpu_pct FROM users WHERE id = ?", (current_user["id"],))
                 r_row = await r_cur.fetchone()
                 reseller_oversell = int(r_row["ao"] if r_row and r_row["ao"] is not None else 1) == 1
                 if not reseller_oversell:
-                    if req.disk_mb > int(current_user.get("disk_mb") or 5120):
-                        raise HTTPException(status_code=400, detail=f"Dung lượng gói ({req.disk_mb}MB) vượt quá hạn mức Reseller của bạn ({current_user.get('disk_mb')}MB)")
-                    if req.mem_mb > int(current_user.get("mem_mb") or 1024):
-                        raise HTTPException(status_code=400, detail=f"RAM gói ({req.mem_mb}MB) vượt quá hạn mức Reseller của bạn ({current_user.get('mem_mb')}MB)")
+                    oversell_int = 0
+                    max_d = int(r_row["disk_mb"] if r_row else (current_user.get("disk_mb") or 5120))
+                    max_m = int(r_row["mem_mb"] if r_row else (current_user.get("mem_mb") or 1024))
+                    max_c = int(r_row["cpu_pct"] if r_row else (current_user.get("cpu_pct") or 100))
+                    if req.disk_mb > max_d:
+                        raise HTTPException(status_code=400, detail=f"Dung lượng gói ({req.disk_mb}MB) vượt quá hạn mức Reseller của bạn ({max_d}MB)")
+                    if req.mem_mb > max_m:
+                        raise HTTPException(status_code=400, detail=f"RAM gói ({req.mem_mb}MB) vượt quá hạn mức Reseller của bạn ({max_m}MB)")
+                    if req.cpu_pct > max_c:
+                        raise HTTPException(status_code=400, detail=f"CPU gói ({req.cpu_pct}%) vượt quá hạn mức Reseller của bạn ({max_c}%)")
             else:
-                if req.disk_mb > int(current_user.get("disk_mb") or 5120):
-                    raise HTTPException(status_code=400, detail=f"Dung lượng website plan ({req.disk_mb}MB) vượt quá hạn mức User Plan của bạn ({current_user.get('disk_mb')}MB)")
-                if req.mem_mb > int(current_user.get("mem_mb") or 1024):
-                    raise HTTPException(status_code=400, detail=f"RAM website plan ({req.mem_mb}MB) vượt quá hạn mức User Plan của bạn ({current_user.get('mem_mb')}MB)")
+                u_cur = await db.execute("SELECT COALESCE(disk_mb, 5120) as disk_mb, COALESCE(mem_mb, 1024) as mem_mb, COALESCE(cpu_pct, 100) as cpu_pct FROM users WHERE id = ?", (current_user["id"],))
+                u_row = await u_cur.fetchone()
+                max_d = int(u_row["disk_mb"] if u_row else (current_user.get("disk_mb") or 5120))
+                max_m = int(u_row["mem_mb"] if u_row else (current_user.get("mem_mb") or 1024))
+                max_c = int(u_row["cpu_pct"] if u_row else (current_user.get("cpu_pct") or 100))
+                if req.disk_mb > max_d:
+                    raise HTTPException(status_code=400, detail=f"Dung lượng website plan ({req.disk_mb}MB) vượt quá hạn mức User Plan của bạn ({max_d}MB)")
+                if req.mem_mb > max_m:
+                    raise HTTPException(status_code=400, detail=f"RAM website plan ({req.mem_mb}MB) vượt quá hạn mức User Plan của bạn ({max_m}MB)")
+                if req.cpu_pct > max_c:
+                    raise HTTPException(status_code=400, detail=f"CPU website plan ({req.cpu_pct}%) vượt quá hạn mức User Plan của bạn ({max_c}%)")
 
         await db.execute("""
             INSERT INTO packages (
@@ -955,9 +970,47 @@ async def update_service_plan(plan_id: int, req: PlanUpdate, current_user: dict 
         await db.close()
         raise HTTPException(status_code=404, detail="Không tìm thấy gói dịch vụ")
 
+    if current_user.get("web_domain_id"):
+        await db.close()
+        raise HTTPException(status_code=403, detail="Web Application user cannot modify service plans")
     if current_user["role"] != "admin" and plan["owner_id"] != current_user["id"]:
         await db.close()
         raise HTTPException(status_code=403, detail="Bạn chỉ có thể chỉnh sửa gói do bạn tạo ra")
+    if current_user["role"] != "admin":
+        if current_user["role"] == "reseller":
+            r_cur = await db.execute("SELECT COALESCE(allow_overselling, 1) as ao, COALESCE(disk_mb, 5120) as disk_mb, COALESCE(mem_mb, 1024) as mem_mb, COALESCE(cpu_pct, 100) as cpu_pct FROM users WHERE id = ?", (current_user["id"],))
+            r_row = await r_cur.fetchone()
+            if int(r_row["ao"] if r_row and r_row["ao"] is not None else 1) != 1:
+                if req.allow_overselling:
+                    await db.close()
+                    raise HTTPException(status_code=400, detail="Overselling is not allowed for your reseller account")
+                max_d = int(r_row["disk_mb"] if r_row else 5120)
+                max_m = int(r_row["mem_mb"] if r_row else 1024)
+                max_c = int(r_row["cpu_pct"] if r_row else 100)
+                if req.disk_mb is not None and req.disk_mb > max_d:
+                    await db.close()
+                    raise HTTPException(status_code=400, detail="Disk quota exceeds reseller limit")
+                if req.mem_mb is not None and req.mem_mb > max_m:
+                    await db.close()
+                    raise HTTPException(status_code=400, detail="Memory quota exceeds reseller limit")
+                if req.cpu_pct is not None and req.cpu_pct > max_c:
+                    await db.close()
+                    raise HTTPException(status_code=400, detail="CPU quota exceeds reseller limit")
+        else:
+            u_cur = await db.execute("SELECT COALESCE(disk_mb, 5120) as disk_mb, COALESCE(mem_mb, 1024) as mem_mb, COALESCE(cpu_pct, 100) as cpu_pct FROM users WHERE id = ?", (current_user["id"],))
+            u_row = await u_cur.fetchone()
+            max_d = int(u_row["disk_mb"] if u_row else 5120)
+            max_m = int(u_row["mem_mb"] if u_row else 1024)
+            max_c = int(u_row["cpu_pct"] if u_row else 100)
+            if req.disk_mb is not None and req.disk_mb > max_d:
+                await db.close()
+                raise HTTPException(status_code=400, detail="Disk quota exceeds user limit")
+            if req.mem_mb is not None and req.mem_mb > max_m:
+                await db.close()
+                raise HTTPException(status_code=400, detail="Memory quota exceeds user limit")
+            if req.cpu_pct is not None and req.cpu_pct > max_c:
+                await db.close()
+                raise HTTPException(status_code=400, detail="CPU quota exceeds user limit")
 
     updates = []
     params = []
@@ -1100,6 +1153,9 @@ async def delete_service_plan(plan_id: int, current_user: dict = Depends(require
         await db.close()
         raise HTTPException(status_code=404, detail="Không tìm thấy gói dịch vụ")
 
+    if current_user.get("web_domain_id"):
+        await db.close()
+        raise HTTPException(status_code=403, detail="Web Application user cannot delete service plans")
     if current_user["role"] != "admin" and plan["owner_id"] != current_user["id"]:
         await db.close()
         raise HTTPException(status_code=403, detail="Bạn chỉ có thể xóa gói do bạn tạo ra")

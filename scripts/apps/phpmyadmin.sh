@@ -159,12 +159,12 @@ case "$ACTION" in
 <?php
 declare(strict_types=1);
 
-// Đảm bảo session save path và upload tmp dir luôn có quyền ghi tránh lỗi HTTP 500
+// Đảm bảo session save path và upload tmp dir riêng cho tiến trình PHP của pma
 \$tmpDir = __DIR__ . '/tmp';
 if (!is_dir(\$tmpDir)) {
-    @mkdir(\$tmpDir, 0777, true);
+    @mkdir(\$tmpDir, 0700, true);
 }
-@chmod(\$tmpDir, 0777);
+@chmod(\$tmpDir, 0700);
 @ini_set('session.save_path', \$tmpDir);
 @ini_set('upload_tmp_dir', \$tmpDir);
 @ini_set('display_errors', '0');
