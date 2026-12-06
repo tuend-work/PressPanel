@@ -1755,7 +1755,8 @@ async def impersonate_website_user(
     """
     db = await get_db_connection()
     cursor = await db.execute("""
-        SELECT d.id, d.domain_name, d.linux_user, d.document_root, d.user_id, u.username as owner_username, u.parent_id
+        SELECT d.id, d.domain_name, d.linux_user, d.document_root, d.user_id,
+               u.username as owner_username, u.parent_id, COALESCE(u.token_version, 1) as token_version
         FROM domains d
         JOIN users u ON d.user_id = u.id
         WHERE d.id = ?
@@ -1776,6 +1777,7 @@ async def impersonate_website_user(
         subject=domain["user_id"],
         role="application",
         parent_id=domain["user_id"],
+        tv=int(domain["token_version"] or 1),
         web_domain_id=domain["id"],
         web_user_name=web_user_name
     )

@@ -839,7 +839,9 @@
                                 delete initialUser.domain_name;
                                 delete initialUser.document_root;
                                 try {
-                                    localStorage.setItem('wpc_user', JSON.stringify(initialUser));
+                                    if (!sessionStorage.getItem('wpc_impersonate_token')) {
+                                        localStorage.setItem('wpc_user', JSON.stringify(initialUser));
+                                    }
                                 } catch(e) {}
                             }
                         }
@@ -3760,9 +3762,23 @@ geo $limit_rate {
                     }
                 };
 
-                const handleLogout = async () => {
+                let _isLoggingOut = false;
+                const handleLogout = async (from401 = false) => {
+                    if (_isLoggingOut) return;
+                    _isLoggingOut = true;
+                    const isImpTab = !!sessionStorage.getItem('wpc_impersonate_token');
+                    if (isImpTab) {
+                        sessionStorage.removeItem('wpc_impersonate_token');
+                        sessionStorage.removeItem('wpc_impersonate_user');
+                        sessionStorage.removeItem('wpc_admin_backup_token');
+                        sessionStorage.removeItem('wpc_admin_backup_user');
+                        token.value = localStorage.getItem('wpc_token') || '';
+                        window.location.href = window.location.pathname + '#dashboard';
+                        window.location.reload();
+                        return;
+                    }
                     const curTok = token.value || localStorage.getItem('wpc_token');
-                    if (curTok) {
+                    if (curTok && !from401) {
                         try {
                             await fetch('/api/v1/auth/logout', {
                                 method: 'POST',
@@ -3784,8 +3800,14 @@ geo $limit_rate {
                     window.fetch = async (...args) => {
                         const res = await _origFetch(...args);
                         const reqUrl = typeof args[0] === 'string' ? args[0] : (args[0]?.url || '');
-                        if (res.status === 401 && token.value && reqUrl.includes('/api/v1/') && !reqUrl.includes('/api/v1/auth/login')) {
-                            handleLogout();
+                        if (
+                            res.status === 401 &&
+                            token.value &&
+                            reqUrl.includes('/api/v1/') &&
+                            !reqUrl.includes('/api/v1/auth/login') &&
+                            !reqUrl.includes('/api/v1/auth/logout')
+                        ) {
+                            handleLogout(true);
                         }
                         return res;
                     };
