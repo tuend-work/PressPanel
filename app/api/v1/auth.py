@@ -5,7 +5,7 @@ import sqlite3
 import time
 from datetime import datetime, timezone
 from typing import Dict, Tuple
-from fastapi import APIRouter, HTTPException, status, Request
+from fastapi import APIRouter, Depends, HTTPException, status, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 from app.core.config import settings
