@@ -107,8 +107,28 @@ try:
 
     conn.close()
 
+    import pwd
+    SYSTEM_NAMES = {
+        "root", "admin", "nobody", "nogroup", "www-data", "presspanel",
+        "mysql", "mariadb", "redis", "mongod", "postgres", "lsadm",
+        "daemon", "bin", "sys", "sync", "sshd", "messagebus",
+    }
+    def _is_safe_tenant_user(name: str) -> bool:
+        n = (name or "").strip().lower()
+        if not n or n in SYSTEM_NAMES or n.startswith("admin_") or n.startswith("systemd-"):
+            return False
+        try:
+            pw = pwd.getpwnam(n)
+            if pw.pw_uid < 1000:
+                return False
+        except KeyError:
+            pass
+        return True
+
     for u_info in users.values():
         u = u_info["username"]
+        if not _is_safe_tenant_user(u):
+            continue
         r_id = u_info["reseller_id"]
         cpu = u_info["cpu"]
         mem = u_info["mem"]
@@ -117,7 +137,8 @@ try:
         inodes = u_info["inodes"]
         site_tokens = []
         for s_name, (s_c, s_m) in sorted(u_info["sites"].items()):
-            site_tokens.append(f"{s_name}@{s_c}@{s_m}")
+            if _is_safe_tenant_user(s_name):
+                site_tokens.append(f"{s_name}@{s_c}@{s_m}")
         sites_str = ",".join(site_tokens)
         print(f"{u}:{r_id}:{cpu}:{mem}:{sites_str}:{io_mbps}:{iops}:{inodes}")
 except Exception:
@@ -207,8 +228,15 @@ enforce_hosting_user() {
     local iops_lim="${7:-2000}"
     local inode_lim="${8:-250000}"
 
-    # Không can thiệp user root/admin để tránh ảnh hưởng PID 1 / user@0.service
-    if [ "$h_user" = "root" ] || [ "$h_user" = "admin" ]; then
+    # Không can thiệp user hệ thống / root / admin để tránh ảnh hưởng PID 1 / user@0.service
+    case "$h_user" in
+        root|admin|admin_*|nobody|www-data|presspanel|mysql|mariadb|redis|lsadm|systemd-*)
+            return 0
+            ;;
+    esac
+    local h_uid=""
+    h_uid=$(id -u "$h_user" 2>/dev/null || true)
+    if [ -n "$h_uid" ] && [ "$h_uid" -lt 1000 ] 2>/dev/null; then
         return 0
     fi
 
@@ -289,6 +317,16 @@ enforce_hosting_user() {
             local s_mem=""
             IFS='@' read -r s_user s_cpu s_mem <<< "$site_info"
             [ -n "$s_user" ] || continue
+            case "$s_user" in
+                root|admin|admin_*|nobody|www-data|presspanel|mysql|mariadb|redis|lsadm|systemd-*)
+                    continue
+                    ;;
+            esac
+            local s_uid=""
+            s_uid=$(id -u "$s_user" 2>/dev/null || true)
+            if [ -n "$s_uid" ] && [ "$s_uid" -lt 1000 ] 2>/dev/null; then
+                continue
+            fi
 
             local sub_cpu="${s_cpu:-$cpu_pct}"
             local sub_mem="${s_mem:-$mem_mb}"
@@ -328,7 +366,8 @@ enforce_hosting_user() {
             )
 
             for p in "${s_pids[@]}"; do
-                if [ -n "$p" ] && [ -r "/proc/$p/cgroup" ]; then
+                [ -n "$p" ] && [ "$p" -gt 1 ] 2>/dev/null || continue
+                if [ -r "/proc/$p/cgroup" ]; then
                     if ! grep -q "site_${s_user}" "/proc/$p/cgroup" 2>/dev/null; then
                         echo "$p" > "$sub_cg/cgroup.procs" 2>/dev/null || echo "$p" > "$cg_dir/cgroup.procs" 2>/dev/null || true
                     fi
