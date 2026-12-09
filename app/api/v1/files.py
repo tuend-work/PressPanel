@@ -784,7 +784,7 @@ async def get_file_content(
 ):
     vm_row = await _get_vm_for_file_op(current_user, target_user)
     if vm_row and vm_row.get("ip_addr"):
-        raw_vm = await asyncio.to_thread(vm_sftp_read_bytes, vm_row["ip_addr"], path, MAX_SAFE_EDIT_BYTES)
+        raw_vm = await asyncio.to_thread(vm_sftp_read_bytes, vm_row["ip_addr"], path, MAX_EDIT_FILE_BYTES)
         if b"\x00" in raw_vm[:8192]:
             raise HTTPException(status_code=400, detail="Đây là tệp nhị phân (Binary), không thể mở bằng trình soạn thảo văn bản.")
         return {"status": "ok", "path": path, "content": raw_vm.decode("utf-8", errors="replace"), "vm_isolated": True}
