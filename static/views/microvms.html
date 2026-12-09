@@ -1,0 +1,185 @@
+<div v-if="currentTab === 'microvms'" class="space-y-4 max-w-7xl mx-auto">
+    <div class="ui-page-header">
+        <div class="ui-page-header-left">
+            <span class="ui-page-icon">
+                <i data-lucide="cpu" class="w-4 h-4"></i>
+            </span>
+            <div class="min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                    <h1 class="ui-h1 truncate">Firecracker MicroVMs</h1>
+                    <span v-if="microvmCaps.ready" class="ui-badge ui-badge-success">KVM Ready</span>
+                    <span v-else class="ui-badge ui-badge-warning">Cgroups Fallback</span>
+                </div>
+                <p class="ui-page-desc">Cách ly phần cứng KVM siêu nhẹ cho từng Web Application, tự động fallback về Cgroups v2 + CageFS nếu host chưa có /dev/kvm.</p>
+            </div>
+        </div>
+        <div class="ui-page-header-actions">
+            <button type="button" @click="fetchMicrovms()" class="ui-btn ui-btn-secondary ui-btn-sm">
+                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                <span>Làm mới</span>
+            </button>
+            <button v-if="currentUser.role !== 'application'" type="button" @click="openCreateMicrovmModal()" class="ui-btn ui-btn-primary ui-btn-sm">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                <span>Tạo MicroVM</span>
+            </button>
+        </div>
+    </div>
+
+    <div v-if="microvmCaps && !microvmCaps.ready" class="ui-alert ui-alert-warning" role="alert">
+        <i data-lucide="alert-triangle" class="w-5 h-5 shrink-0 mt-0.5"></i>
+        <div class="flex-1 min-w-0">
+            <div class="font-semibold text-sm mb-0.5">Chế độ Hybrid Fallback đang hoạt động (Cgroups v2 + CageFS)</div>
+            <div class="text-xs text-sub">
+                {{ microvmCaps.fallback_reason || 'Máy chủ hiện tại chưa sẵn sàng cho Firecracker KVM.' }}
+            </div>
+        </div>
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div class="ui-stat-card">
+            <div class="ui-caption">Trạng thái KVM</div>
+            <div class="mt-1 flex items-center gap-2">
+                <span :class="['ui-badge', microvmCaps.kvm && microvmCaps.kvm.rw ? 'ui-badge-success' : 'ui-badge-neutral']">
+                    {{ microvmCaps.kvm && microvmCaps.kvm.rw ? '/dev/kvm R/W' : 'Unavailable' }}
+                </span>
+            </div>
+        </div>
+        <div class="ui-stat-card">
+            <div class="ui-caption">Firecracker Binary</div>
+            <div class="mt-1 font-mono text-xs text-main truncate">
+                {{ (microvmCaps.binaries && microvmCaps.binaries.firecracker) || 'Chưa cài đặt' }}
+            </div>
+        </div>
+        <div class="ui-stat-card">
+            <div class="ui-caption">Bridge Mạng</div>
+            <div class="mt-1 font-mono text-xs text-main">
+                {{ (microvmCaps.network && microvmCaps.network.bridge_name) || 'pp-fc0' }}
+                <span class="text-muted">({{ (microvmCaps.network && microvmCaps.network.bridge_cidr) || '172.26.0.1/16' }})</span>
+            </div>
+        </div>
+        <div class="ui-stat-card">
+            <div class="ui-caption">Tổng MicroVMs</div>
+            <div class="mt-1 text-lg font-bold text-main font-mono">{{ microvmsList.length }}</div>
+        </div>
+    </div>
+
+    <div v-if="microvmsLoading" class="ui-card p-6 space-y-3">
+        <div class="ui-skeleton h-8 w-full"></div>
+        <div class="ui-skeleton h-12 w-full"></div>
+        <div class="ui-skeleton h-12 w-full"></div>
+    </div>
+
+    <div v-else-if="microvmsList.length === 0" class="ui-empty-state">
+        <div class="w-12 h-12 rounded-full bg-primary/10 text-primary flex items-center justify-center mb-3">
+            <i data-lucide="cpu" class="w-6 h-6"></i>
+        </div>
+        <h3 class="ui-h3 mb-1">Chưa có MicroVM nào</h3>
+        <p class="ui-small text-muted max-w-md mb-4">Khởi tạo MicroVM cho ứng dụng Node.js, Python, Go hoặc PHP để chạy trên kernel Linux tách biệt hoàn toàn.</p>
+        <button v-if="currentUser.role !== 'application'" type="button" @click="openCreateMicrovmModal()" class="ui-btn ui-btn-primary ui-btn-sm">
+            <span>Tạo MicroVM đầu tiên</span>
+        </button>
+    </div>
+
+    <div v-else class="ui-table-wrap">
+        <table class="ui-table">
+            <thead>
+                <tr>
+                    <th>MicroVM / Website</th>
+                    <th>Runtime</th>
+                    <th>Tài nguyên</th>
+                    <th>Mạng nội bộ</th>
+                    <th>Trạng thái</th>
+                    <th class="text-right">Thao tác</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr v-for="vm in microvmsList" :key="vm.id">
+                    <td>
+                        <div class="font-semibold text-main font-mono">{{ vm.vm_uuid }}</div>
+                        <div class="text-[11px] text-muted">
+                            {{ vm.domain_name || ('Scope: ' + vm.vm_scope) }}
+                        </div>
+                    </td>
+                    <td>
+                        <span class="ui-badge ui-badge-info uppercase font-mono">{{ vm.runtime_type }}</span>
+                    </td>
+                    <td class="font-mono text-xs">
+                        {{ vm.vcpu }} vCPU · {{ vm.mem_mb }} MB · {{ vm.disk_mb }} MB
+                    </td>
+                    <td>
+                        <div class="font-mono text-xs text-main">{{ vm.ip_addr }}:{{ vm.app_port }}</div>
+                        <div class="text-[11px] text-muted font-mono">{{ vm.tap_iface }}</div>
+                    </td>
+                    <td>
+                        <span :class="['ui-badge', vm.status === 'running' ? 'ui-badge-success' : (vm.status === 'fallback' ? 'ui-badge-warning' : (vm.status === 'error' ? 'ui-badge-error' : 'ui-badge-neutral'))]">
+                            {{ vm.status }}
+                        </span>
+                    </td>
+                    <td class="text-right">
+                        <div class="inline-flex items-center gap-1.5 justify-end">
+                            <button v-if="vm.status !== 'running'" type="button" @click="actionMicrovm(vm, 'start')" class="ui-btn ui-btn-primary ui-btn-xs">Start</button>
+                            <button v-if="vm.status === 'running'" type="button" @click="actionMicrovm(vm, 'stop')" class="ui-btn ui-btn-primary ui-btn-xs">Stop</button>
+                            <button type="button" @click="actionMicrovm(vm, 'restart')" class="ui-btn ui-btn-primary ui-btn-xs">Restart</button>
+                            <button type="button" @click="deleteMicrovm(vm)" class="ui-btn ui-btn-danger ui-btn-xs">Xoá</button>
+                        </div>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <!-- Modal Tạo MicroVM -->
+    <div v-if="showCreateMicrovmModal" class="ui-modal-backdrop" @click.self="showCreateMicrovmModal = false">
+        <div class="ui-modal-panel max-w-lg" role="dialog" aria-modal="true">
+            <div class="px-5 py-4 border-b border-default flex items-center justify-between gap-3 shrink-0">
+                <h2 class="ui-h2 truncate">Tạo Firecracker MicroVM</h2>
+                <button type="button" @click="showCreateMicrovmModal = false" class="p-1.5 rounded-[7px] text-muted hover:text-main hover:bg-surface-hover cursor-pointer">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <div class="p-5 space-y-4 overflow-y-auto custom-scrollbar">
+                <div>
+                    <label class="ui-label">Website / Web Application</label>
+                    <select v-model="createMicrovmForm.domain_id" class="ui-select">
+                        <option :value="null">-- Độc lập (không gắn domain) --</option>
+                        <option v-for="d in domains" :key="d.id" :value="d.id">{{ d.domain_name }}</option>
+                    </select>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="ui-label">Runtime</label>
+                        <select v-model="createMicrovmForm.runtime_type" class="ui-select">
+                            <option value="php">PHP / WordPress</option>
+                            <option value="nodejs">Node.js</option>
+                            <option value="python">Python</option>
+                            <option value="go">Go</option>
+                            <option value="sandbox">Sandbox</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="ui-label">App Port</label>
+                        <input type="number" v-model.number="createMicrovmForm.app_port" class="ui-input" />
+                    </div>
+                </div>
+                <div class="grid grid-cols-3 gap-3">
+                    <div>
+                        <label class="ui-label">vCPU</label>
+                        <input type="number" v-model.number="createMicrovmForm.vcpu" min="1" max="8" class="ui-input" />
+                    </div>
+                    <div>
+                        <label class="ui-label">RAM (MB)</label>
+                        <input type="number" v-model.number="createMicrovmForm.mem_mb" min="128" max="16384" class="ui-input" />
+                    </div>
+                    <div>
+                        <label class="ui-label">Disk (MB)</label>
+                        <input type="number" v-model.number="createMicrovmForm.disk_mb" min="512" max="102400" class="ui-input" />
+                    </div>
+                </div>
+            </div>
+            <div class="px-5 py-3.5 border-t border-default bg-surface-subtle flex items-center justify-end gap-2 shrink-0">
+                <button type="button" @click="showCreateMicrovmModal = false" class="ui-btn ui-btn-secondary ui-btn-sm">Hủy</button>
+                <button type="button" @click="submitCreateMicrovm()" class="ui-btn ui-btn-primary ui-btn-sm">Tạo MicroVM</button>
+            </div>
+        </div>
+    </div>
+</div>

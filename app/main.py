@@ -37,6 +37,7 @@ from app.api.v1.logs import router as logs_router
 from app.api.v1.updates import router as updates_router
 from app.api.v1.transfer import router as transfer_router
 from app.api.v1.preview import router as preview_router
+from app.api.v1.microvms import router as microvms_router
 from app.services.metrics_collector import start_metrics_collector
 from app.services.mysql_controller import start_mysql_controller_worker
 from app.services.cloud_backup import run_due_backup_schedules_loop
@@ -109,6 +110,7 @@ app.include_router(cloudflare_router, prefix=settings.API_V1_STR)
 app.include_router(logs_router, prefix=settings.API_V1_STR)
 app.include_router(updates_router, prefix=settings.API_V1_STR)
 app.include_router(transfer_router, prefix=settings.API_V1_STR)
+app.include_router(microvms_router, prefix=settings.API_V1_STR)
 app.include_router(preview_router)
 
 @app.get("/health", tags=["System"])

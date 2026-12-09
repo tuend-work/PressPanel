@@ -703,6 +703,7 @@ async def migrate_4tier_hierarchy(db):
     pkg_extra_cols = [
         ("max_users", "INTEGER NOT NULL DEFAULT 0"),
         ("allow_overselling", "INTEGER NOT NULL DEFAULT 1"),
+        ("isolation_mode", "TEXT NOT NULL DEFAULT 'standard'"),
     ]
     for col_name, col_type in pkg_extra_cols:
         try:
@@ -731,12 +732,39 @@ async def migrate_4tier_hierarchy(db):
         ("linux_user", "TEXT DEFAULT NULL"),
         ("vhost_config_json", "TEXT DEFAULT '{}'"),
         ("rewrite_rules_json", "TEXT DEFAULT '{}'"),
+        ("isolation_mode", "TEXT NOT NULL DEFAULT 'standard'"),
     ]
     for col_name, col_type in domain_extra_cols:
         try:
             await db.execute(f"ALTER TABLE domains ADD COLUMN {col_name} {col_type}")
         except Exception:
             pass
+
+    await db.execute("""
+        CREATE TABLE IF NOT EXISTS microvms (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            vm_uuid TEXT UNIQUE NOT NULL,
+            owner_user_id INTEGER NOT NULL,
+            reseller_id INTEGER DEFAULT NULL,
+            domain_id INTEGER DEFAULT NULL,
+            vm_scope TEXT NOT NULL DEFAULT 'app' CHECK(vm_scope IN ('app', 'user', 'ephemeral')),
+            runtime_type TEXT NOT NULL DEFAULT 'php' CHECK(runtime_type IN ('php', 'nodejs', 'python', 'go', 'sandbox')),
+            vcpu INTEGER NOT NULL DEFAULT 1,
+            mem_mb INTEGER NOT NULL DEFAULT 256,
+            disk_mb INTEGER NOT NULL DEFAULT 2048,
+            ip_addr TEXT NOT NULL,
+            mac_addr TEXT NOT NULL DEFAULT '',
+            tap_iface TEXT NOT NULL,
+            socket_path TEXT NOT NULL,
+            app_port INTEGER NOT NULL DEFAULT 8080,
+            status TEXT NOT NULL DEFAULT 'stopped' CHECK(status IN ('running', 'stopped', 'error', 'fallback')),
+            last_error TEXT DEFAULT '',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (owner_user_id) REFERENCES users(id) ON DELETE CASCADE,
+            FOREIGN KEY (domain_id) REFERENCES domains(id) ON DELETE CASCADE
+        )
+    """)
 
     # Restore legacy reseller users (excluding admin) if their package is reseller type
     try:

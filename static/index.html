@@ -466,6 +466,14 @@
                                         </div>
                                     </button>
 
+                                    <!-- Firecracker MicroVMs -->
+                                    <button v-if="currentUser.role === 'admin' || currentUser.role === 'reseller' || isHostingUser" @click="currentTab = 'microvms'; fetchMicrovms();" :class="navClass('microvms')">
+                                        <div class="flex items-center space-x-3">
+                                            <i data-lucide="cpu" class="w-4 h-4 text-blue-400"></i>
+                                            <span>MicroVMs (KVM)</span>
+                                        </div>
+                                    </button>
+
                                     <!-- Profile & Security -->
                                     <button @click="currentTab = 'profile'" :class="navClass('profile')">
                                         <div class="flex items-center space-x-3">
@@ -759,7 +767,7 @@
                 'dashboard.html', 'domains.html', 'wp.html', 'apps.html',
                 'customers.html', 'user_create.html', 'user_editor.html', 'domain_create.html', 'domain_editor.html', 'service_plans.html', 'plan_editor.html', 'databases.html',
                 'files.html', 'others.html', 'settings.html', 'profile.html', 'crons.html', 'monitoring.html',
-                'firewall.html', 'backups.html', 'cloudflare.html', 'logs.html', 'updates.html', 'transfer.html'
+                'firewall.html', 'backups.html', 'cloudflare.html', 'logs.html', 'updates.html', 'transfer.html', 'microvms.html'
             ];
             try {
                 const assetVer = '0.9.7_' + Date.now();
@@ -16040,8 +16048,104 @@ if ($host ~* ^www\\.(.*)$) {
                 const refreshCurrentLogsTab = () => switchLogsMainTab(logsMainTab.value);
                 const initLogsCenter = () => switchLogsMainTab(logsMainTab.value || 'website');
 
+                // Firecracker MicroVMs State & Methods
+                const microvmsList = ref([]);
+                const microvmCaps = ref({ ready: false, kvm: {}, binaries: {}, network: {} });
+                const microvmsLoading = ref(false);
+                const showCreateMicrovmModal = ref(false);
+                const createMicrovmForm = ref({
+                    domain_id: null,
+                    runtime_type: 'php',
+                    vm_scope: 'app',
+                    vcpu: 1,
+                    mem_mb: 256,
+                    disk_mb: 2048,
+                    app_port: 8080,
+                    auto_start: true
+                });
+
+                const fetchMicrovms = async () => {
+                    microvmsLoading.value = true;
+                    try {
+                        const res = await apiFetch('/api/v1/microvms');
+                        if (res.ok) {
+                            const data = await res.json();
+                            microvmsList.value = data.microvms || [];
+                            if (data.capabilities) microvmCaps.value = data.capabilities;
+                        }
+                    } finally {
+                        microvmsLoading.value = false;
+                        nextTick(() => { if (window.lucide) lucide.createIcons(); });
+                    }
+                };
+
+                const openCreateMicrovmModal = () => {
+                    createMicrovmForm.value = {
+                        domain_id: null,
+                        runtime_type: 'php',
+                        vm_scope: 'app',
+                        vcpu: 1,
+                        mem_mb: 256,
+                        disk_mb: 2048,
+                        app_port: 8080,
+                        auto_start: true
+                    };
+                    showCreateMicrovmModal.value = true;
+                    nextTick(() => { if (window.lucide) lucide.createIcons(); });
+                };
+
+                const submitCreateMicrovm = async () => {
+                    const res = await apiFetch('/api/v1/microvms', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(createMicrovmForm.value)
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (res.ok) {
+                        showCreateMicrovmModal.value = false;
+                        if (data.isolation && data.isolation.fallback) {
+                            uiToast('Đã tạo cấu hình MicroVM ở chế độ Fallback (Host chưa có KVM).', 'warning');
+                        } else {
+                            uiToast('Đã tạo Firecracker MicroVM thành công.', 'success');
+                        }
+                        await fetchMicrovms();
+                    } else {
+                        uiAlert(data.detail || 'Không thể tạo MicroVM.', 'error');
+                    }
+                };
+
+                const actionMicrovm = async (vm, action) => {
+                    const res = await apiFetch(`/api/v1/microvms/${vm.id}/${action}`, { method: 'POST' });
+                    const data = await res.json().catch(() => ({}));
+                    if (res.ok) {
+                        uiToast(data.message || `Đã ${action} MicroVM.`, data.status === 'fallback' ? 'warning' : 'success');
+                        await fetchMicrovms();
+                    } else {
+                        uiAlert(data.detail || `Lỗi ${action} MicroVM.`, 'error');
+                    }
+                };
+
+                const deleteMicrovm = async (vm) => {
+                    const ok = await uiConfirm({
+                        title: 'Xóa MicroVM',
+                        message: `Bạn có chắc muốn xóa MicroVM ${vm.vm_uuid}?`,
+                        variant: 'danger'
+                    });
+                    if (!ok) return;
+                    const res = await apiFetch(`/api/v1/microvms/${vm.id}`, { method: 'DELETE' });
+                    if (res.ok) {
+                        uiToast('Đã xóa MicroVM.', 'success');
+                        await fetchMicrovms();
+                    } else {
+                        const data = await res.json().catch(() => ({}));
+                        uiAlert(data.detail || 'Không thể xóa MicroVM.', 'error');
+                    }
+                };
+
                 return {
                     token, currentUser, currentTab, domains, showAddDomainModal, isHostingUser, isWebUser,
+                    microvmsList, microvmCaps, microvmsLoading, showCreateMicrovmModal, createMicrovmForm,
+                    fetchMicrovms, openCreateMicrovmModal, submitCreateMicrovm, actionMicrovm, deleteMicrovm,
                     pleskSubTab, showConnectionInfoModal,
                     customers, resellerAccounts, hostingUserAccounts, resellerPlans, openAddCustomerModal, closeUserCreate,
                     openAddDomainPage, closeDomainCreate,
