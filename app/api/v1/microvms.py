@@ -13,7 +13,15 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app.api.deps import get_current_user, require_role
-from app.db.session import get_db
+from app.db.session import get_db_connection
+
+
+async def get_db():
+    db = await get_db_connection()
+    try:
+        yield db
+    finally:
+        await db.close()
 from app.services.firecracker_manager import (
     FC_RUN_DIR,
     allocate_vm_network,
