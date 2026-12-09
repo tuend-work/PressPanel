@@ -380,7 +380,7 @@ class DomainCreate(BaseModel):
     wp_admin_email: Optional[str] = ""
     wp_lang: Optional[str] = "vi"
     laravel_queue: bool = False
-    isolation_mode: str = "standard"
+    isolation_mode: str = "firecracker"
     vm_vcpu: int = 1
     vm_mem_mb: int = 256
     vm_disk_mb: int = 2048
@@ -2088,6 +2088,20 @@ async def change_domain_php(
     # Cập nhật database
     await db.execute("UPDATE domains SET php_version = ?, webserver = ? WHERE id = ?", (new_php, active_ws, domain_id))
     await db.commit()
+
+    # Giữ nguyên ánh xạ proxy sang MicroVM nếu website đang chạy Firecracker
+    try:
+        vm_cur = await db.execute(
+            "SELECT vm_uuid, ip_addr, app_port FROM microvms WHERE domain_id = ? AND status = 'running' ORDER BY id DESC LIMIT 1",
+            (domain_id,),
+        )
+        vm_r = await vm_cur.fetchone()
+        if vm_r:
+            from app.services.firecracker_manager import _run_fc_ctl
+            await _run_fc_ctl("proxy-vhost", str(vm_r["vm_uuid"]), clean_domain, str(vm_r["ip_addr"]), str(vm_r["app_port"] or 8080))
+    except Exception:
+        pass
+
     await db.close()
 
     return {

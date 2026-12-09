@@ -180,7 +180,86 @@ async def terminal_websocket(
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
+    vm_row = None
+    try:
+        from app.services.vm_ssh_service import get_running_vm_for_actor, connect_vm_ssh
+        actor_ctx = {
+            "role": "application" if is_web_app else ("admin" if is_admin else "user"),
+            "web_domain_id": web_domain_id,
+        }
+        vm_target = (dom_row["linux_user"] if is_web_app and dom_row else None) or (target_user if (is_admin and target_user and target_user != "root") else None)
+        vm_row = await get_running_vm_for_actor(db, actor_ctx, target_user=vm_target)
+    except Exception:
+        vm_row = None
+
     await db.close()
+
+    if vm_row and vm_row.get("ip_addr"):
+        loop = asyncio.get_running_loop()
+        ssh_client = None
+        chan = None
+        try:
+            ssh_client = await loop.run_in_executor(None, connect_vm_ssh, vm_row["ip_addr"])
+            chan = ssh_client.invoke_shell(term="xterm-256color", width=100, height=30)
+            chan.setblocking(0)
+        except Exception as vm_exc:
+            if ssh_client:
+                ssh_client.close()
+            await websocket.send_text(f"\r\n\x1b[31m[Lỗi] Không thể kết nối SSH vào MicroVM {vm_row.get('vm_uuid')}: {str(vm_exc)}\x1b[0m\r\n")
+            await websocket.close()
+            return
+
+        vm_closed = False
+
+        async def vm_ssh_reader():
+            nonlocal vm_closed
+            while not vm_closed:
+                try:
+                    if chan.recv_ready():
+                        chunk = chan.recv(4096)
+                        if not chunk:
+                            break
+                        await websocket.send_text(chunk.decode("utf-8", errors="replace"))
+                    elif chan.exit_status_ready():
+                        break
+                    else:
+                        await asyncio.sleep(0.02)
+                except Exception:
+                    break
+            vm_closed = True
+
+        vm_reader_task = asyncio.create_task(vm_ssh_reader())
+        try:
+            while not vm_closed and not chan.closed:
+                msg = await websocket.receive_text()
+                try:
+                    if msg.startswith("{") and '"resize"' in msg:
+                        obj = json.loads(msg)
+                        if "resize" in obj and isinstance(obj["resize"], list) and len(obj["resize"]) == 2:
+                            cols, rows = int(obj["resize"][0]), int(obj["resize"][1])
+                            chan.resize_pty(width=max(20, cols), height=max(5, rows))
+                            continue
+                except Exception:
+                    pass
+                chan.send(msg)
+        except WebSocketDisconnect:
+            pass
+        except Exception:
+            pass
+        finally:
+            vm_closed = True
+            vm_reader_task.cancel()
+            try:
+                if chan:
+                    chan.close()
+            except Exception:
+                pass
+            try:
+                if ssh_client:
+                    ssh_client.close()
+            except Exception:
+                pass
+        return
 
     # Tìm đường dẫn script cage_terminal
     cage_script = "/opt/presspanel/scripts/cage_terminal.sh"

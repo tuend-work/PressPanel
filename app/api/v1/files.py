@@ -10,6 +10,7 @@ import zipfile
 import tempfile
 import ipaddress
 import platform
+import asyncio
 import subprocess
 import urllib.parse
 import urllib.request
@@ -19,11 +20,21 @@ from pathlib import Path
 from typing import Optional, List, Dict, Any, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
 from app.api.deps import get_current_user
 from app.db.session import get_db_connection
+from app.services.vm_ssh_service import (
+    get_running_vm_for_actor,
+    vm_sftp_list,
+    vm_sftp_read_bytes,
+    vm_sftp_write_bytes,
+    vm_sftp_mkdir,
+    vm_sftp_rename,
+    vm_sftp_delete,
+    resolve_vm_path,
+)
 from app.services.archive_preview import (
     SUPPORTED_ARCHIVE_EXTS,
     add_files_to_archive,
@@ -461,6 +472,14 @@ class SearchContentRequest(BaseModel):
 # Endpoints: List, Read, Edit, Create, Upload
 # ==============================================================================
 
+async def _get_vm_for_file_op(current_user: dict, target_user: Optional[str]) -> Optional[Dict[str, Any]]:
+    db = await get_db_connection()
+    try:
+        return await get_running_vm_for_actor(db, current_user, target_user)
+    finally:
+        await db.close()
+
+
 @router.get("/list")
 async def list_files(
     path: str = Query("", description="Đường dẫn tương đối"),
@@ -469,6 +488,10 @@ async def list_files(
     include_subdir: bool = Query(False, description="Tìm đệ quy thư mục con"),
     current_user: dict = Depends(get_current_user),
 ):
+    vm_row = await _get_vm_for_file_op(current_user, target_user)
+    if vm_row and vm_row.get("ip_addr"):
+        return await asyncio.to_thread(vm_sftp_list, vm_row["ip_addr"], path, search or "")
+
     is_admin = current_user.get("role") == "admin"
     resp_target_user = (target_user or "") if is_admin else (target_user or current_user["username"])
     base_dir, target_dir = await resolve_base_and_target(current_user, target_user, path)
@@ -759,6 +782,13 @@ async def get_file_content(
     target_user: Optional[str] = Query(None),
     current_user: dict = Depends(get_current_user),
 ):
+    vm_row = await _get_vm_for_file_op(current_user, target_user)
+    if vm_row and vm_row.get("ip_addr"):
+        raw_vm = await asyncio.to_thread(vm_sftp_read_bytes, vm_row["ip_addr"], path, MAX_SAFE_EDIT_BYTES)
+        if b"\x00" in raw_vm[:8192]:
+            raise HTTPException(status_code=400, detail="Đây là tệp nhị phân (Binary), không thể mở bằng trình soạn thảo văn bản.")
+        return {"status": "ok", "path": path, "content": raw_vm.decode("utf-8", errors="replace"), "vm_isolated": True}
+
     _, file_path = await resolve_base_and_target(current_user, target_user, path, allow_root_self=False)
     if not check_is_file_privileged(file_path):
         raise HTTPException(status_code=404, detail="Không tìm thấy tệp tin.")
@@ -827,6 +857,11 @@ async def save_file_content(
     req: FileContentUpdate,
     current_user: dict = Depends(get_current_user),
 ):
+    vm_row = await _get_vm_for_file_op(current_user, req.target_user)
+    if vm_row and vm_row.get("ip_addr"):
+        await asyncio.to_thread(vm_sftp_write_bytes, vm_row["ip_addr"], req.path, req.content.encode("utf-8"))
+        return {"status": "ok", "message": "Đã lưu nội dung tệp tin trong MicroVM thành công!"}
+
     _, file_path = await resolve_base_and_target(current_user, req.target_user, req.path, allow_root_self=False)
     existed = check_exists_privileged(file_path)
     try:
@@ -872,6 +907,14 @@ async def create_file_or_dir(
     req: CreateItemRequest,
     current_user: dict = Depends(get_current_user),
 ):
+    vm_row = await _get_vm_for_file_op(current_user, req.target_user)
+    if vm_row and vm_row.get("ip_addr"):
+        if req.is_dir:
+            await asyncio.to_thread(vm_sftp_mkdir, vm_row["ip_addr"], req.path)
+        else:
+            await asyncio.to_thread(vm_sftp_write_bytes, vm_row["ip_addr"], req.path, b"")
+        return {"status": "ok", "message": f"Đã tạo {'thư mục' if req.is_dir else 'tệp tin'} trong MicroVM thành công!"}
+
     base_dir, target_path = await resolve_base_and_target(current_user, req.target_user, req.path, allow_root_self=False)
     _validate_single_name(os.path.basename(target_path), "Tên tệp/thư mục")
     parent_dir = os.path.dirname(target_path)
@@ -927,6 +970,17 @@ async def upload_files(
     conflict_mode: str = Query("overwrite"),
     current_user: dict = Depends(get_current_user),
 ):
+    vm_row = await _get_vm_for_file_op(current_user, target_user)
+    if vm_row and vm_row.get("ip_addr"):
+        uploaded = []
+        for uf in files:
+            safe_name = os.path.basename(uf.filename or "file.bin")
+            rel = f"{current_path.strip('/')}/{safe_name}".strip("/")
+            raw = await uf.read()
+            await asyncio.to_thread(vm_sftp_write_bytes, vm_row["ip_addr"], rel, raw)
+            uploaded.append(safe_name)
+        return {"status": "ok", "message": f"Đã tải lên {len(uploaded)} tệp vào MicroVM.", "files": uploaded}
+
     base_dir, work_dir = await resolve_base_and_target(current_user, target_user, current_path)
     if not check_is_dir_privileged(work_dir):
         raise HTTPException(status_code=404, detail="Thư mục làm việc không tồn tại.")
@@ -1133,6 +1187,13 @@ async def batch_delete_files(
     req: BatchDeleteRequest,
     current_user: dict = Depends(get_current_user),
 ):
+    vm_row = await _get_vm_for_file_op(current_user, req.target_user)
+    if vm_row and vm_row.get("ip_addr"):
+        for item in (req.items or []):
+            rel = f"{(req.current_path or '').strip('/')}/{item.lstrip('/')}".strip("/")
+            await asyncio.to_thread(vm_sftp_delete, vm_row["ip_addr"], rel)
+        return {"status": "ok", "message": f"Đã xóa {len(req.items or [])} mục trong MicroVM."}
+
     base_dir, work_dir = await resolve_base_and_target(current_user, req.target_user, req.current_path)
     if not req.items:
         raise HTTPException(status_code=400, detail="Vui lòng chọn ít nhất một mục để xóa.")
@@ -1196,6 +1257,11 @@ async def delete_file_or_dir(
     req: DeleteItemRequest,
     current_user: dict = Depends(get_current_user),
 ):
+    vm_row = await _get_vm_for_file_op(current_user, req.target_user)
+    if vm_row and vm_row.get("ip_addr"):
+        await asyncio.to_thread(vm_sftp_delete, vm_row["ip_addr"], req.path)
+        return {"status": "ok", "message": "Đã xóa mục trong MicroVM thành công!"}
+
     base_dir, target_path = await resolve_base_and_target(current_user, req.target_user, req.path, allow_root_self=False)
     if os.path.basename(target_path) == ".recycle_bin":
         raise HTTPException(status_code=403, detail="Không thể xóa trực tiếp thư mục .recycle_bin.")
@@ -1327,6 +1393,14 @@ async def rename_item(
     req: RenameRequest,
     current_user: dict = Depends(get_current_user),
 ):
+    vm_row = await _get_vm_for_file_op(current_user, req.target_user)
+    if vm_row and vm_row.get("ip_addr"):
+        base_rel = (req.current_path or "").strip("/")
+        old_rel = f"{base_rel}/{req.old_name.lstrip('/')}".strip("/")
+        new_rel = f"{base_rel}/{req.new_name.lstrip('/')}".strip("/")
+        await asyncio.to_thread(vm_sftp_rename, vm_row["ip_addr"], old_rel, new_rel)
+        return {"status": "ok", "message": "Đã đổi tên trong MicroVM thành công!"}
+
     base_dir, work_dir = await resolve_base_and_target(current_user, req.target_user, req.current_path)
     old_p = resolve_safe_subitem(work_dir, req.old_name, base_dir)
     old_parent = os.path.dirname(old_p)
@@ -1555,6 +1629,13 @@ async def download_file(
     target_user: Optional[str] = Query(None),
     current_user: dict = Depends(get_current_user),
 ):
+    vm_row = await _get_vm_for_file_op(current_user, target_user)
+    if vm_row and vm_row.get("ip_addr"):
+        data = await asyncio.to_thread(vm_sftp_read_bytes, vm_row["ip_addr"], path, 50 * 1024 * 1024)
+        fname = os.path.basename(path.strip("/")) or "download.bin"
+        disp = "inline" if inline else f'attachment; filename="{fname}"'
+        return Response(content=data, headers={"Content-Disposition": disp})
+
     from starlette.background import BackgroundTask
     _, file_path = await resolve_base_and_target(current_user, target_user, path, allow_root_self=False)
     if not check_is_file_privileged(file_path):
