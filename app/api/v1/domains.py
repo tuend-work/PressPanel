@@ -1003,6 +1003,21 @@ async def list_domains(current_user: dict = Depends(get_current_user)):
         cursor = await db.execute(base_select + " AND d.user_id = ? ORDER BY d.created_at DESC", (current_user["id"],))
     
     rows = await cursor.fetchall()
+
+    # Attach Firecracker MicroVM metadata per domain_id (before closing db)
+    vm_by_domain = {}
+    try:
+        vm_cur = await db.execute(
+            "SELECT id, vm_uuid, domain_id, runtime_type, vcpu, mem_mb, disk_mb, ip_addr, tap_iface, app_port, status, last_error FROM microvms WHERE domain_id IS NOT NULL ORDER BY id DESC"
+        )
+        for vr in await vm_cur.fetchall():
+            vd = dict(vr)
+            did = vd.get("domain_id")
+            if did and did not in vm_by_domain:
+                vm_by_domain[did] = vd
+    except Exception:
+        pass
+
     await db.close()
 
     # Thu thập thống kê tiến trình thực tế từ Single Snapshot Hub (đồng bộ 100% với Topbar & Resource Monitor)
@@ -1021,20 +1036,6 @@ async def list_domains(current_user: dict = Depends(get_current_user)):
                 }
         except Exception:
             pass
-
-    # Attach Firecracker MicroVM metadata per domain_id
-    vm_by_domain = {}
-    try:
-        vm_cur = await db.execute(
-            "SELECT id, vm_uuid, domain_id, runtime_type, vcpu, mem_mb, disk_mb, ip_addr, tap_iface, app_port, status, last_error FROM microvms WHERE domain_id IS NOT NULL ORDER BY id DESC"
-        )
-        for vr in await vm_cur.fetchall():
-            vd = dict(vr)
-            did = vd.get("domain_id")
-            if did and did not in vm_by_domain:
-                vm_by_domain[did] = vd
-    except Exception:
-        pass
 
     results = []
     for r in rows:
