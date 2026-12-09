@@ -155,9 +155,9 @@ destroy_vm() {
 }
 
 proxy_vhost() {
-    local domain="${2:-}"
-    local vm_ip="${3:-}"
-    local vm_port="${4:-8080}"
+    local domain="${3:-}"
+    local vm_ip="${4:-}"
+    local vm_port="${5:-8080}"
     if [ -z "$domain" ] || [ -z "$vm_ip" ]; then
         echo '{"status":"error","message":"Missing domain or vm_ip"}'
         exit 1
@@ -200,7 +200,7 @@ PYEOF
 }
 
 unproxy_vhost() {
-    local domain="${2:-}"
+    local domain="${3:-}"
     if [ -z "$domain" ]; then
         echo '{"status":"ok"}'
         return
