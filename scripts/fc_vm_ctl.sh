@@ -83,6 +83,20 @@ prepare_vm() {
     local fc_pid=$!
     echo "$fc_pid" > "$PID_FILE"
 
+    # Doi socket xuat hien va cap quyen cho user presspanel ket noi API socket
+    for _ in $(seq 1 20); do
+        if [ -S "$SOCKET_PATH" ]; then
+            break
+        fi
+        sleep 0.1
+    done
+    if [ -S "$SOCKET_PATH" ]; then
+        if id presspanel >/dev/null 2>&1; then
+            chown presspanel:presspanel "$SOCKET_PATH" 2>/dev/null || true
+        fi
+        chmod 0660 "$SOCKET_PATH" 2>/dev/null || true
+    fi
+
     echo "{\"status\":\"ok\",\"pid\":${fc_pid},\"socket\":\"${SOCKET_PATH}\"}"
 }
 

@@ -187,7 +187,10 @@ async def create_microvm(
 
     start_res: Optional[Dict[str, Any]] = None
     if req.auto_start and not iso["fallback"]:
-        start_res = await provision_and_start_vm(vm_row)
+        try:
+            start_res = await provision_and_start_vm(vm_row)
+        except Exception as exc:
+            start_res = {"status": "error", "message": str(exc)}
         new_status = "running" if start_res.get("status") == "ok" else "error"
         await db.execute(
             "UPDATE microvms SET status = ?, last_error = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
@@ -195,6 +198,7 @@ async def create_microvm(
         )
         await db.commit()
         vm_row["status"] = new_status
+        vm_row["last_error"] = "" if new_status == "running" else str(start_res.get("message", ""))
 
     return {
         "status": "ok",
@@ -218,7 +222,15 @@ async def start_microvm_endpoint(
     if not await _can_access_vm(db, current_user, vm):
         raise HTTPException(status_code=403, detail="Không có quyền thao tác MicroVM này")
 
-    res = await provision_and_start_vm(vm)
+    try:
+        res = await provision_and_start_vm(vm)
+    except Exception as exc:
+        await db.execute(
+            "UPDATE microvms SET status = 'error', last_error = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+            (str(exc), vm_id),
+        )
+        await db.commit()
+        raise HTTPException(status_code=500, detail=str(exc))
     if res.get("status") == "fallback":
         await db.execute(
             "UPDATE microvms SET status = 'fallback', last_error = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
