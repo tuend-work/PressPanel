@@ -182,7 +182,15 @@ async def create_microvm(
         )
     await db.commit()
 
-    cur = await db.execute("SELECT * FROM microvms WHERE id = ?", (vm_id,))
+    cur = await db.execute(
+        """
+        SELECT m.*, d.domain_name, d.document_root
+        FROM microvms m
+        LEFT JOIN domains d ON d.id = m.domain_id
+        WHERE m.id = ?
+        """,
+        (vm_id,),
+    )
     vm_row = dict(await cur.fetchone())
 
     start_res: Optional[Dict[str, Any]] = None
@@ -214,7 +222,15 @@ async def start_microvm_endpoint(
     current_user: dict = Depends(require_role("admin", "reseller", "user")),
     db: aiosqlite.Connection = Depends(get_db),
 ):
-    cur = await db.execute("SELECT * FROM microvms WHERE id = ?", (vm_id,))
+    cur = await db.execute(
+        """
+        SELECT m.*, d.domain_name, d.document_root
+        FROM microvms m
+        LEFT JOIN domains d ON d.id = m.domain_id
+        WHERE m.id = ?
+        """,
+        (vm_id,),
+    )
     row = await cur.fetchone()
     if not row:
         raise HTTPException(status_code=404, detail="MicroVM không tồn tại")
@@ -260,7 +276,15 @@ async def stop_microvm_endpoint(
     current_user: dict = Depends(require_role("admin", "reseller", "user")),
     db: aiosqlite.Connection = Depends(get_db),
 ):
-    cur = await db.execute("SELECT * FROM microvms WHERE id = ?", (vm_id,))
+    cur = await db.execute(
+        """
+        SELECT m.*, d.domain_name, d.document_root
+        FROM microvms m
+        LEFT JOIN domains d ON d.id = m.domain_id
+        WHERE m.id = ?
+        """,
+        (vm_id,),
+    )
     row = await cur.fetchone()
     if not row:
         raise HTTPException(status_code=404, detail="MicroVM không tồn tại")
@@ -293,7 +317,15 @@ async def delete_microvm_endpoint(
     current_user: dict = Depends(require_role("admin", "reseller", "user")),
     db: aiosqlite.Connection = Depends(get_db),
 ):
-    cur = await db.execute("SELECT * FROM microvms WHERE id = ?", (vm_id,))
+    cur = await db.execute(
+        """
+        SELECT m.*, d.domain_name, d.document_root
+        FROM microvms m
+        LEFT JOIN domains d ON d.id = m.domain_id
+        WHERE m.id = ?
+        """,
+        (vm_id,),
+    )
     row = await cur.fetchone()
     if not row:
         raise HTTPException(status_code=404, detail="MicroVM không tồn tại")

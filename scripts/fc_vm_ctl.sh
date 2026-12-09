@@ -15,6 +15,7 @@ TAP_IFACE="${3:-}"
 IP_ADDR="${4:-}"
 DISK_MB="${5:-2048}"
 SOCKET_PATH="${6:-/run/presspanel/fc/${VM_UUID}.sock}"
+DOC_ROOT="${7:-}"
 
 FC_BASE_DIR="/var/lib/presspanel/fc"
 FC_VM_DIR="/var/lib/presspanel/vms/${VM_UUID}"
@@ -57,6 +58,34 @@ prepare_vm() {
     if [ ! -f "${FC_VM_DIR}/data.ext4" ]; then
         truncate -s "${DISK_MB}M" "${FC_VM_DIR}/data.ext4"
         mkfs.ext4 -q -F "${FC_VM_DIR}/data.ext4"
+    fi
+
+    # Dong bo ma nguon website tu host DOC_ROOT vao data.ext4 neu co
+    if [ -n "$DOC_ROOT" ] && [ -d "$DOC_ROOT" ]; then
+        local data_mnt="/mnt/fc_data_${VM_UUID}"
+        mkdir -p "$data_mnt"
+        if mount -o loop "${FC_VM_DIR}/data.ext4" "$data_mnt" 2>/dev/null; then
+            mkdir -p "${data_mnt}/public_html"
+            if command -v rsync >/dev/null 2>&1; then
+                rsync -a --delete "${DOC_ROOT%/}/" "${data_mnt}/public_html/" || true
+            else
+                cp -a "${DOC_ROOT%/}/." "${data_mnt}/public_html/" || true
+            fi
+            chown -R 33:33 "${data_mnt}/public_html" 2>/dev/null || true
+            sync
+            umount "$data_mnt" 2>/dev/null || true
+        fi
+        rmdir "$data_mnt" 2>/dev/null || true
+    fi
+
+    # Don tien trinh cu neu con sot
+    if [ -f "$PID_FILE" ]; then
+        local old_pid
+        old_pid="$(cat "$PID_FILE" 2>/dev/null || true)"
+        if [ -n "$old_pid" ] && kill -0 "$old_pid" 2>/dev/null; then
+            kill -9 "$old_pid" 2>/dev/null || true
+        fi
+        rm -f "$PID_FILE"
     fi
 
     # Dam bao bridge ton tai
@@ -125,12 +154,84 @@ destroy_vm() {
     echo '{"status":"ok","message":"MicroVM destroyed"}'
 }
 
+proxy_vhost() {
+    local domain="${2:-}"
+    local vm_ip="${3:-}"
+    local vm_port="${4:-8080}"
+    if [ -z "$domain" ] || [ -z "$vm_ip" ]; then
+        echo '{"status":"error","message":"Missing domain or vm_ip"}'
+        exit 1
+    fi
+    local vh_conf="/usr/local/lsws/conf/vhosts/${domain}/vhconf.conf"
+    if [ -f "$vh_conf" ]; then
+        [ -f "${vh_conf}.pre_fc" ] || cp -a "$vh_conf" "${vh_conf}.pre_fc"
+        python3 - "$vh_conf" "$vm_ip" "$vm_port" <<'PYEOF'
+import sys, re
+path, ip, port = sys.argv[1], sys.argv[2], sys.argv[3]
+with open(path, "r", encoding="utf-8") as f:
+    txt = f.read()
+# Remove any previous fc_vm_backend block
+txt = re.sub(r"\n?# BEGIN_FC_PROXY[\s\S]*?# END_FC_PROXY\n?", "\n", txt)
+block = f"""
+# BEGIN_FC_PROXY
+extprocessor fc_vm_backend {{
+  type                    proxy
+  address                 {ip}:{port}
+  maxConns                100
+  pcKeepAliveTimeout      60
+  initTimeout             60
+  retryTimeout            0
+  respBuffer              0
+}}
+
+context / {{
+  type                    proxy
+  handler                 fc_vm_backend
+  addDefaultCharset       off
+}}
+# END_FC_PROXY
+"""
+with open(path, "w", encoding="utf-8") as f:
+    f.write(txt.rstrip() + "\n" + block)
+PYEOF
+        systemctl reload lsws 2>/dev/null || /usr/local/lsws/bin/lswsctrl reload 2>/dev/null || true
+    fi
+    echo "{\"status\":\"ok\",\"message\":\"OLS proxied ${domain} -> ${vm_ip}:${vm_port}\"}"
+}
+
+unproxy_vhost() {
+    local domain="${2:-}"
+    if [ -z "$domain" ]; then
+        echo '{"status":"ok"}'
+        return
+    fi
+    local vh_conf="/usr/local/lsws/conf/vhosts/${domain}/vhconf.conf"
+    if [ -f "${vh_conf}.pre_fc" ]; then
+        mv -f "${vh_conf}.pre_fc" "$vh_conf"
+        systemctl reload lsws 2>/dev/null || /usr/local/lsws/bin/lswsctrl reload 2>/dev/null || true
+    elif [ -f "$vh_conf" ]; then
+        python3 - "$vh_conf" <<'PYEOF'
+import sys, re
+path = sys.argv[1]
+with open(path, "r", encoding="utf-8") as f:
+    txt = f.read()
+txt = re.sub(r"\n?# BEGIN_FC_PROXY[\s\S]*?# END_FC_PROXY\n?", "\n", txt)
+with open(path, "w", encoding="utf-8") as f:
+    f.write(txt)
+PYEOF
+        systemctl reload lsws 2>/dev/null || /usr/local/lsws/bin/lswsctrl reload 2>/dev/null || true
+    fi
+    echo "{\"status\":\"ok\",\"message\":\"OLS restored ${domain}\"}"
+}
+
 case "$ACTION" in
     prepare) prepare_vm ;;
     stop) stop_vm ;;
     destroy) destroy_vm ;;
+    proxy-vhost) proxy_vhost "$@" ;;
+    unproxy-vhost) unproxy_vhost "$@" ;;
     *)
-        echo '{"status":"error","message":"Action khong hop le (prepare|stop|destroy)"}'
+        echo '{"status":"error","message":"Action khong hop le (prepare|stop|destroy|proxy-vhost|unproxy-vhost)"}'
         exit 1
         ;;
 esac

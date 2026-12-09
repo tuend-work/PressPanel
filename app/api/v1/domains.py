@@ -1266,7 +1266,10 @@ async def create_domain(req: DomainCreate, current_user: dict = Depends(get_curr
                 await db.execute("UPDATE domains SET isolation_mode = ? WHERE id = ?", (iso["effective"], dom_row["id"]))
                 await db.commit()
                 if not iso["fallback"]:
-                    vm_cur = await db.execute("SELECT * FROM microvms WHERE vm_uuid = ?", (vm_uuid,))
+                    vm_cur = await db.execute(
+                        "SELECT m.*, d.domain_name, d.document_root FROM microvms m LEFT JOIN domains d ON d.id = m.domain_id WHERE m.vm_uuid = ?",
+                        (vm_uuid,),
+                    )
                     vm_obj = dict(await vm_cur.fetchone())
                     boot_r = await provision_and_start_vm(vm_obj)
                     st = "running" if boot_r.get("status") == "ok" else "error"

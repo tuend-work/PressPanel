@@ -242,6 +242,7 @@ async def provision_and_start_vm(vm: Dict[str, Any]) -> Dict[str, Any]:
         ip_addr,
         str(disk_mb),
         socket_path,
+        str(vm.get("document_root") or ""),
     )
     if prep.get("status") == "error":
         return prep
@@ -274,12 +275,23 @@ async def provision_and_start_vm(vm: Dict[str, Any]) -> Dict[str, Any]:
                 "message": f"Firecracker API {endpoint} failed ({code}): {resp}",
             }
 
+    if vm.get("domain_name"):
+        await _run_fc_ctl(
+            "proxy-vhost",
+            vm_uuid,
+            str(vm["domain_name"]),
+            ip_addr,
+            str(vm.get("app_port") or 8080),
+        )
+
     return {"status": "ok", "message": f"MicroVM {vm_uuid} da khoi dong tai {ip_addr}"}
 
 
 async def stop_vm(vm: Dict[str, Any]) -> Dict[str, Any]:
     """Gracefully stop a running microVM via SendCtrlAltDel, then cleanup process."""
     vm_uuid = sanitize_vm_uuid(vm["vm_uuid"])
+    if vm.get("domain_name"):
+        await _run_fc_ctl("unproxy-vhost", vm_uuid, str(vm["domain_name"]))
     socket_path = vm.get("socket_path") or f"{FC_RUN_DIR}/{vm_uuid}.sock"
     if os.path.exists(socket_path):
         try:
@@ -293,6 +305,8 @@ async def stop_vm(vm: Dict[str, Any]) -> Dict[str, Any]:
 async def delete_vm_artifacts(vm: Dict[str, Any]) -> Dict[str, Any]:
     """Stop microVM and remove its TAP interface, socket, and VM disk directory."""
     vm_uuid = sanitize_vm_uuid(vm["vm_uuid"])
+    if vm.get("domain_name"):
+        await _run_fc_ctl("unproxy-vhost", vm_uuid, str(vm["domain_name"]))
     return await _run_fc_ctl("destroy", vm_uuid, vm.get("tap_iface", ""), vm.get("ip_addr", ""))
 
 
