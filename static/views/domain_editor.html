@@ -297,6 +297,77 @@
                             </div>
                         </div>
 
+                        <!-- NHÓM 5: CÁCH LY PHẦN CỨNG FIRECRACKER MICROVM (KVM) -->
+                        <div v-if="!selectedEditDomain?.is_system" class="bg-surface-subtle border border-slate-800 rounded-[7px] overflow-hidden">
+                            <div class="px-5 py-3 bg-slate-900/70 border-b border-slate-800 flex items-center justify-between gap-2">
+                                <div class="flex items-center gap-2">
+                                    <i data-lucide="cpu" class="w-4 h-4 text-blue-400"></i>
+                                    <h3 class="text-sm font-bold text-white">Cách Ly Phần Cứng — Firecracker MicroVM (KVM)</h3>
+                                </div>
+                                <span :class="['ui-badge', microvmCaps.ready ? 'ui-badge-success' : 'ui-badge-warning']">
+                                    {{ microvmCaps.ready ? 'KVM Ready' : 'Fallback Cgroups' }}
+                                </span>
+                            </div>
+                            <div class="p-5 space-y-4">
+                                <div v-if="selectedEditDomain?.microvm" class="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-[7px] bg-slate-900 border border-slate-700">
+                                    <div class="space-y-1">
+                                        <div class="flex items-center gap-2">
+                                            <span class="font-mono font-bold text-white text-sm">{{ selectedEditDomain.microvm.vm_uuid }}</span>
+                                            <span :class="['ui-badge', selectedEditDomain.microvm.status === 'running' ? 'ui-badge-success' : (selectedEditDomain.microvm.status === 'error' ? 'ui-badge-error' : 'ui-badge-neutral')]">
+                                                {{ selectedEditDomain.microvm.status }}
+                                            </span>
+                                        </div>
+                                        <div class="text-[11px] font-mono text-slate-400">
+                                            IP: {{ selectedEditDomain.microvm.ip_addr }}:{{ selectedEditDomain.microvm.app_port }} ·
+                                            {{ selectedEditDomain.microvm.vcpu }} vCPU · {{ selectedEditDomain.microvm.mem_mb }} MB RAM · {{ selectedEditDomain.microvm.disk_mb }} MB Disk
+                                        </div>
+                                    </div>
+                                    <div class="flex items-center gap-1.5">
+                                        <button v-if="selectedEditDomain.microvm.status !== 'running'" type="button"
+                                            @click="domainMicrovmAction(selectedEditDomain, 'start')" class="ui-btn ui-btn-primary ui-btn-xs">Start</button>
+                                        <button v-if="selectedEditDomain.microvm.status === 'running'" type="button"
+                                            @click="domainMicrovmAction(selectedEditDomain, 'stop')" class="ui-btn ui-btn-primary ui-btn-xs">Stop</button>
+                                        <button type="button" @click="domainMicrovmAction(selectedEditDomain, 'restart')" class="ui-btn ui-btn-primary ui-btn-xs">Restart</button>
+                                        <button type="button" @click="removeDomainMicrovm(selectedEditDomain)" class="ui-btn ui-btn-danger ui-btn-xs">Gỡ MicroVM</button>
+                                    </div>
+                                </div>
+                                <div v-else class="space-y-3">
+                                    <p class="text-[11px] text-slate-400">
+                                        Website này hiện đang chạy ở chế độ Standard (Cgroups v2 + CageFS). Bạn có thể gắn một Firecracker MicroVM riêng để chạy trên kernel Linux độc lập:
+                                    </p>
+                                    <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 items-end">
+                                        <div>
+                                            <label class="text-[10px] text-slate-400 block mb-1">Runtime</label>
+                                            <select v-model="domainVmForm.runtime_type" class="w-full px-2.5 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                                                <option value="php">PHP</option>
+                                                <option value="nodejs">Node.js</option>
+                                                <option value="python">Python</option>
+                                                <option value="go">Go</option>
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label class="text-[10px] text-slate-400 block mb-1">vCPU</label>
+                                            <input type="number" v-model.number="domainVmForm.vcpu" min="1" max="8" class="w-full px-2.5 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                                        </div>
+                                        <div>
+                                            <label class="text-[10px] text-slate-400 block mb-1">RAM (MB)</label>
+                                            <input type="number" v-model.number="domainVmForm.mem_mb" min="128" max="16384" class="w-full px-2.5 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                                        </div>
+                                        <div>
+                                            <label class="text-[10px] text-slate-400 block mb-1">Disk (MB)</label>
+                                            <input type="number" v-model.number="domainVmForm.disk_mb" min="512" max="102400" class="w-full px-2.5 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                                        </div>
+                                        <div>
+                                            <button type="button" @click="enableDomainMicrovm(selectedEditDomain)" class="ui-btn ui-btn-primary ui-btn-sm w-full">
+                                                <i data-lucide="cpu" class="w-3.5 h-3.5"></i>
+                                                <span>Bật MicroVM</span>
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
                         <!-- Footer Save Bar -->
                         <div class="flex justify-end gap-3 pt-2">
                             <button type="button" @click="closeDomainEditor"

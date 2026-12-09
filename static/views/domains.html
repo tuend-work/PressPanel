@@ -286,13 +286,22 @@
                                             </button>
                                         </td>
 
-                                        <!-- Backend (PHP Version) Column -->
+                                        <!-- Backend (PHP Version + MicroVM Badge) Column -->
                                         <td class="py-2 px-1 text-center w-20">
-                                            <button @click="openChangePhpModal(d)" title="Bấm để đổi phiên bản PHP"
-                                                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono text-[10px] font-bold bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 hover:text-emerald-300 border border-blue-500/30 hover:border-emerald-400 transition">
-                                                <span>PHP</span>
-                                                <span>{{ d.php_version || '8.2' }}</span>
-                                            </button>
+                                            <div class="flex flex-col items-center gap-1">
+                                                <button @click="openChangePhpModal(d)" title="Bấm để đổi phiên bản PHP"
+                                                    class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono text-[10px] font-bold bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 hover:text-emerald-300 border border-blue-500/30 hover:border-emerald-400 transition">
+                                                    <span>PHP</span>
+                                                    <span>{{ d.php_version || '8.2' }}</span>
+                                                </button>
+                                                <button v-if="d.microvm" type="button" @click="openEditDomainModal(d)"
+                                                    :title="'Firecracker MicroVM ' + d.microvm.vm_uuid + ' (' + d.microvm.ip_addr + ':' + d.microvm.app_port + ')'"
+                                                    :class="['inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[7px] font-mono text-[9.5px] font-semibold border cursor-pointer transition',
+                                                        d.microvm.status === 'running' ? 'bg-blue-500/15 text-blue-300 border-blue-500/35' : 'bg-amber-500/10 text-amber-300 border-amber-500/30']">
+                                                    <i data-lucide="cpu" class="w-2.5 h-2.5"></i>
+                                                    <span>KVM: {{ d.microvm.status }}</span>
+                                                </button>
+                                            </div>
                                         </td>
 
                                         <!-- Database -->

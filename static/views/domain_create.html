@@ -39,6 +39,39 @@
                         </option>
                     </select>
                 </div>
+                <div class="grid grid-cols-1 md:grid-cols-[260px_1fr] items-start gap-3 py-3">
+                    <label class="font-semibold text-slate-200 pt-1">Chế Độ Cách Ly (Isolation)</label>
+                    <div class="space-y-2.5">
+                        <div class="flex flex-wrap items-center gap-3">
+                            <select v-model="newDomain.isolation_mode" class="w-full max-w-md px-3 py-1.5 rounded-[7px] bg-slate-900 border border-slate-700 text-white focus:outline-none focus:border-blue-500 font-mono">
+                                <option value="standard">Standard (Cgroups v2 + CageFS)</option>
+                                <option value="firecracker">Firecracker MicroVM (KVM Kernel Riêng)</option>
+                            </select>
+                            <span v-if="newDomain.isolation_mode === 'firecracker'"
+                                :class="['ui-badge', microvmCaps.ready ? 'ui-badge-success' : 'ui-badge-warning']">
+                                {{ microvmCaps.ready ? 'KVM Ready' : 'Auto Fallback Cgroups' }}
+                            </span>
+                        </div>
+                        <div v-if="newDomain.isolation_mode === 'firecracker'" class="grid grid-cols-2 sm:grid-cols-4 gap-2 max-w-md">
+                            <div>
+                                <label class="text-[10px] text-slate-400 block mb-1">vCPU</label>
+                                <input type="number" v-model.number="newDomain.vm_vcpu" min="1" max="8" class="w-full px-2.5 py-1 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                            </div>
+                            <div>
+                                <label class="text-[10px] text-slate-400 block mb-1">RAM (MB)</label>
+                                <input type="number" v-model.number="newDomain.vm_mem_mb" min="128" max="16384" class="w-full px-2.5 py-1 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                            </div>
+                            <div>
+                                <label class="text-[10px] text-slate-400 block mb-1">Disk (MB)</label>
+                                <input type="number" v-model.number="newDomain.vm_disk_mb" min="512" max="102400" class="w-full px-2.5 py-1 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                            </div>
+                            <div>
+                                <label class="text-[10px] text-slate-400 block mb-1">App Port</label>
+                                <input type="number" v-model.number="newDomain.vm_app_port" min="80" max="65535" class="w-full px-2.5 py-1 rounded-[7px] bg-slate-900 border border-slate-700 text-white font-mono">
+                            </div>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
 

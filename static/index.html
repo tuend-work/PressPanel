@@ -1185,6 +1185,7 @@
                     app_type: 'wordpress', doc_root_sub: '', git_url: '', remark: '',
                     wp_title: 'My WordPress Site', wp_admin_user: 'admin', wp_admin_pass: '', wp_admin_email: '', wp_lang: 'vi',
                     laravel_queue: false,
+                    isolation_mode: 'standard', vm_vcpu: 1, vm_mem_mb: 256, vm_disk_mb: 2048, vm_app_port: 8080,
                     node_mode: 'default', node_path: '', node_name: '', node_port: 3000, node_start: 'app.js', node_version: '20',
                     pm2_cluster: 1, pm2_mem_mb: 1024, pm2_autorestart: true, node_pkg_mgr: 'npm', node_no_install: false,
                     proxy_mode: 'default', proxy_target_type: 'url', proxy_target: 'http://127.0.0.1:3000', proxy_host: '$http_host',
@@ -3957,6 +3958,7 @@ geo $limit_rate {
 
                 const openEditDomainModal = (domain) => {
                     if (!domain || !domain.id) return;
+                    fetchMicrovms();
                     selectedEditDomain.value = domain;
                     const hasCustom = domain.custom_cpu_pct !== null && domain.custom_cpu_pct !== undefined
                         || domain.custom_mem_mb !== null && domain.custom_mem_mb !== undefined
@@ -16126,6 +16128,79 @@ if ($host ~* ^www\\.(.*)$) {
                     }
                 };
 
+                const domainVmForm = ref({
+                    runtime_type: 'php',
+                    vcpu: 1,
+                    mem_mb: 256,
+                    disk_mb: 2048,
+                    app_port: 8080
+                });
+
+                const syncSelectedEditDomainVm = () => {
+                    if (!selectedEditDomain.value) return;
+                    const updated = (domains.value || []).find(d => d.id === selectedEditDomain.value.id);
+                    if (updated) selectedEditDomain.value = updated;
+                };
+
+                const enableDomainMicrovm = async (domain) => {
+                    if (!domain || !domain.id) return;
+                    const res = await apiFetch('/api/v1/microvms', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            domain_id: domain.id,
+                            runtime_type: domainVmForm.value.runtime_type || 'php',
+                            vm_scope: 'app',
+                            vcpu: domainVmForm.value.vcpu || 1,
+                            mem_mb: domainVmForm.value.mem_mb || 256,
+                            disk_mb: domainVmForm.value.disk_mb || 2048,
+                            app_port: domainVmForm.value.app_port || 8080,
+                            auto_start: true
+                        })
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (res.ok) {
+                        uiToast('Đã bật Firecracker MicroVM cho ' + domain.domain_name, 'success');
+                        await fetchDomains();
+                        syncSelectedEditDomainVm();
+                        nextTick(() => { if (window.lucide) lucide.createIcons(); });
+                    } else {
+                        uiAlert(data.detail || 'Không thể bật MicroVM cho website này.', 'error');
+                    }
+                };
+
+                const domainMicrovmAction = async (domain, action) => {
+                    if (!domain || !domain.microvm || !domain.microvm.id) return;
+                    const res = await apiFetch(`/api/v1/microvms/${domain.microvm.id}/${action}`, { method: 'POST' });
+                    const data = await res.json().catch(() => ({}));
+                    if (res.ok) {
+                        uiToast(data.message || `Đã ${action} MicroVM.`, 'success');
+                        await fetchDomains();
+                        syncSelectedEditDomainVm();
+                    } else {
+                        uiAlert(data.detail || `Lỗi ${action} MicroVM.`, 'error');
+                    }
+                };
+
+                const removeDomainMicrovm = async (domain) => {
+                    if (!domain || !domain.microvm || !domain.microvm.id) return;
+                    const ok = await uiConfirm({
+                        title: 'Gỡ Firecracker MicroVM',
+                        message: `Gỡ MicroVM ${domain.microvm.vm_uuid} khỏi ${domain.domain_name}? Website sẽ quay về chế độ Standard Cgroups.`,
+                        variant: 'danger'
+                    });
+                    if (!ok) return;
+                    const res = await apiFetch(`/api/v1/microvms/${domain.microvm.id}`, { method: 'DELETE' });
+                    if (res.ok) {
+                        uiToast('Đã gỡ MicroVM khỏi website.', 'success');
+                        await fetchDomains();
+                        syncSelectedEditDomainVm();
+                    } else {
+                        const data = await res.json().catch(() => ({}));
+                        uiAlert(data.detail || 'Không thể gỡ MicroVM.', 'error');
+                    }
+                };
+
                 const deleteMicrovm = async (vm) => {
                     const ok = await uiConfirm({
                         title: 'Xóa MicroVM',
@@ -16147,6 +16222,7 @@ if ($host ~* ^www\\.(.*)$) {
                     token, currentUser, currentTab, domains, showAddDomainModal, isHostingUser, isWebUser,
                     microvmsList, microvmCaps, microvmsLoading, showCreateMicrovmModal, createMicrovmForm,
                     fetchMicrovms, openCreateMicrovmModal, submitCreateMicrovm, actionMicrovm, deleteMicrovm,
+                    domainVmForm, enableDomainMicrovm, domainMicrovmAction, removeDomainMicrovm,
                     pleskSubTab, showConnectionInfoModal,
                     customers, resellerAccounts, hostingUserAccounts, resellerPlans, openAddCustomerModal, closeUserCreate,
                     openAddDomainPage, closeDomainCreate,

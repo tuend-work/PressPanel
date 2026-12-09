@@ -380,6 +380,11 @@ class DomainCreate(BaseModel):
     wp_admin_email: Optional[str] = ""
     wp_lang: Optional[str] = "vi"
     laravel_queue: bool = False
+    isolation_mode: str = "standard"
+    vm_vcpu: int = 1
+    vm_mem_mb: int = 256
+    vm_disk_mb: int = 2048
+    vm_app_port: int = 8080
     node_mode: Optional[str] = "default"
     node_path: Optional[str] = ""
     node_name: Optional[str] = ""
@@ -1017,9 +1022,24 @@ async def list_domains(current_user: dict = Depends(get_current_user)):
         except Exception:
             pass
 
+    # Attach Firecracker MicroVM metadata per domain_id
+    vm_by_domain = {}
+    try:
+        vm_cur = await db.execute(
+            "SELECT id, vm_uuid, domain_id, runtime_type, vcpu, mem_mb, disk_mb, ip_addr, tap_iface, app_port, status, last_error FROM microvms WHERE domain_id IS NOT NULL ORDER BY id DESC"
+        )
+        for vr in await vm_cur.fetchall():
+            vd = dict(vr)
+            did = vd.get("domain_id")
+            if did and did not in vm_by_domain:
+                vm_by_domain[did] = vd
+    except Exception:
+        pass
+
     results = []
     for r in rows:
         d_dict = dict(r)
+        d_dict["microvm"] = vm_by_domain.get(d_dict.get("id"))
         cpu_limit = int(d_dict.get("cpu_pct") or 100)
         mem_limit = int(d_dict.get("mem_mb") or 1024)
         disk_limit = int(d_dict.get("disk_mb") or 5120)
@@ -1211,6 +1231,51 @@ async def create_domain(req: DomainCreate, current_user: dict = Depends(get_curr
         # Tự động khởi tạo WordPress nếu được yêu cầu
         if req.install_wp:
             await run_gatekeeper("wp", "install", isolated_user, clean_domain)
+
+        # Tự động khởi tạo Firecracker MicroVM gắn với Web Application nếu được chọn
+        if (req.isolation_mode or "standard").strip().lower() == "firecracker" and dom_row:
+            try:
+                import secrets as _secrets
+                from app.services.hypervisor_service import resolve_effective_isolation_mode
+                from app.services.firecracker_manager import (
+                    FC_RUN_DIR, allocate_vm_network, provision_and_start_vm, sanitize_vm_uuid
+                )
+                iso = resolve_effective_isolation_mode("firecracker")
+                vm_uuid = sanitize_vm_uuid(f"ppvm-{_secrets.token_hex(4)}")
+                nx_cur = await db.execute("SELECT COALESCE(MAX(id), 0) + 1 FROM microvms")
+                next_vm_id = int((await nx_cur.fetchone())[0])
+                net = allocate_vm_network(next_vm_id)
+                sock_p = f"{FC_RUN_DIR}/{vm_uuid}.sock"
+                rt_type = req.app_type if req.app_type in ("php", "nodejs", "python", "go", "sandbox") else "php"
+                init_st = "fallback" if iso["fallback"] else "stopped"
+                await db.execute(
+                    """
+                    INSERT INTO microvms (
+                        vm_uuid, owner_user_id, reseller_id, domain_id, vm_scope, runtime_type,
+                        vcpu, mem_mb, disk_mb, ip_addr, mac_addr, tap_iface, socket_path, app_port, status, last_error
+                    ) VALUES (?, ?, ?, ?, 'app', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        vm_uuid, current_user["id"], int(reseller_id) if str(reseller_id).isdigit() else None,
+                        dom_row["id"], rt_type, max(1, int(req.vm_vcpu or 1)), max(128, int(req.vm_mem_mb or 256)),
+                        max(512, int(req.vm_disk_mb or 2048)), net["ip_addr"], net["mac"], net["tap_iface"],
+                        sock_p, int(req.vm_app_port or 8080), init_st, iso["reason"]
+                    ),
+                )
+                await db.execute("UPDATE domains SET isolation_mode = ? WHERE id = ?", (iso["effective"], dom_row["id"]))
+                await db.commit()
+                if not iso["fallback"]:
+                    vm_cur = await db.execute("SELECT * FROM microvms WHERE vm_uuid = ?", (vm_uuid,))
+                    vm_obj = dict(await vm_cur.fetchone())
+                    boot_r = await provision_and_start_vm(vm_obj)
+                    st = "running" if boot_r.get("status") == "ok" else "error"
+                    await db.execute(
+                        "UPDATE microvms SET status = ?, last_error = ? WHERE id = ?",
+                        (st, "" if st == "running" else str(boot_r.get("message", "")), vm_obj["id"]),
+                    )
+                    await db.commit()
+            except Exception as fc_exc:
+                logger.warning("Auto-create Firecracker MicroVM failed for %s: %s", clean_domain, fc_exc)
 
         return {
             "status": "ok",
