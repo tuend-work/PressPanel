@@ -12,7 +12,7 @@ import aiosqlite
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from app.api.deps import get_current_user, require_roles
+from app.api.deps import get_current_user, require_role
 from app.db.session import get_db
 from app.services.firecracker_manager import (
     FC_RUN_DIR,
@@ -121,7 +121,7 @@ async def list_microvms(
 @router.post("")
 async def create_microvm(
     req: MicroVMCreateRequest,
-    current_user: dict = Depends(require_roles("admin", "reseller", "user")),
+    current_user: dict = Depends(require_role("admin", "reseller", "user")),
     db: aiosqlite.Connection = Depends(get_db),
 ):
     """Create a MicroVM record and optionally boot it if KVM is available."""
@@ -199,7 +199,7 @@ async def create_microvm(
 @router.post("/{vm_id}/start")
 async def start_microvm_endpoint(
     vm_id: int,
-    current_user: dict = Depends(require_roles("admin", "reseller", "user")),
+    current_user: dict = Depends(require_role("admin", "reseller", "user")),
     db: aiosqlite.Connection = Depends(get_db),
 ):
     cur = await db.execute("SELECT * FROM microvms WHERE id = ?", (vm_id,))
@@ -237,7 +237,7 @@ async def start_microvm_endpoint(
 @router.post("/{vm_id}/stop")
 async def stop_microvm_endpoint(
     vm_id: int,
-    current_user: dict = Depends(require_roles("admin", "reseller", "user")),
+    current_user: dict = Depends(require_role("admin", "reseller", "user")),
     db: aiosqlite.Connection = Depends(get_db),
 ):
     cur = await db.execute("SELECT * FROM microvms WHERE id = ?", (vm_id,))
@@ -260,7 +260,7 @@ async def stop_microvm_endpoint(
 @router.post("/{vm_id}/restart")
 async def restart_microvm_endpoint(
     vm_id: int,
-    current_user: dict = Depends(require_roles("admin", "reseller", "user")),
+    current_user: dict = Depends(require_role("admin", "reseller", "user")),
     db: aiosqlite.Connection = Depends(get_db),
 ):
     await stop_microvm_endpoint(vm_id, current_user, db)
@@ -270,7 +270,7 @@ async def restart_microvm_endpoint(
 @router.delete("/{vm_id}")
 async def delete_microvm_endpoint(
     vm_id: int,
-    current_user: dict = Depends(require_roles("admin", "reseller", "user")),
+    current_user: dict = Depends(require_role("admin", "reseller", "user")),
     db: aiosqlite.Connection = Depends(get_db),
 ):
     cur = await db.execute("SELECT * FROM microvms WHERE id = ?", (vm_id,))
