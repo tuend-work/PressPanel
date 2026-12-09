@@ -870,10 +870,10 @@
                     const validTabs = [
                         'dashboard', 'domains', 'mail', 'files', 'databases',
                         'monitoring', 'wp', 'service_plans', 'plan_editor', 'resellers', 'customers', 'user_create', 'user_editor', 'domain_create', 'domain_editor',
-                        'apps', 'firewall', 'backups', 'tools_settings', 'transfer', 'profile', 'crons', 'cloudflare', 'logs', 'updates'
+                        'apps', 'firewall', 'backups', 'tools_settings', 'transfer', 'microvms', 'profile', 'crons', 'cloudflare', 'logs', 'updates'
                     ];
                     let chosen = validTabs.includes(hash) ? hash : (isWebUser.value ? 'domains' : 'dashboard');
-                    if (isWebUser.value && (chosen === 'dashboard' || chosen === 'service_plans' || chosen === 'plan_editor' || chosen === 'resellers' || chosen === 'customers' || chosen === 'user_create' || chosen === 'domain_create' || chosen === 'apps' || chosen === 'firewall' || chosen === 'tools_settings' || chosen === 'transfer')) {
+                    if (isWebUser.value && (chosen === 'dashboard' || chosen === 'service_plans' || chosen === 'plan_editor' || chosen === 'resellers' || chosen === 'customers' || chosen === 'user_create' || chosen === 'domain_create' || chosen === 'apps' || chosen === 'firewall' || chosen === 'tools_settings' || chosen === 'transfer' || chosen === 'microvms')) {
                         chosen = 'domains';
                     }
                     if (chosen === 'resellers' && currentUser.value?.role !== 'admin') {
@@ -3499,6 +3499,7 @@ geo $limit_rate {
                         updates: 'Update Manager',
                         tools_settings: 'System Settings',
                         transfer: 'Transfer Tools',
+                        microvms: 'Firecracker MicroVMs (KVM)',
                         profile: 'Profile & Security'
                     };
                     return titles[currentTab.value] || 'Tổng quan';
