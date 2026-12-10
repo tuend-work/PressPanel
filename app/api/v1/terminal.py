@@ -184,12 +184,15 @@ async def terminal_websocket(
     try:
         from app.services.vm_ssh_service import get_running_vm_for_actor, connect_vm_ssh
         actor_ctx = {
-            "role": "application" if is_web_app else ("admin" if is_admin else "user"),
+            "role": "application" if is_web_user else ("admin" if is_admin else "user"),
             "web_domain_id": web_domain_id,
+            "id": user_id,
         }
-        vm_target = (dom_row["linux_user"] if is_web_app and dom_row else None) or (target_user if (is_admin and target_user and target_user != "root") else None)
+        vm_target = (dom_row["linux_user"] if is_web_user and dom_row else None) or (target_user if (is_admin and target_user and target_user != "root") else None)
         vm_row = await get_running_vm_for_actor(db, actor_ctx, target_user=vm_target)
-    except Exception:
+    except Exception as vm_lookup_exc:
+        import logging
+        logging.getLogger("presspanel.terminal").warning("VM lookup error: %s", vm_lookup_exc)
         vm_row = None
 
     await db.close()
