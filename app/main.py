@@ -59,6 +59,29 @@ async def lifespan(app: FastAPI):
     cf_sync_task = asyncio.create_task(start_cloudflare_fail2ban_sync_worker())
     # Khởi động tiến trình ngầm thực thi Lịch Sao Lưu Tự Động
     backup_scheduler_task = asyncio.create_task(run_due_backup_schedules_loop())
+    # Tự khôi phục các Firecracker MicroVM đang đánh dấu running nếu socket chưa tồn tại (sau reboot)
+    async def _resume_microvms():
+        try:
+            from app.db.session import get_db_connection
+            from app.services.hypervisor_service import get_hypervisor_capabilities
+            from app.services.firecracker_manager import provision_and_start_vm
+            if not get_hypervisor_capabilities().get("ready"):
+                return
+            db_vm = await get_db_connection()
+            try:
+                cur = await db_vm.execute(
+                    "SELECT m.*, d.domain_name, d.document_root FROM microvms m LEFT JOIN domains d ON d.id = m.domain_id WHERE m.status = 'running'"
+                )
+                vms = [dict(r) for r in await cur.fetchall()]
+            finally:
+                await db_vm.close()
+            for vm_item in vms:
+                sock_p = vm_item.get("socket_path") or ""
+                if sock_p and not os.path.exists(sock_p):
+                    await provision_and_start_vm(vm_item)
+        except Exception:
+            pass
+    asyncio.create_task(_resume_microvms())
     yield
     # Tắt dịch vụ: cleanup nếu cần
     metrics_task.cancel()

@@ -107,10 +107,20 @@ prepare_vm() {
     # Don socket cu neu con sot
     rm -f "$SOCKET_PATH"
 
-    # Khoi chay Firecracker process o che do background
-    nohup "$fc_bin" --api-sock "$SOCKET_PATH" >"$LOG_FILE" 2>&1 &
-    local fc_pid=$!
-    echo "$fc_pid" > "$PID_FILE"
+    # Khoi chay Firecracker trong transient systemd service rieng de khong bi kill khi restart presspanel.service
+    if command -v systemd-run >/dev/null 2>&1; then
+        systemctl reset-failed "presspanel-fc-${VM_UUID}.service" 2>/dev/null || true
+        systemd-run --quiet --unit="presspanel-fc-${VM_UUID}" --service-type=simple --slice=presspanel-fc.slice \
+            -p "StandardOutput=append:${LOG_FILE}" -p "StandardError=append:${LOG_FILE}" \
+            "$fc_bin" --api-sock "$SOCKET_PATH"
+        local fc_pid
+        fc_pid="$(systemctl show -p MainPID --value "presspanel-fc-${VM_UUID}.service" 2>/dev/null || echo 0)"
+        echo "$fc_pid" > "$PID_FILE"
+    else
+        nohup "$fc_bin" --api-sock "$SOCKET_PATH" >"$LOG_FILE" 2>&1 &
+        local fc_pid=$!
+        echo "$fc_pid" > "$PID_FILE"
+    fi
 
     # Doi socket xuat hien va cap quyen cho user presspanel ket noi API socket
     for _ in $(seq 1 20); do
@@ -130,6 +140,9 @@ prepare_vm() {
 }
 
 stop_vm() {
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl stop "presspanel-fc-${VM_UUID}.service" 2>/dev/null || true
+    fi
     if [ -f "$PID_FILE" ]; then
         local pid
         pid="$(cat "$PID_FILE" 2>/dev/null || true)"
