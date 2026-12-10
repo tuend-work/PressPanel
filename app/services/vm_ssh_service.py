@@ -91,25 +91,39 @@ async def get_running_vm_for_actor(
     into a running Firecracker MicroVM instead of the host filesystem.
     """
     role = str(user.get("role") or "").strip().lower()
-    if role == "application" or user.get("web_domain_id"):
-        dom_id = user.get("web_domain_id")
-        if dom_id:
-            cur = await db.execute(
-                """
-                SELECT m.*, d.domain_name, d.linux_user
-                FROM microvms m
-                JOIN domains d ON d.id = m.domain_id
-                WHERE m.domain_id = ? AND m.status = 'running'
-                ORDER BY m.id DESC LIMIT 1
-                """,
-                (int(dom_id),),
-            )
-            row = await cur.fetchone()
-            return dict(row) if row else None
-        return None
+    dom_id = user.get("web_domain_id")
+    if dom_id:
+        cur = await db.execute(
+            """
+            SELECT m.*, d.domain_name, d.linux_user
+            FROM microvms m
+            JOIN domains d ON d.id = m.domain_id
+            WHERE m.domain_id = ? AND m.status = 'running'
+            ORDER BY m.id DESC LIMIT 1
+            """,
+            (int(dom_id),),
+        )
+        row = await cur.fetchone()
+        if row:
+            return dict(row)
 
-    if target_user:
-        t_clean = target_user.strip()
+    if role == "application" and user.get("id"):
+        cur = await db.execute(
+            """
+            SELECT m.*, d.domain_name, d.linux_user
+            FROM microvms m
+            JOIN domains d ON d.id = m.domain_id
+            WHERE (d.app_user_id = ? OR m.owner_user_id = ?) AND m.status = 'running'
+            ORDER BY m.id DESC LIMIT 1
+            """,
+            (int(user["id"]), int(user["id"])),
+        )
+        row = await cur.fetchone()
+        if row:
+            return dict(row)
+
+    lookup = (target_user or "").strip() or (str(user.get("linux_user") or "").strip() if role == "application" else "")
+    if lookup:
         cur = await db.execute(
             """
             SELECT m.*, d.domain_name, d.linux_user
@@ -118,10 +132,11 @@ async def get_running_vm_for_actor(
             WHERE (d.linux_user = ? OR d.domain_name = ?) AND m.status = 'running'
             ORDER BY m.id DESC LIMIT 1
             """,
-            (t_clean, t_clean),
+            (lookup, lookup),
         )
         row = await cur.fetchone()
-        return dict(row) if row else None
+        if row:
+            return dict(row)
 
     return None
 
